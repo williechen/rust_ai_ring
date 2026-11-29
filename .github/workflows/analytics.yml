@@ -38,8 +38,8 @@ jobs:
             pkg-config
 
       - name: Check analytics server
-        run: cargo check --locked -p analytics-server
-        
+        run: cargo check --locked -p analytics-features
+
   build-analytics:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -60,7 +60,7 @@ jobs:
             pkg-config
 
       - name: Build analytics server
-        run: cargo build --locked -p analytics-server --release
+        run: cargo build --locked -p analytics-features --release
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

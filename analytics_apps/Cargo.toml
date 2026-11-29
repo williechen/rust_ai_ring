@@ -1,17 +1,11 @@
 [workspace]
 resolver = "3"
-members = [
-    "analytics_server",
-    "analytics_persistence",
-    "analytics_ui",
-    "analytics_domain",
-    "analytics_application",
-]
+members = ["features"]
 
 [workspace.package]
-version = "0.2.74"
 edition = "2024"
 
+version = "0.2.74"
 [workspace.dependencies]
 any_spawner = { version = "0.3", features = ["tokio"] }
 argon2 = "0.6"

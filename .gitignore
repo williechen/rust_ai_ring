@@ -1,8 +1,8 @@
 **/target
 
-/pet_apps/pet_server/gen
-/pet_apps/pet_ui/public
-/pet_apps/pet_ui/dist
+/pet_apps/features/gen
+/pet_apps/features/public
+/pet_apps/features/dist
 
 .env
 

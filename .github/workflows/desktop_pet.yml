@@ -68,10 +68,10 @@ jobs:
         run: cargo install trunk --version 0.22.0 --locked
 
       - name: Check native workspace
-        run: cargo check --locked --workspace --exclude pet-ui
+        run: cargo check --locked --workspace
 
       - name: Check desktop frontend
-        run: cargo check --locked -p pet-ui --target wasm32-unknown-unknown
+        run: cargo check --locked -p pet-features --lib --target wasm32-unknown-unknown
 
   build-pet:
     runs-on: ubuntu-latest
@@ -103,11 +103,11 @@ jobs:
         run: cargo install trunk --version 0.22.0 --locked
 
       - name: Build desktop
-        working-directory: pet_apps/pet_ui
+        working-directory: pet_apps/features
         run: trunk build --locked --release
 
       - name: Build native desktop
-        run: cargo build --locked --release --workspace --exclude pet-ui
+        run: cargo build --locked --release --workspace
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -116,4 +116,4 @@ jobs:
           if-no-files-found: error
           path: |
             pet_apps/target/release/pet-server
-            pet_apps/pet_ui/dist
+            pet_apps/features/dist

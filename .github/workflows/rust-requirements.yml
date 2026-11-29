@@ -117,8 +117,9 @@ jobs:
           { echo "sha=$GITHUB_SHA"; echo "run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID";
           rustc --version; cargo --version; } > "$RING_ARTIFACTS/provenance.txt"
 
-          cargo test --locked -p analytics-server -p analytics-persistence --features postgres-integration -- --nocapture
+          cargo test --locked -p analytics-features --features postgres-integration -- --nocapture
           2>&1 | tee "$RING_ARTIFACTS/postgres.log"'
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -200,7 +201,7 @@ jobs:
       - name: Rust requirement E2E
         run: 'set -o pipefail
 
-          xvfb-run -a cargo test --locked -p chat-server --features ssr,e2e-tests --tests -- --test-threads=1
+          xvfb-run -a cargo test --locked -p chat-features --features ssr,e2e-tests --tests -- --test-threads=1
           --nocapture 2>&1 | tee "$RING_ARTIFACTS/rust-e2e.log"
 
           '
@@ -279,7 +280,7 @@ jobs:
 
           '
       - name: Build paired app
-        run: 'cargo build --locked -p analytics-server --bin analytics-server
+        run: 'cargo build --locked -p analytics-features --bin analytics-server
 
           cp target/debug/analytics-server "$RUNNER_TEMP/analytics-server-e2e"
 
@@ -291,7 +292,7 @@ jobs:
       - name: Rust requirement E2E
         run: 'set -o pipefail
 
-          xvfb-run -a cargo test --locked -p analytics-server --features postgres-integration,e2e-tests --tests
+          xvfb-run -a cargo test --locked -p analytics-features --features postgres-integration,e2e-tests --tests
           -- --test-threads=1 --nocapture 2>&1 | tee "$RING_ARTIFACTS/rust-e2e.log"
 
           '
@@ -347,11 +348,11 @@ jobs:
 
           '
       - name: Build paired app
-        run: '(cd pet_ui && trunk build --locked)
+        run: '(cd features && trunk build --locked)
 
-          cargo build --locked -p pet-server --features tauri/custom-protocol,e2e-tests
+          cargo build --locked -p pet-features --features tauri/custom-protocol,e2e-tests
 
-          find pet_ui/dist -type f -exec sha256sum {} + > "$RING_ARTIFACTS/frontend-sha256.txt"
+          find features/dist -type f -exec sha256sum {} + > "$RING_ARTIFACTS/frontend-sha256.txt"
 
           cp target/debug/pet-server "$RUNNER_TEMP/pet-server-e2e"
 
@@ -363,7 +364,7 @@ jobs:
       - name: Rust requirement E2E
         run: 'set -o pipefail
 
-          xvfb-run -a dbus-run-session -- cargo test --locked -p pet-server --features tauri/custom-protocol,e2e-tests
+          xvfb-run -a dbus-run-session -- cargo test --locked -p pet-features --features tauri/custom-protocol,e2e-tests
           --tests -- --test-threads=1 --nocapture 2>&1 | tee "$RING_ARTIFACTS/rust-e2e.log"
 
           '
@@ -384,7 +385,7 @@ jobs:
         with:
           node-version: "24"
       - name: Existing Node baseline
-        working-directory: pet_apps/pet_ui
+        working-directory: pet_apps/features
         run: "mkdir -p ../../artifacts/legacy-node
 
           set -o pipefail

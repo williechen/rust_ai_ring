@@ -6,6 +6,7 @@ members = [
     "pet_domain",
     "pet_application",
     "pet_persistence",
+    "features",
 ]
 
 [workspace.package]
