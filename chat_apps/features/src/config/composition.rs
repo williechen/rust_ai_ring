@@ -1,0 +1,106 @@
+use std::sync::Arc;
+
+use any_spawner::Executor;
+use axum::Router;
+use axum::routing::any;
+use axum::routing::get;
+use leptos_axum::site_pkg_dir_service;
+use leptos_axum::site_pkg_dir_service_route_path;
+use leptos_config::get_configuration;
+
+pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
+    let _ = Executor::init_tokio();
+
+    let conf = get_configuration(None)?;
+    let leptos_options = conf.leptos_options;
+
+    let pkg_path = site_pkg_dir_service_route_path(&leptos_options);
+    let pkg_service = site_pkg_dir_service(&leptos_options);
+
+    let database_url = std::env::var("CHAT_DATABASE_URL")?;
+    let db = sqlx::SqlitePool::connect(&database_url).await?;
+
+    crate::common::database::migrate(&db).await?;
+
+    let room_repository =
+        Arc::new(crate::rom::rom2001::sql_service::rooms::SqliteRoomRepository::new(db.clone()));
+    let message_repository = Arc::new(
+        crate::msg::msg2001::sql_service::messages::SqliteMessageRepository::new(db.clone()),
+    );
+
+    let signup_routes = crate::sso::sso2002::api_router::signup::routes(db.clone());
+    let signin_routes = crate::sso::sso2001::api_router::signin::routes(db.clone());
+    let logout_routes = crate::sso::sso2001::api_router::logout::routes(db.clone());
+
+    let state =
+        crate::config::state::AppState::new(leptos_options, room_repository, message_repository);
+
+    let guarded_room = Router::new()
+        .route("/room/{room_id}", get(crate::common::web::ssr::app_handler))
+        .route_layer(axum::middleware::from_fn_with_state(
+            db.clone(),
+            crate::rom::rom2001::api_router::authorization::require_room_member,
+        ));
+
+    let guarded_ws = Router::new()
+        .route(
+            "/ws/{room_id}",
+            any(crate::msg::msg2001::api_router::socket::ws_handler),
+        )
+        // 此 pool 僅給已存在的 WS handler 重驗 Session；不改其他路由的 State。
+        .layer(axum::Extension(db.clone()))
+        .route_layer(axum::middleware::from_fn_with_state(
+            db.clone(),
+            crate::rom::rom2001::api_router::authorization::require_member,
+        ));
+
+    // 建立房間需要有效會員；公開列表保持可讀。
+    // 公開 GET 列表不需會員；POST 建房仍經過會員工作階段驗證。
+    let room_methods = get(crate::rdi::rdi2001::api_router::directory::list_rooms).merge(
+        axum::routing::post(crate::mbr::mbr2002::api_router::profile::create_room_api)
+            .with_state(db.clone()),
+    );
+
+    let app = Router::new()
+        .route_service(&pkg_path, pkg_service)
+        .route(
+            "/health",
+            get(crate::rdi::rdi2001::api_router::directory::health),
+        )
+        .route("/api/rooms", room_methods)
+        .route(
+            "/api/room-categories",
+            get(crate::rdi::rdi2001::api_router::directory::room_categories),
+        )
+        .route(
+            "/api/rooms/{id}",
+            get(crate::rdi::rdi2001::api_router::directory::get_room),
+        )
+        .route(
+            "/api/rooms/{id}/messages",
+            get(crate::rdi::rdi2001::api_router::directory::room_history)
+                .layer(axum::Extension(db.clone())),
+        )
+        .route(
+            "/api/rooms/{id}/members",
+            get(crate::rdi::rdi2001::api_router::directory::room_members)
+                .layer(axum::Extension(db.clone())),
+        )
+        .route("/signin", get(crate::common::web::ssr::app_handler))
+        .route("/", get(crate::common::web::ssr::app_handler))
+        .merge(guarded_room)
+        .merge(guarded_ws)
+        .with_state(state)
+        .merge(signup_routes)
+        .merge(signin_routes)
+        .merge(logout_routes)
+        .fallback(crate::rdi::rdi2001::api_router::missing::missing_page);
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
+
+    println!("Server running on http://127.0.0.1:3000");
+
+    axum::serve(listener, app).await?;
+
+    Ok(())
+}

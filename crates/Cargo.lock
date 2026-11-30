@@ -62,14 +62,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
-name = "chat-domain"
-version = "0.2.74"
-dependencies = [
- "serde",
- "uuid",
-]
-
-[[package]]
 name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -347,7 +339,6 @@ dependencies = [
 name = "shared"
 version = "0.2.74"
 dependencies = [
- "chat-domain",
  "serde",
  "serde_json",
  "sha2",

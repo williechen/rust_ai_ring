@@ -1,13 +1,6 @@
 [workspace]
 resolver = "3"
-members = [
-    "chat_server",
-    "chat_application",
-    "chat_domain",
-    "chat_persistence",
-    "chat_ui",
-    "features",
-]
+members = ["features"]
 
 [workspace.package]
 version = "0.2.74"
@@ -43,8 +36,12 @@ uuid = { version = "1.29", features = ["serde", "v4", "js"] }
 
 [[workspace.metadata.leptos]]
 name = "rust_ai_chat"
-bin-package = "chat-server"
-lib-package = "chat-ui"
+
+bin-package = "chat-features"
+bin-target = "chat-server"
+bin-exe-name = "chat-server"
+
+lib-package = "chat-features"
 
 bin-features = ["ssr"]
 lib-features = ["hydrate"]
