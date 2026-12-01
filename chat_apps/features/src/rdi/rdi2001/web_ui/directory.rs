@@ -57,11 +57,13 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_futures::spawn_local(async move {
             let result = async {
-                let categories =
-                    crate::room_api::room_categories_cancellable(&cancellation).await?;
-                let rooms = crate::room_api::search_rooms_cancellable(
+                let cancellation = +                    crate::rdi::rdi2001::web_service::http::room_categories_cancellable(
++                        &cancellation,
++                    )
++                    .await?;
++                let rooms = crate::rdi::rdi2001::web_service::http::search_rooms_cancellable(
                     &search,
-                    selected.as_deref().unwrap_or(""),
+                    selected.as_deref().unwrap_or(""),``
                     &cancellation,
                 )
                 .await?;
@@ -204,7 +206,7 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
                             node_ref=search_input
                             type="search"
                             on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                                if event.key() == "Enter" && !crate::common::keyboard::should_send_key(
+                                if event.key() == "Enter" && !crate::common::ui::keyboard::should_send_key(
                                     &event.key(), event.shift_key(), event.ctrl_key(),
                                     event.alt_key(), event.meta_key(), event.is_composing(), event.key_code(),
                                 ) { event.prevent_default(); }
@@ -295,8 +297,9 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
 }
 
 #[cfg(test)]
-mod day63_directory_tests {
-    use super::*;
+mod directory_tests {
+    use crate::rdi::rdi2001::web_ui::directory::*;
+    
     #[test]
     fn homepage_submits_a_named_search_and_discloses_snapshot() {
         Owner::new().with(|| {
