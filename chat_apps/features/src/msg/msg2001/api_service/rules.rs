@@ -10,7 +10,8 @@ pub fn room_matches_connection(connection: &str, event: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::msg::msg2001::api_service::rules::*;
+
     #[test]
     fn matching_room() {
         assert!(room_matches_connection("room-a", "room-a"));

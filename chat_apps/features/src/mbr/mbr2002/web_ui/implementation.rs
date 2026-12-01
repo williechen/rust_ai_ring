@@ -16,7 +16,7 @@ fn AccountView(
                 <meta charset="utf-8"/>
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
                 <title>"個人管理"</title>
-                <style data-project-style="chat">{include_str!("../../css/chat.css")}</style>
+                <style data-project-style="chat">{include_str!("../../../../assets/ui/css/chat.css")}</style>
             </head>
             <body>
                 <main class="account-workspace">
@@ -97,7 +97,7 @@ fn ProfileView(csrf: String, name: String, email: String, message: String) -> im
                 <meta charset="utf-8"/>
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
                 <title>"修改本人資料"</title>
-                <style data-project-style="chat">{include_str!("../../css/chat.css")}</style>
+                <style data-project-style="chat">{include_str!("../../../../assets/ui/css/chat.css")}</style>
             </head>
             <body>
                  <main class="account-workspace">

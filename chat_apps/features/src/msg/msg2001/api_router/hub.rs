@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use shared::ServerEvent;
+use crate::common::contract::ServerEvent;
 use tokio::sync::broadcast;
 
 #[derive(Debug, Clone)]
@@ -123,7 +123,7 @@ impl RoomHub {
         }
     }
 }
-impl chat_application::room_directory::OnlineRoomCounts for RoomHub {
+impl crate::rdi::rdi2001::api_service::implementation::OnlineRoomCounts for RoomHub {
     fn snapshot(&self) -> HashMap<String, usize> {
         self.members
             .lock()
@@ -135,8 +135,9 @@ impl chat_application::room_directory::OnlineRoomCounts for RoomHub {
 }
 #[cfg(test)]
 mod online_member_tests {
-    use super::*;
-    use chat_application::room_directory::OnlineRoomCounts;
+    use crate::msg::msg2001::api_router::hub::*;
+    use crate::rdi::rdi2001::api_service::implementation::OnlineRoomCounts;
+
     #[test]
     fn tabs_are_deduplicated_and_last_disconnect_removes_member() {
         let hub = RoomHub::new(8);

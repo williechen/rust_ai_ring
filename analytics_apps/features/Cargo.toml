@@ -1,9 +1,8 @@
 [package]
 name = "analytics-features"
-autobins = false
-
 version.workspace = true
 edition.workspace = true
+autobins = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -12,11 +11,6 @@ crate-type = ["cdylib", "rlib"]
 default = []
 e2e-tests = []
 postgres-integration = []
-
-bin = [
-    { name = "analytics-server", path = "src/bin/analytics-server.rs" },
-    { name = "bootstrap_admin", path = "src/bin/bootstrap_admin.rs" },
-]
 
 [dependencies]
 
@@ -41,6 +35,17 @@ sqlx.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
-tower = { version = "0.5", features = ["util"] }
 ring-test = { path = "../../crates/ring-test" }
+
+serde_json.workspace = true
+
+tower = { version = "0.5", features = ["util"] }
+
+
+[[bin]]
+name = "analytics-server"
+path = "src/bin/analytics-server.rs"
+
+[[bin]]
+name = "bootstrap_admin"
+path = "src/bin/bootstrap_admin.rs"

@@ -1,4 +1,4 @@
-use crate::room_list_state::RoomListItem;
+use crate::rdi::rdi2001::web_service::list_state::RoomListItem;
 use leptos::prelude::*;
 
 /// 卡片只呈現服務端回傳的名稱與識別，不推測人數或房間權限。

@@ -1,4 +1,4 @@
-use chat_domain::ChatMessage;
+use crate::common::domain::ChatMessage;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

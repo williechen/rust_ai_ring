@@ -1,6 +1,6 @@
-use crate::room_cards::RoomCards;
-use crate::room_list_state::CategoryItem;
-use crate::room_list_state::RoomListItem;
+use crate::rdi::rdi2001::web_service::list_state::CategoryItem;
+use crate::rdi::rdi2001::web_service::list_state::RoomListItem;
+use crate::rdi::rdi2001::web_ui::cards::RoomCards;
 use leptos::prelude::*;
 
 #[component]
@@ -21,7 +21,7 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
     let cancelled = RwSignal::new(false);
 
     #[cfg(target_arch = "wasm32")]
-    let active_request = StoredValue::new_local(None::<crate::directory_request::Cancellation>);
+    let active_request = StoredValue::new_local(None::<crate::common::ui::request::Cancellation>);
 
     #[cfg(target_arch = "wasm32")]
     on_cleanup(move || {
@@ -47,7 +47,7 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
         cancelled.set(false);
 
         #[cfg(target_arch = "wasm32")]
-        let cancellation = crate::directory_request::Cancellation::default();
+        let cancellation = crate::common::ui::request::Cancellation::default();
         #[cfg(target_arch = "wasm32")]
         active_request.set_value(Some(cancellation.clone()));
 
@@ -307,3 +307,5 @@ mod day63_directory_tests {
         });
     }
 }
+
+//33730

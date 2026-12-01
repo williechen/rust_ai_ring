@@ -1,5 +1,6 @@
-use crate::repository::{RepositoryError, RoomRepository};
-use chat_domain::Room;
+use crate::common::domain::Room;
+use crate::common::sql_mapper::room_message::RepositoryError;
+use crate::common::sql_mapper::room_message::RoomRepository;
 
 #[derive(Debug)]
 pub enum DirectoryError {
@@ -7,7 +8,7 @@ pub enum DirectoryError {
     Store(RepositoryError),
 }
 
-/// 公開目錄的輸入界線與 Repository 選擇集中於 Application。
+//// 集中公開目錄的輸入驗證與儲存介面選擇。
 pub async fn list(
     repository: &dyn RoomRepository,
     query: &str,
@@ -26,7 +27,7 @@ pub async fn list(
 /// 分類識別及顯示名稱從原房間讀取邊界取得。
 pub async fn categories(
     repository: &dyn RoomRepository,
-) -> Result<Vec<crate::repository::RoomCategory>, DirectoryError> {
+) -> Result<Vec<crate::common::sql_mapper::room_message::RoomCategory>, DirectoryError> {
     repository.categories().await.map_err(DirectoryError::Store)
 }
 
@@ -95,7 +96,8 @@ pub async fn popular(
 
 #[cfg(test)]
 mod popular_tests {
-    use super::*;
+    use crate::rdi::rdi2001::api_service::implementation::*;
+    
     #[test]
     fn ranking_uses_real_counts_then_name_and_id_and_limits_one_hundred() {
         let rooms = (0..112)

@@ -1,7 +1,7 @@
-use shared::ClientEvent;
+use crate::common::contract::ClientEvent;
 
 #[cfg(any(target_arch = "wasm32", test))]
-use shared::ServerEvent;
+use crate::common::contract::ServerEvent;
 
 #[cfg(any(target_arch = "wasm32", test))]
 pub fn decode_server_event(text: &str) -> Result<ServerEvent, serde_json::Error> {
@@ -12,10 +12,13 @@ pub fn decode_server_event(text: &str) -> Result<ServerEvent, serde_json::Error>
 mod browser {
     use std::rc::Rc;
 
-    use wasm_bindgen::{JsCast, closure::Closure};
-    use web_sys::{Event, MessageEvent, WebSocket};
+    use wasm_bindgen::closure::Closure;
+    use wasm_bindgen::JsCast;
+    use web_sys::Event;
+    use web_sys::MessageEvent;
+    use web_sys::WebSocket;
 
-    use super::*;
+    use crate::msg::msg2001::web_service::socket::*;
 
     pub struct ChatSocket {
         socket: WebSocket,
@@ -118,7 +121,7 @@ impl ChatSocket {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::msg::msg2001::web_service::socket::*;
 
     #[test]
     fn decodes_pong_event() {
