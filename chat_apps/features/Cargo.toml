@@ -1,8 +1,8 @@
 [package]
 name = "chat-features"
-autobins = false
 version.workspace = true
 edition.workspace = true
+autobins = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]

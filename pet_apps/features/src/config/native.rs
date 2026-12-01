@@ -1,0 +1,728 @@
+use crate::pcm::pcm2001::api_service::creation::normalize_new_pet_name;
+use crate::pml::pml2001::api_router::implementation as idle;
+use crate::pml::pml2001::api_service::implementation::StartupRestoreFailure;
+
+use crate::common::domain::PetCommand;
+use crate::common::domain::PetMachine;
+use crate::common::domain::PetSnapshot;
+use ai_core::ChatRequest;
+use ai_core::MockChatModel;
+
+use std::sync::Arc;
+use std::sync::Mutex;
+use tauri::Emitter;
+use tauri::Manager;
+use tauri::State;
+
+use crate::pcm::pcm2003::api_router::chat::AiState;
+use crate::pml::pml2001::api_router::roam::roam_enabled_value;
+use crate::scm::scm2001::api_service::menu_scope::control_menu_pet_id;
+
+// 派發寵物指令並更新狀態
+pub(crate) fn dispatch_pet_command(
+    app: &tauri::AppHandle,
+    pet: &Mutex<PetMachine>,
+    command: PetCommand,
+) -> Result<PetSnapshot, String> {
+    let snapshot = {
+        let mut pet = pet
+            .lock()
+            .map_err(|_| "pet state lock poisoned".to_string())?;
+
+        pet.dispatch(command).map_err(|error| error.to_string())?
+    };
+
+    app.emit("pet://state-changed", snapshot)
+        .map_err(|error| error.to_string())?;
+
+    Ok(snapshot)
+}
+
+pub(crate) fn authorized_root()
+-> Result<crate::fil::fil2001::api_router::organizer::AuthorizedRoot, String> {
+    let path =
+        std::env::var("PET_AUTHORIZED_ROOT").map_err(|_| "尚未設定授權掃描目錄".to_string())?;
+    crate::fil::fil2001::api_router::organizer::AuthorizedRoot::new(path)
+        .map_err(|e| format!("無法使用授權掃描目錄：{e}"))
+}
+
+pub(crate) fn roam_enabled() -> bool {
+    let value = std::env::var("PET_ENABLE_ROAM").ok();
+    roam_enabled_value(value.as_deref())
+}
+
+// 取得寵物狀態
+#[tauri::command]
+pub(crate) fn get_pet_state(pet: State<'_, Mutex<PetMachine>>) -> Result<PetSnapshot, String> {
+    let pet = pet.lock().map_err(|_| "pet state unavailable")?;
+    Ok(pet.snapshot())
+}
+
+// 寵物指令
+#[tauri::command]
+pub(crate) fn send_pet_command(
+    app: tauri::AppHandle,
+    pet: State<'_, Mutex<PetMachine>>,
+    command: PetCommand,
+) -> Result<PetSnapshot, String> {
+    dispatch_pet_command(&app, pet.inner(), command)
+}
+
+// 與寵物進行聊天
+#[tauri::command]
+pub(crate) async fn chat_with_pet(
+    message: String,
+    pet_id: String,
+    app: tauri::AppHandle,
+    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
+    state: tauri::State<'_, AiState>,
+) -> Result<String, String> {
+    store.profile(&pet_id).await?;
+    if message.trim().is_empty() || message.len() > 4096 {
+        return Err("訊息須為1至4096位元組".into());
+    }
+    let response = state
+        .model
+        .chat(ChatRequest::new(message))
+        .await
+        .map_err(|error| error.to_string())?;
+    {
+        let _operation = crate::pwb::pwb2001::api_router::windows::lifecycle_guard().await;
+        store.profile(&pet_id).await?;
+        crate::pml::pml2001::api_router::implementation::response(&app, &pet_id)?;
+    }
+    Ok(response.text)
+}
+
+pub(crate) fn authorized_browser_root()
+-> Result<crate::fil::fil2001::api_router::organizer::AuthorizedRoot, String> {
+    let configured = std::env::var_os("PET_AUTHORIZED_ROOT").ok_or("尚未設定授權目錄")?;
+    let absolute = std::path::absolute(configured).map_err(|_| "授權目錄無效")?;
+    let root = crate::fil::fil2001::api_router::organizer::AuthorizedRoot::new(&absolute)
+        .map_err(|_| "授權目錄無法使用")?;
+    if root.path() != absolute {
+        return Err("授權目錄不可使用符號連結".into());
+    }
+    Ok(root)
+}
+
+#[tauri::command]
+pub(crate) async fn browse_authorized_directory(
+    path: Vec<String>,
+) -> Result<crate::fil::fil2001::api_router::browser::DirectoryListing, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::fil::fil2001::api_router::browser::browse(&authorized_browser_root()?, &path)
+    })
+    .await
+    .map_err(|_| "目錄讀取工作中斷")?
+}
+
+#[tauri::command]
+pub(crate) async fn create_authorized_directory(
+    path: Vec<String>,
+    name: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::fil::fil2001::api_router::browser::create_directory(
+            &authorized_browser_root()?,
+            &path,
+            &name,
+        )
+    })
+    .await
+    .map_err(|_| "建立資料夾工作中斷")?
+}
+
+#[tauri::command]
+pub(crate) async fn rename_authorized_entry(
+    path: Vec<String>,
+    from: String,
+    to: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::fil::fil2001::api_router::browser::rename_entry(
+            &authorized_browser_root()?,
+            &path,
+            &from,
+            &to,
+        )
+    })
+    .await
+    .map_err(|_| "重新命名工作中斷")?
+}
+
+#[tauri::command]
+pub(crate) async fn compare_authorized_directory(
+    path: Vec<String>,
+) -> Result<crate::fil::fil2001::api_router::browser::DirectoryComparison, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::fil::fil2001::api_router::browser::compare(&authorized_browser_root()?, &path)
+    })
+    .await
+    .map_err(|_| "目錄比對工作中斷")?
+}
+
+#[tauri::command]
+pub(crate) fn scan_file_preview()
+-> Result<crate::fil::fil2001::api_router::organizer::ScanPreview, String> {
+    let root = authorized_root()?;
+    crate::fil::fil2001::api_router::organizer::scan_preview(&root)
+        .map_err(|e| format!("掃描失敗：{e}"))
+}
+
+#[tauri::command]
+pub(crate) fn scan_duplicate_preview()
+-> Result<crate::fil::fil2001::api_router::organizer::DuplicatePreview, String> {
+    let root = authorized_root()?;
+    let scan = crate::fil::fil2001::api_router::organizer::scan(&root)
+        .map_err(|e| format!("掃描失敗：{e}"))?;
+    // 只回傳 SHA256 分組與警告，不提供刪除或移至垃圾桶的能力。
+    Ok(crate::fil::fil2001::api_router::organizer::duplicate_preview(&scan))
+}
+
+#[tauri::command]
+pub(crate) fn open_control_window(app: tauri::AppHandle) -> Result<(), String> {
+    let window = app.get_webview_window("main").ok_or("控制視窗不存在")?;
+    window.show().map_err(|_| "無法顯示控制視窗")?;
+    window.set_focus().map_err(|_| "無法聚焦控制視窗".into())
+}
+
+#[tauri::command]
+pub(crate) fn quit_pet(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+pub(crate) fn validate_new_pet_name(name: String) -> Result<String, String> {
+    normalize_new_pet_name(&name)
+}
+
+#[tauri::command]
+pub(crate) async fn delete_pet(
+    id: String,
+    expected_name: String,
+    app: tauri::AppHandle,
+    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
+) -> Result<(), String> {
+    let _operation = crate::pwb::pwb2001::api_router::windows::lifecycle_guard().await;
+    let label = crate::pwb::pwb2001::api_router::windows::label(&id)?;
+    if app.get_webview_window(&label).is_some() {
+        return Err("請先在互動將寵物回籠，再刪除".into());
+    }
+    store.delete_closed_profile(&id, &expected_name).await?;
+    app.state::<crate::pwb::pwb2001::api_router::windows::Runtime>()
+        .remove(&id);
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn create_pet(
+    name: String,
+    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
+) -> Result<crate::pcm::pcm2001::api_router::store::SavedPet, String> {
+    store.create(&name).await
+}
+
+#[tauri::command]
+pub(crate) async fn pet_cage_status_by_id(
+    id: String,
+    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
+    app: tauri::AppHandle,
+) -> Result<bool, String> {
+    store.profile(&id).await?;
+    Ok(app
+        .get_webview_window(&crate::pwb::pwb2001::api_router::windows::label(&id)?)
+        .is_none())
+}
+
+#[tauri::command]
+pub(crate) async fn list_pets(
+    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
+) -> Result<Vec<crate::pcm::pcm2001::api_router::store::SavedPet>, String> {
+    store.list().await
+}
+
+#[tauri::command]
+pub(crate) async fn active_pet(
+    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
+    app: tauri::AppHandle,
+) -> Result<Option<crate::pcm::pcm2001::api_router::store::SavedPet>, String> {
+    for pet in store.list().await? {
+        if app
+            .get_webview_window(&crate::pwb::pwb2001::api_router::windows::label(&pet.id)?)
+            .is_some()
+        {
+            return Ok(Some(pet));
+        }
+    }
+    Ok(None)
+}
+
+#[tauri::command]
+pub(crate) async fn rename_pet(
+    id: String,
+    name: String,
+    app: tauri::AppHandle,
+    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
+) -> Result<crate::pcm::pcm2001::api_router::store::SavedPet, String> {
+    let _operation = crate::pwb::pwb2001::api_router::windows::lifecycle_guard().await;
+    let saved = store.rename(&id, &name).await?;
+    // 只通知對應生活窗，避免更名事件誤切換控制窗選取。
+    // 舊資料沒有可定位生活窗時，更名仍以 SQLite 提交為準。
+    if let Ok(label) = crate::pwb::pwb2001::api_router::windows::label(&id) {
+        if app.get_webview_window(&label).is_some() {
+            app.emit_to(label, "pet-profile-changed", &saved)
+                .map_err(|_| "已更名，但生活窗通知失敗".to_owned())?;
+        }
+    }
+    Ok(saved)
+}
+
+#[tauri::command]
+pub(crate) async fn select_pet(
+    id: String,
+    app: tauri::AppHandle,
+    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
+) -> Result<crate::pcm::pcm2001::api_router::store::SavedPet, String> {
+    let _operation = crate::pwb::pwb2001::api_router::windows::lifecycle_guard().await;
+    let saved = store.select_for_window(&id).await?;
+    app.emit("pet-profile-changed", &saved)
+        .map_err(|_| "選取已儲存，通知失敗，請重新載入生活窗".to_owned())?;
+    Ok(saved)
+}
+
+#[derive(Default)]
+pub(crate) struct StartupRestoreFailures(
+    std::sync::Mutex<std::collections::HashMap<String, StartupRestoreFailure>>,
+);
+
+impl StartupRestoreFailures {
+    fn record(&self, failure: StartupRestoreFailure) -> Result<(), String> {
+        self.0
+            .lock()
+            .map_err(|_| "啟動失敗紀錄無法使用".to_owned())?
+            .insert(failure.id.clone(), failure);
+        Ok(())
+    }
+
+    fn snapshot(&self) -> Result<Vec<StartupRestoreFailure>, String> {
+        let mut rows: Vec<_> = self
+            .0
+            .lock()
+            .map_err(|_| "啟動失敗紀錄無法使用".to_owned())?
+            .values()
+            .cloned()
+            .collect();
+        rows.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(rows)
+    }
+}
+
+/// 管理頁重開時可讀回先於 WebView 掛載發生的啟動錯誤。
+#[tauri::command]
+pub(crate) fn startup_restore_failures(
+    reports: State<'_, StartupRestoreFailures>,
+) -> Result<Vec<StartupRestoreFailure>, String> {
+    reports.snapshot()
+}
+
+pub fn application(db: sqlx::SqlitePool) {
+    tauri::Builder::default()
+        .on_window_event(|window, event| {
+            // 控制台關閉僅隱藏，讓既有 show/focus IPC 能恢復同一個 main。
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    if let Err(error) = window.hide() {
+                        // 隱藏失敗時仍保留視窗；不把錯誤當成銷毀成功。
+                        eprintln!("隱藏控制視窗失敗：{error}");
+                    }
+                }
+                return;
+            }
+
+            // 原生生活窗關閉與明確回籠指令使用相同交易。
+            // 控制台視窗則維持關閉時隱藏的獨立行為。
+            if let Some(id) =
+                crate::pwb::pwb2001::api_router::windows::pet_id_from_window_label(window.label())
+            {
+                match event {
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let window = window.clone();
+                        let store = window
+                            .app_handle()
+                            .state::<crate::pcm::pcm2001::api_router::store::PetStore>()
+                            .inner()
+                            .clone();
+                        tauri::async_runtime::spawn(async move {
+                            if let Err(error) =
+                                crate::pwb::pwb2001::api_router::windows::cage_with_store(
+                                    window.app_handle(),
+                                    &store,
+                                    &id,
+                                )
+                                .await
+                            {
+                                // 資料庫寫入失敗時保留生活窗，不能誤報已回籠。
+                                eprintln!("生活窗直接關閉／回籠失敗：{error}");
+                            }
+                        });
+                    }
+                    tauri::WindowEvent::Destroyed => {
+                        window
+                            .app_handle()
+                            .state::<crate::pwb::pwb2001::api_router::windows::Runtime>()
+                            .remove(&id);
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .manage(Mutex::new(crate::common::domain::PetMachine::default()))
+        .manage(crate::pwb::pwb2001::api_router::windows::Runtime::default())
+        .manage(StartupRestoreFailures::default())
+        .manage(crate::pcm::pcm2003::api_router::chat::AiState::new(
+            Arc::new(MockChatModel),
+        ))
+        .manage(crate::pcm::pcm2001::api_router::store::PetStore { pool: db })
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let store = app
+                .state::<crate::pcm::pcm2001::api_router::store::PetStore>()
+                .inner()
+                .clone();
+            tauri::async_runtime::spawn(async move {
+                let _operation = crate::pwb::pwb2001::api_router::windows::lifecycle_guard().await;
+                match store.prepare_idle_startup().await {
+                    Ok(pets) => {
+                        let restore_store = store.clone();
+                        let restore_handle = handle.clone();
+                        let report_handle = handle.clone();
+                        // 只抽離逐隻迴圈，保留每隻既有的活動快照／補償流程。
+                        crate::pml::pml2001::api_service::implementation::restore_each(
+                            pets,
+                            move |pet| {
+                                let store = restore_store.clone();
+                                let handle = restore_handle.clone();
+                                async move {
+                                    store.activity_status(&pet.id).await?;
+                                    crate::pwb::pwb2001::api_router::windows::open(&handle, &pet)
+                                }
+                            },
+                            move |pet, error| {
+                                let failure = StartupRestoreFailure {
+                                    id: pet.id.clone(),
+                                    name: pet.name,
+                                    reason: error,
+                                };
+                                // 先持久於此程序的查詢快照，再發事件以涵蓋 UI 尚未載入的情況。
+                                if let Err(e) = report_handle
+                                    .state::<StartupRestoreFailures>()
+                                    .record(failure.clone())
+                                {
+                                    eprintln!("保存寵物 {} 啟動失敗紀錄異常：{e}", failure.id);
+                                }
+                                if let Err(e) = report_handle
+                                    .emit("pet-startup-restore-failed", failure.clone())
+                                {
+                                    eprintln!("通知寵物 {} 啟動失敗異常：{e}", failure.id);
+                                }
+                                eprintln!("重啟恢復寵物 {} 失敗：{}", failure.id, failure.reason);
+                            },
+                        )
+                        .await;
+                    }
+                    Err(error) => {
+                        // DB 失敗時不可誤認沒有寵物，更不可將其標成回籠。
+                        eprintln!("重啟讀取出籠寵物失敗：{error}");
+                    }
+                }
+            });
+            /* 原生選單事件不依賴前端回呼；即使選單由 JavaScript 建立，
+             * Linux 仍由原生事件派送寵物命令。
+             */
+            app.on_menu_event(|app_handle, event| {
+                // 生活窗原生選單必須帶入該隻寵物的 UUID。
+                if let Some(id) = control_menu_pet_id(event.id().0.as_str()) {
+                    let handle = app_handle.clone();
+                    let store = app_handle
+                        .state::<crate::pcm::pcm2001::api_router::store::PetStore>()
+                        .inner()
+                        .clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _operation =
+                            crate::pwb::pwb2001::api_router::windows::lifecycle_guard().await;
+                        match store.select_for_window(&id).await {
+                            Ok(saved) => {
+                                // 控制窗原有 Leptos 監聽此事件，選取成功才通知。
+                                if let Err(error) = handle.emit("pet-profile-changed", &saved) {
+                                    eprintln!("Day32 選取通知失敗：{error}");
+                                    return;
+                                }
+                                if let Err(error) = open_control_window(handle) {
+                                    eprintln!("Day32 無法開啟控制窗：{error}");
+                                }
+                            }
+                            Err(error) => eprintln!("Day32 選取寵物失敗：{error}"),
+                        }
+                    });
+                    return;
+                }
+
+                if event.id().0.as_str() == "open_control" {
+                    let _ = open_control_window(app_handle.clone());
+                    return;
+                }
+
+                if let Some(scoped) = event.id().0.strip_prefix("pet:") {
+                    if let Some((id, action)) = scoped.split_once(':') {
+                        if matches!(action, "walk" | "sit" | "cage") {
+                            let handle = app_handle.clone();
+                            let id = id.to_owned();
+                            let action = action.to_owned();
+                            let store = handle
+                                .state::<crate::pcm::pcm2001::api_router::store::PetStore>()
+                                .inner()
+                                .clone();
+                            tauri::async_runtime::spawn(async move {
+                                let result = if action == "cage" {
+                                    crate::pwb::pwb2001::api_router::windows::cage_with_store(
+                                        &handle, &store, &id,
+                                    )
+                                    .await
+                                } else {
+                                    crate::pwb::pwb2001::api_router::windows::switch_with_store(
+                                        &handle,
+                                        &store,
+                                        &id,
+                                        action == "walk",
+                                    )
+                                    .await
+                                    .map(|_| ())
+                                };
+                                if let Err(error) = result {
+                                    eprintln!("寵物活動操作失敗：{error}");
+                                }
+                            });
+                            return;
+                        }
+                        let command = match action {
+                            "sleep" => Some(crate::common::domain::PetCommand::Sleep),
+                            "wake" => Some(crate::common::domain::PetCommand::Wake),
+                            "interact" => Some(crate::common::domain::PetCommand::Interact),
+                            _ => None,
+                        };
+                        if let Some(command) = command {
+                            let _ = crate::pwb::pwb2001::api_router::windows::dispatch_and_emit(
+                                app_handle, id, command,
+                            );
+                        }
+                    }
+                    return;
+                }
+
+                let command = match event.id().0.as_str() {
+                    "interact" => Some(crate::common::domain::PetCommand::Interact),
+                    "sleep" => Some(crate::common::domain::PetCommand::Sleep),
+                    "wake" => Some(crate::common::domain::PetCommand::Wake),
+                    _ => None,
+                };
+
+                let Some(command) = command else {
+                    return;
+                };
+
+                let pet = app_handle.state::<Mutex<PetMachine>>();
+
+                if let Err(error) = dispatch_pet_command(app_handle, pet.inner(), command) {
+                    eprintln!("pet context menu command failed: {error}");
+                }
+            });
+            Ok(())
+        })
+        .invoke_handler({
+            let normal: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> =
+                Box::new(tauri::generate_handler![
+                    crate::pcm::pcm2002::api_router::settings::load_pet_settings,
+                    crate::pcm::pcm2002::api_router::settings::save_pet_settings,
+                    crate::pcm::pcm2002::api_router::settings::save_pet_settings_checked,
+                    crate::pcm::pcm2002::api_router::settings::resync_pet_settings,
+                    get_pet_state,
+                    send_pet_command,
+                    chat_with_pet,
+                    crate::pml::pml2001::api_router::implementation::pet_idle_status,
+                    crate::pml::pml2001::api_router::implementation::set_pet_idle_choice,
+                    browse_authorized_directory,
+                    create_authorized_directory,
+                    rename_authorized_entry,
+                    compare_authorized_directory,
+                    scan_file_preview,
+                    scan_duplicate_preview,
+                    open_control_window,
+                    quit_pet,
+                    validate_new_pet_name,
+                    create_pet,
+                    delete_pet,
+                    rename_pet,
+                    list_pets,
+                    startup_restore_failures,
+                    pet_cage_status_by_id,
+                    active_pet,
+                    select_pet,
+                    crate::pwb::pwb2001::api_router::windows::pet_activity_status,
+                    crate::pwb::pwb2001::api_router::windows::set_pet_walk,
+                    crate::pwb::pwb2001::api_router::windows::set_pet_default_caged,
+                    crate::pwb::pwb2001::api_router::windows::saved_pet_profile,
+                    crate::pwb::pwb2001::api_router::windows::open_saved_pet,
+                    crate::pwb::pwb2001::api_router::windows::get_saved_pet_state,
+                    crate::pwb::pwb2001::api_router::windows::send_saved_pet_command,
+                    crate::pwb::pwb2001::api_router::windows::cage_saved_pet,
+                    crate::pwb::pwb2001::api_router::windows::find_saved_pet,
+                ]);
+            move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
+                #[cfg(feature = "e2e-tests")]
+                if invoke.message.command() == "advance_pet_idle_clock" {
+                    let advance: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> =
+                        Box::new(tauri::generate_handler![
+                            crate::pml::pml2001::api_router::implementation::advance_pet_idle_clock
+                        ]);
+                    return advance(invoke);
+                }
+                normal(invoke)
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("failed to run Rust AI Desktop Pet");
+}
+
+#[cfg(test)]
+mod roam_setting_tests {
+    use crate::pml::pml2001::api_router::roam::roam_enabled_value;
+    #[test]
+    fn roam_requires_explicit_opt_in() {
+        assert!(!roam_enabled_value(None));
+        assert!(!roam_enabled_value(Some("")));
+        assert!(!roam_enabled_value(Some("false")));
+        assert!(!roam_enabled_value(Some("TRUE")));
+        assert!(roam_enabled_value(Some("true")));
+        assert!(roam_enabled_value(Some("1")));
+    }
+}
+
+#[cfg(test)]
+mod pet_creation_tests {
+    use crate::pcm::pcm2001::api_service::creation::normalize_new_pet_name;
+    #[test]
+    fn accepts_trimmed_chinese_name() {
+        assert_eq!(normalize_new_pet_name("  小橘  "), Ok("小橘".into()));
+    }
+    #[test]
+    fn rejects_blank_and_long_names() {
+        assert!(normalize_new_pet_name("  ").is_err());
+        assert!(normalize_new_pet_name(&"寵".repeat(33)).is_err());
+    }
+}
+
+#[cfg(test)]
+mod capability_tests {
+    #[test]
+    fn dynamic_pet_windows_can_listen_without_global_window_wildcard() {
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../../capabilities/default.json")).unwrap();
+        let windows = capability["windows"].as_array().unwrap();
+        assert!(windows.iter().any(|v| v.as_str() == Some("main")));
+        assert!(windows.iter().any(|v| v.as_str() == Some("pet-*")));
+        assert!(!windows.iter().any(|v| v.as_str() == Some("*")));
+        let permissions = capability["permissions"].as_array().unwrap();
+        assert!(
+            permissions
+                .iter()
+                .any(|v| v.as_str() == Some("core:event:default"))
+        );
+    }
+}
+
+#[cfg(test)]
+mod control_selection_tests {
+    use crate::scm::scm2001::api_service::menu_scope::control_menu_pet_id;
+
+    #[test]
+    fn open_control_menu_is_scoped_to_one_valid_pet() {
+        let id = "123e4567-e89b-42d3-a456-426614174000";
+        assert_eq!(
+            control_menu_pet_id(&format!("pet:{id}:open_control")),
+            Some(id.to_string())
+        );
+        for invalid in [
+            "open_control",
+            "pet:other:open_control",
+            "pet:123e4567-e89b-42d3-a456-426614174000:sleep",
+            "pet:123e4567-e89b-42d3-a456-426614174000:open_control:extra",
+        ] {
+            assert_eq!(control_menu_pet_id(invalid), None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod restore_reports_tests {
+    use crate::config::native::*;
+    use std::sync::Arc;
+    use std::sync::Mutex;
+
+    fn failure(
+        id: &str,
+        reason: &str,
+    ) -> crate::pml::pml2001::api_service::implementation::StartupRestoreFailure {
+        crate::pml::pml2001::api_service::implementation::StartupRestoreFailure {
+            id: id.to_owned(),
+            name: format!("寵物{id}"),
+            reason: reason.to_owned(),
+        }
+    }
+
+    #[test]
+    fn report_snapshot_is_per_uuid_sorted_and_same_uuid_replaces_older_error() {
+        let reports = StartupRestoreFailures::default();
+        reports.record(failure("b", "開窗失敗")).unwrap();
+        reports.record(failure("a", "讀取失敗")).unwrap();
+        reports.record(failure("b", "補償失敗")).unwrap();
+        let rows = reports.snapshot().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].id, "a");
+        assert_eq!(rows[1].id, "b");
+        assert_eq!(rows[1].reason, "補償失敗");
+    }
+
+    #[tokio::test]
+    async fn failed_uuid_is_reported_and_next_uuid_is_still_attempted() {
+        let reports = Arc::new(StartupRestoreFailures::default());
+        let attempts = Arc::new(Mutex::new(Vec::<String>::new()));
+        let for_attempt = attempts.clone();
+        let for_report = reports.clone();
+        crate::pml::pml2001::api_service::implementation::restore_each(
+            vec!["a".to_string(), "b".to_string(), "c".to_string()],
+            move |id| {
+                let attempts = for_attempt.clone();
+                async move {
+                    attempts.lock().unwrap().push(id.clone());
+                    if id == "b" {
+                        Err("原生視窗失敗，活動已回滾".into())
+                    } else {
+                        Ok(())
+                    }
+                }
+            },
+            move |id, reason| {
+                for_report.record(failure(&id, &reason)).unwrap();
+            },
+        )
+        .await;
+        assert_eq!(*attempts.lock().unwrap(), vec!["a", "b", "c"]);
+        let rows = reports.snapshot().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "b");
+        assert!(rows[0].reason.contains("已回滾"));
+    }
+}

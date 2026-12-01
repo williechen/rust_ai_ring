@@ -62,12 +62,12 @@
     };
 
     window.openPetControls = async () => {
-        // 生活窗按鈕必須與 Day32 的原生右鍵選單一致：先選自己。
+        // 生活窗與原生選單都先選取自己的寵物，再開啟控制台。
         if (window.isPetWindow()) {
             const id = await currentPetId();
             await invoke("select_pet", { id });
         }
-        // 選取失敗會 reject，絕不誤報「控制台已開啟」。
+        // 選取失敗會拒絕請求，不能誤報控制台已開啟。
         return invoke("open_control_window");
     };
 
@@ -155,6 +155,6 @@
 
   </script>
 
-  <link data-trunk rel="rust" />
+  <link data-trunk rel="rust" data-bin="pet-ui" data-cargo-features="web" />
 </body>
 </html>

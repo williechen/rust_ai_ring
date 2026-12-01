@@ -31,7 +31,7 @@ pub trait PetNames {
 
 /// 名稱規則先於持久化；Port 不持有 SQLx 或 Tauri。
 pub async fn rename_pet(store: &impl PetNames, id: &str, input: &str) -> Result<NamedPet, String> {
-    let name = crate::normalize_new_pet_name(input)?;
+    let name = crate::pcm::pcm2001::api_service::creation::normalize_new_pet_name(input)?;
     store.rename(id, &name).await
 }
 
@@ -48,7 +48,7 @@ pub async fn active_pet(store: &impl PetNames) -> Result<Option<NamedPet>, Strin
 }
 
 pub async fn create_pet(store: &impl PetNames, input: &str) -> Result<NamedPet, String> {
-    let name = crate::normalize_new_pet_name(input)?;
+    let name = crate::pcm::pcm2001::api_service::creation::normalize_new_pet_name(input)?;
     store.create(&name).await
 }
 

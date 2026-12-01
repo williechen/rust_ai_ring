@@ -68,11 +68,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let conflicts:i64=sqlx::query_scalar("SELECT count(*) FROM pet_activity w WHERE w.activity_type='walk' AND w.is_activity=1 AND EXISTS(SELECT 1 FROM pet_activity s WHERE s.pet_id=w.pet_id AND s.owner_id=w.owner_id AND s.activity_type='sit' AND s.is_activity=1)").fetch_one(&pool).await?;
     assert_eq!(conflicts, 0);
     if args.get(4).is_some_and(|s| s == "seed") {
-        let out = pet_persistence::activity::status(&pool, "old-out").await?;
+        let out =
+            pet_features::pml::pml2001::sql_service::activity::status(&pool, "old-out").await?;
         assert!(out.outside && out.roaming);
-        let caged = pet_persistence::activity::status(&pool, "old-in").await?;
+        assert!(out.outside && out.roaming);
+        let caged =
+            pet_features::pml::pml2001::sql_service::activity::status(&pool, "old-in").await?;
         assert!(!caged.outside);
-        let sit = pet_persistence::activity::status(&pool, "old-sit").await?;
+        let sit =
+            pet_features::pml::pml2001::sql_service::activity::status(&pool, "old-sit").await?;
         assert!(sit.outside && !sit.roaming);
         let play: i64 =
             sqlx::query_scalar("SELECT is_activity FROM pet_activity WHERE id='legacy-play'")

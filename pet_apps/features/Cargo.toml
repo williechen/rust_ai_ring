@@ -2,5 +2,63 @@
 name = "features"
 version.workspace = true
 edition.workspace = true
+autobins = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+e2e-tests = []
+web = []
 
 [dependencies]
+gloo-timers = "0.4"
+
+js-sys = "0.3"
+
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+serde-wasm-bindgen = "0.6"
+
+sha2.workspace = true
+
+thiserror.workspace = true
+
+uuid.workspace = true
+
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { features = ["Window"], version = "0.3" }
+
+[target."cfg(not(target_arch = \"wasm32\"))".dependencies]
+ai-core = { path = "../../crates/ai_core" }
+
+dotenv.workspace = true
+
+leptos = { version = "0.8", features = ["ssr"] }
+libc.workspace = true
+
+sqlx.workspace = true
+
+tauri = "2.12"
+tokio.workspace = true
+
+[target."cfg(target_arch = \"wasm32\")".dependencies]
+leptos = { version = "0.8", features = ["csr"] }
+
+[dev-dependencies]
+ring-test = { path = "../../crates/ring_test" }
+serde_json.workspace = true
+
+[[bin]]
+name = "pet-server"
+path = "src/bin/pet-server.rs"
+
+[[bin]]
+name = "pet-ui"
+path = "src/bin/pet-ui.rs"
+required-features = ["web"]
+
+[build-dependencies]
+tauri-build = "2.7"

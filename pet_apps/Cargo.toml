@@ -1,13 +1,6 @@
 [workspace]
 resolver = "3"
-members = [
-    "pet_server",
-    "pet_ui",
-    "pet_domain",
-    "pet_application",
-    "pet_persistence",
-    "features",
-]
+members = ["features"]
 
 [workspace.package]
 version = "0.2.74"
