@@ -5,7 +5,7 @@ members = ["features"]
 [workspace.package]
 edition = "2024"
 
-version = "0.2.74"
+version = "0.2.77"
 [workspace.dependencies]
 any_spawner = { version = "0.3", features = ["tokio"] }
 argon2 = "0.6"

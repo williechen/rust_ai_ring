@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "ai-core"
-version = "0.2.74"
+version = "0.2.77"
 dependencies = [
  "async-trait",
  "thiserror 2.0.21",
@@ -2967,7 +2967,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "pet-features"
-version = "0.2.74"
+version = "0.2.77"
 dependencies = [
  "ai-core",
  "dotenv",
@@ -3421,7 +3421,7 @@ dependencies = [
 
 [[package]]
 name = "ring-test"
-version = "0.2.74"
+version = "0.2.77"
 dependencies = [
  "base64 0.23.1",
  "serde_json",
