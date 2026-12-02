@@ -110,7 +110,7 @@ pub fn resolve_validated_appearance(
 
 #[cfg(test)]
 mod appearance_resolution_tests {
-    use super::*;
+    use crate::pcm::pcm2001::api_service::profile::*;
 
     #[test]
     fn user_color_wins_and_style_falls_back() {
@@ -143,7 +143,7 @@ mod appearance_resolution_tests {
 
 #[cfg(test)]
 mod validated_appearance_tests {
-    use super::*;
+   use crate::pcm::pcm2001::api_service::profile::*;
 
     fn profile(appearance: Option<AppearanceOverride>) -> PetProfile {
         PetProfile {
