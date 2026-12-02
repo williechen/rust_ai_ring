@@ -23,7 +23,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 sha2.workspace = true
-shared = { Path = "../../crates/shared" }
+shared = { path = "../../crates/shared" }
 
 thiserror.workspace = true
 
@@ -65,7 +65,7 @@ sqlx.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-ring-test = { Path = "../../crates/ring_test" }
+ring-test = { path = "../../crates/ring_test" }
 tokio = { workspace = true, features = ["macros", "rt"] }
 tower = { version = "0.5", features = ["util"] }
 

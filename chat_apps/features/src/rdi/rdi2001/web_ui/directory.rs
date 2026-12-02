@@ -57,13 +57,14 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_futures::spawn_local(async move {
             let result = async {
-                let cancellation = +                    crate::rdi::rdi2001::web_service::http::room_categories_cancellable(
-+                        &cancellation,
-+                    )
-+                    .await?;
-+                let rooms = crate::rdi::rdi2001::web_service::http::search_rooms_cancellable(
+                let cancellation =
+                    crate::rdi::rdi2001::web_service::http::room_categories_cancellable(
+                        &cancellation,
+                    )
+                    .await?;
+                let rooms = crate::rdi::rdi2001::web_service::http::search_rooms_cancellable(
                     &search,
-                    selected.as_deref().unwrap_or(""),``
+                    selected.as_deref().unwrap_or(""),
                     &cancellation,
                 )
                 .await?;
@@ -299,7 +300,7 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
 #[cfg(test)]
 mod directory_tests {
     use crate::rdi::rdi2001::web_ui::directory::*;
-    
+
     #[test]
     fn homepage_submits_a_named_search_and_discloses_snapshot() {
         Owner::new().with(|| {

@@ -39,7 +39,7 @@ fn login_feedback(status: StatusCode, name: &str, wait: &str, next: &str) -> Res
     let mut res = (
         status,
         Html(
-    +            crate::sso::sso1001::web_ui::implementation::render_login_with_next(
+            crate::sso::sso1001::web_ui::implementation::render_login_with_next(
                 name, &message, next,
             ),
         ),

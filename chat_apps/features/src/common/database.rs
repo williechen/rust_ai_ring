@@ -22,7 +22,7 @@ pub async fn migrate(pool: &sqlx::SqlitePool) -> Result<(), sqlx::Error> {
 
 #[cfg(test)]
 mod tests {
-    +    use crate::common::database::*;
+    use crate::common::database::*;
 
     #[sqlx::test(migrations = "./migrations")]
     async fn test_room_repository_find_by_id(pool: SqlitePool) {

@@ -1,4 +1,4 @@
-+#![recursion_limit = "512"]
+#![recursion_limit = "512"]
 pub mod common;
 pub mod config;
 pub mod fil;

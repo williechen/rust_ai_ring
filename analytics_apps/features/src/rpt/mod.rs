@@ -1,2 +1,1 @@
-pub(crate) mod service;
-pub(crate) mod web;
+pub mod rpt1001;

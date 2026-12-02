@@ -35,7 +35,7 @@ sqlx.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-ring-test = { path = "../../crates/ring-test" }
+ring-test = { path = "../../crates/ring_test" }
 
 serde_json.workspace = true
 
@@ -44,7 +44,7 @@ tower = { version = "0.5", features = ["util"] }
 
 [[bin]]
 name = "analytics-server"
-path = "src/bin/analytics-server.rs"
+path = "src/bin/analytics_server.rs"
 
 [[bin]]
 name = "bootstrap_admin"
