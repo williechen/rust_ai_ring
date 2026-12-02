@@ -209,6 +209,7 @@ mod hierarchy_tests {
         );
         sqlx::query("DELETE FROM uac_user_acl WHERE user_id=$1 AND acl_id='analytics-members'")
             .bind(&id)
+            .execute(&pool)
             .await
             .unwrap();
         // Invalid/missing parent, inactive root, and duplicate action fail closed.

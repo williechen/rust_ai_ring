@@ -15,7 +15,7 @@ const LEGACY: &str = "chat.舊事件 & 查詢";
 async fn migration_keeps_old_ledger_and_protocol_values_without_storing_display_names(
     pool: PgPool,
 ) {
-    let all = sqlx::migrate!("../migrations");
+    let all = sqlx::migrate!("./migrations");
     let previous =
         Migrator::with_migrations(all.iter().filter(|m| m.version <= LAST).cloned().collect());
     previous.run(&pool).await.unwrap();

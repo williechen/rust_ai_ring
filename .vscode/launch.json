@@ -70,7 +70,7 @@
                     "test",
                     "--package",
                     "chat-features",
-                    "--bin",
+                    "--lib",
                     "--no-run",
                     "--features",
                     "ssr"
@@ -101,11 +101,11 @@
                     "test",
                     "--package",
                     "pet-features",
-                    "--bin",
+                    "--lib",
                     "--no-run"
                 ],
                 "filter": {
-                    "name": "pet-features",
+                    "name": "pet_features",
                     "kind": "rlib"
                 },
                 "cwd": "${workspaceFolder}/pet_apps",
