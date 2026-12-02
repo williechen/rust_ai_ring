@@ -1,4 +1,21 @@
 use pet_features::pcm::pcm2001::api_router::store::PetStore;
+use std::time::Duration;
+
+#[sqlx::test(migrations = "./migrations")]
+async fn caging_waits_for_a_competing_writer(pool: sqlx::SqlitePool) {
+    let store = PetStore { pool: pool.clone() };
+    let pet = store.create("等待回籠").await.unwrap();
+    store.select(&pet.id).await.unwrap();
+
+    let writer = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let mut caging = std::pin::pin!(store.set_caged(&pet.id, true));
+    let result = tokio::time::timeout(Duration::from_millis(250), caging.as_mut()).await;
+    assert!(result.is_err(), "回籠在寫入鎖釋放前回傳：{result:?}");
+
+    writer.rollback().await.unwrap();
+    caging.await.unwrap();
+    assert!(store.read_caged(&pet.id).await.unwrap());
+}
 
 #[sqlx::test(migrations = "./migrations")]
 async fn confirmed_caged_pet_is_deleted_atomically(pool: sqlx::SqlitePool) {

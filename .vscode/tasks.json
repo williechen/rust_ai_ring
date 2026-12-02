@@ -9,7 +9,7 @@
                 "check",
                 "--locked",
                 "--features",
-                "chat-server/ssr,chat-ui/ssr",
+                "ssr",
                 "--workspace",
                 "--all-targets"
             ],
@@ -27,8 +27,6 @@
             "args": [
                 "check",
                 "--locked",
-                "--exclude",
-                "pet-ui",
                 "--workspace",
                 "--all-targets"
             ],
@@ -93,7 +91,7 @@
                 "build",
                 "--locked",
                 "--features",
-                "chat-server/ssr,chat-ui/ssr",
+                "ssr",
                 "--workspace",
                 "--all-targets"
             ],
@@ -111,8 +109,6 @@
             "args": [
                 "build",
                 "--locked",
-                "--exclude",
-                "pet-ui",
                 "--workspace",
                 "--all-targets"
             ],
@@ -180,7 +176,7 @@
                 "test",
                 "--locked",
                 "--features",
-                "chat-server/ssr,chat-ui/ssr",
+                "ssr",
                 "--workspace"
             ],
             "problemMatcher": [
@@ -197,8 +193,6 @@
             "args": [
                 "test",
                 "--locked",
-                "--exclude",
-                "pet-ui",
                 "--workspace"
             ],
             "problemMatcher": [
@@ -397,7 +391,7 @@
                 "clippy",
                 "--locked",
                 "--features",
-                "chat-server/ssr,chat-ui/ssr",
+                "ssr",
                 "--workspace",
                 "--all-targets",
                 "--",
@@ -418,8 +412,6 @@
             "args": [
                 "clippy",
                 "--locked",
-                "--exclude",
-                "pet-ui",
                 "--workspace",
                 "--all-targets",
                 "--",
@@ -492,7 +484,8 @@
                 "check",
                 "--locked",
                 "-p",
-                "chat-ui",
+                "chat-features",
+                "--lib",
                 "--target",
                 "wasm32-unknown-unknown",
                 "--features",
@@ -513,7 +506,11 @@
                 "check",
                 "--locked",
                 "-p",
+                "pet-features",
+                "--bin",
                 "pet-ui",
+                "--features",
+                "web",
                 "--target",
                 "wasm32-unknown-unknown"
             ],

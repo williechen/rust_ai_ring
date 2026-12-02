@@ -57,7 +57,7 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_futures::spawn_local(async move {
             let result = async {
-                let cancellation =
+                let categories =
                     crate::rdi::rdi2001::web_service::http::room_categories_cancellable(
                         &cancellation,
                     )

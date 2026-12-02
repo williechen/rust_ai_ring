@@ -13,7 +13,7 @@ pub(crate) fn FirstReportPageLink(href: String) -> impl IntoView {
 /// 呈現可修正的報表查詢條件，供日期錯誤與文字錯誤畫面共用。
 ///
 /// # 輸入與回傳
-/// 接收來源、事件類型、日期、每頁筆數及表單名稱，回傳明確提交的 GET 表單。
+/// 接收來源、事件類型、日期、最近 7 天選擇、每頁筆數及表單名稱，回傳明確提交的 GET 表單。
 /// 查詢文字仍採模糊比對，修改條件後從第一頁查詢，不自動移動頁面位置。
 #[component]
 pub(crate) fn InvalidDateForm(
@@ -23,6 +23,7 @@ pub(crate) fn InvalidDateForm(
     page_size: usize,
     start: String,
     end: String,
+    #[prop(optional)] recent_week: bool,
 ) -> impl IntoView {
     view! {
         <form class="report-filters"
@@ -36,6 +37,12 @@ pub(crate) fn InvalidDateForm(
                 <label for="event-type">"事件類型（模糊查詢）"</label>
                 <input id="event-type" name="event_type" value=event_type/>
             </div>
+            {recent_week.then(|| view! {
+                <label class="report-hint">
+                    <input type="checkbox" name="range" value="week" checked=true/>
+                    "最近 7 天（取消勾選可改用日期欄位）"
+                </label>
+            })}
             <div class="report-field">
                 <label for="report-start">"起日"</label>
                 <input id="report-start" type="date" name="start" value=start/>

@@ -4,7 +4,7 @@ use leptos::prelude::*;
 /// 呈現查詢文字無效時可直接修改的報表表單。
 ///
 /// # 輸入與回傳
-/// 接收已授權來源、原文字草稿、每頁筆數及起訖日期，回傳經跳脫處理的 HTML。
+/// 接收已授權來源、原文字草稿、每頁筆數、起訖日期及最近 7 天選擇，回傳經跳脫處理的 HTML。
 /// NUL 只從可編輯草稿移除，其餘內容保留，待使用者明確提交後才重新查詢。
 ///
 /// # 限制
@@ -15,6 +15,7 @@ pub(crate) fn render_invalid_text(
     page_size: usize,
     start: String,
     end: String,
+    recent_week: bool,
 ) -> String {
     // 只移除無法安全呈現在輸入欄位中的 NUL，其餘查詢草稿保留供使用者修正。
     let event_type = event_type.replace('\0', "");
@@ -27,7 +28,7 @@ pub(crate) fn render_invalid_text(
         </head><body><main class="report-unavailable"><section class="report-card" role="alert">
             <h1>"查詢文字無效"</h1>
             <p>"事件類型限128個UTF-8位元組且不可含NUL。請修改文字後重新查詢；NUL已從草稿移除。"</p>
-            <InvalidDateForm source event_type page_size start end label="修正文字查詢"/>
+            <InvalidDateForm source event_type page_size start end recent_week label="修正文字查詢"/>
         </section></main></body></html>
     }.to_html())
 }

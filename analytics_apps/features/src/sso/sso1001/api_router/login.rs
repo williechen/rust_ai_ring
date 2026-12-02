@@ -401,6 +401,7 @@ async fn dashboard(
             .into_response();
     }
 
+    let recent_week = query.range.as_deref() == Some("week");
     let kind = query.event_type.as_deref().unwrap_or("").trim();
     if !kind.is_empty()
         && (!crate::evi::evi1001::api_service::input::valid_event_type(kind) || kind.contains('\0'))
@@ -414,6 +415,7 @@ async fn dashboard(
                     page_size,
                     query.start.clone().unwrap_or_default(),
                     query.end.clone().unwrap_or_default(),
+                    recent_week,
                 ),
             ),
         )
@@ -455,7 +457,7 @@ async fn dashboard(
         )
     };
 
-    let (date_start, date_end) = if query.range.as_deref() == Some("week") {
+    let (date_start, date_end) = if recent_week {
         match crate::rpt::rpt1001::api_service::daily::recent_week(
             &crate::rpt::rpt1001::sql_service::daily::PgDailyReport(state.pool.clone()),
         )

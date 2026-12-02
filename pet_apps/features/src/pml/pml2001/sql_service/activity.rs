@@ -257,8 +257,9 @@ pub async fn set_caged_in(
 }
 
 pub async fn set_caged(pool: &SqlitePool, id: &str, caged: bool) -> Result<(), String> {
+    // 先取得寫入鎖，再讀取並修改活動，避免讀取交易升級時遇到其他寫入者。
     let mut tx = pool
-        .begin()
+        .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(|_| "無法開始活動交易".to_owned())?;
 

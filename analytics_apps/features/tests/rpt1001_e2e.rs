@@ -438,4 +438,56 @@ async fn rpt1001_e2e_004_invalid_text_is_correctable_without_scope_loss_or_cooki
         json!("SLEEP")
     );
     b.save("NUL修正草稿");
+
+    let (older_start, older_end): (String, String) = sqlx::query_as(
+        "UPDATE product_events
+         SET occurred_at = CURRENT_TIMESTAMP - interval '10 days'
+         WHERE source_app = 'desktop_pet' AND event_type = 'pet.sleep.started'
+         RETURNING (occurred_at AT TIME ZONE 'UTC')::date::text,
+                   ((occurred_at AT TIME ZONE 'UTC')::date + 1)::text",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO product_events(source_app,event_id,schema_version,event_type,occurred_at)
+         VALUES('desktop_pet',$1,1,'pet.sleep.started',CURRENT_TIMESTAMP)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let recent_week_path = "http://127.0.0.1:3100/dashboard?source=desktop_pet&event_type=SL%00EEP&page_size=25&range=week";
+    let correction = "form[aria-label='修正文字查詢']";
+    b.go(recent_week_path);
+    assert_eq!(
+        b.read(
+            "return document.querySelector('input[name=range]')?.checked ?? false;",
+            json!([])
+        ),
+        json!(true),
+        "修正文字時應保留原本的最近 7 天"
+    );
+    b.click(&format!("{correction} button"));
+    b.until(
+        "僅查得週內事件",
+        "return new URLSearchParams(location.search).get('range') === 'week' && document.querySelector('.summary-count')?.textContent.includes('1 筆已提交事件');",
+    );
+
+    b.go(recent_week_path);
+    b.click("input[name=range]");
+    b.fill("#report-start", &older_start);
+    b.fill("#report-end", &older_end);
+    b.click(&format!("{correction} button"));
+    b.until(
+        "改用明確日期後僅查得舊事件",
+        "return !new URLSearchParams(location.search).has('range') && document.querySelector('.summary-count')?.textContent.includes('1 筆已提交事件');",
+    );
+    assert_eq!(
+        b.read(
+            "return ['start','end'].map(k=>document.querySelector('input[name='+k+']').value);",
+            json!([])
+        ),
+        json!([older_start, older_end])
+    );
 }

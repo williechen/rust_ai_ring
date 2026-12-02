@@ -9,6 +9,8 @@
                 "args": [
                     "build",
                     "--package",
+                    "chat-features",
+                    "--bin",
                     "chat-server",
                     "--features",
                     "ssr"
@@ -38,6 +40,8 @@
                 "args": [
                     "build",
                     "--package",
+                    "pet-features",
+                    "--bin",
                     "pet-server"
                 ],
                 "filter": {
@@ -65,14 +69,15 @@
                 "args": [
                     "test",
                     "--package",
-                    "chat-server",
+                    "chat-features",
+                    "--bin",
                     "--no-run",
                     "--features",
                     "ssr"
                 ],
                 "filter": {
-                    "name": "chat_server",
-                    "kind": "lib"
+                    "name": "chat_features",
+                    "kind": "rlib"
                 },
                 "cwd": "${workspaceFolder}/chat_apps",
                 "problemMatcher": "$rustc"
@@ -95,12 +100,13 @@
                 "args": [
                     "test",
                     "--package",
-                    "pet-server",
+                    "pet-features",
+                    "--bin",
                     "--no-run"
                 ],
                 "filter": {
-                    "name": "pet_server",
-                    "kind": "lib"
+                    "name": "pet-features",
+                    "kind": "rlib"
                 },
                 "cwd": "${workspaceFolder}/pet_apps",
                 "problemMatcher": "$rustc"
