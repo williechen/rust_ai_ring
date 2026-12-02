@@ -1109,32 +1109,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "features"
-version = "0.2.74"
-dependencies = [
- "ai-core",
- "dotenv",
- "gloo-timers",
- "js-sys",
- "leptos",
- "libc",
- "ring-test",
- "serde",
- "serde-wasm-bindgen",
- "serde_json",
- "sha2 0.11.3",
- "sqlx",
- "tauri",
- "tauri-build",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
-]
-
-[[package]]
 name = "field-offset"
 version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2990,6 +2964,32 @@ name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
+
+[[package]]
+name = "pet-features"
+version = "0.2.74"
+dependencies = [
+ "ai-core",
+ "dotenv",
+ "gloo-timers",
+ "js-sys",
+ "leptos",
+ "libc",
+ "ring-test",
+ "serde",
+ "serde-wasm-bindgen",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "tauri",
+ "tauri-build",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
 
 [[package]]
 name = "phf"

@@ -1,5 +1,5 @@
 [package]
-name = "features"
+name = "pet-features"
 version.workspace = true
 edition.workspace = true
 autobins = false
@@ -53,7 +53,7 @@ serde_json.workspace = true
 
 [[bin]]
 name = "pet-server"
-path = "src/bin/pet-server.rs"
+path = "src/bin/pet_server.rs"
 
 [[bin]]
 name = "pet-ui"
