@@ -36,9 +36,11 @@ mod tests {
             session_entry_display(SessionEntry::Unavailable).0,
             "/signin"
         );
-        assert!(session_entry_display(SessionEntry::Unavailable)
-            .2
-            .contains("無法確認"));
+        assert!(
+            session_entry_display(SessionEntry::Unavailable)
+                .2
+                .contains("無法確認")
+        );
         assert_eq!(
             session_entry_display(SessionEntry::SignedIn),
             ("/account", "管理", "")

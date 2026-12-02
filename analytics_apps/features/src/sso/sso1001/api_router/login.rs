@@ -790,7 +790,7 @@ pub fn build(state: IngestState) -> Router {
             post(crate::usr::usr1001::api_router::accounts::create),
         )
         .route(
-                "/accounts/{id}/disable",
+            "/accounts/{id}/disable",
             post(crate::usr::usr1001::api_router::accounts::disable),
         )
         .route(

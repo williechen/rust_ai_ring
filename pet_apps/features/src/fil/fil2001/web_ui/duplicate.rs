@@ -73,9 +73,11 @@ mod tests {
             value.summary(),
             "SHA256 重複群組：0；掃描警告：0。僅供預覽，尚未移動或刪除檔案。"
         );
-        assert!(serde_json::from_str::<DuplicatePreviewView>(
-            r#"{"groups":[{"itemIds":[]}],"warnings":[]}"#
-        )
-        .is_err());
+        assert!(
+            serde_json::from_str::<DuplicatePreviewView>(
+                r#"{"groups":[{"itemIds":[]}],"warnings":[]}"#
+            )
+            .is_err()
+        );
     }
 }

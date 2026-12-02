@@ -149,4 +149,3 @@ async fn rdi2001_e2e_002_missing_page_returns_to_directory_without_changing_api_
     b.until("真目錄水合完成","return !!document.querySelector('#directory-query')&&!document.querySelector('.directory-search button[type=submit]').disabled;");
     b.save("返回聊天室清單");
 }
-

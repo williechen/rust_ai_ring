@@ -2,7 +2,6 @@ use crate::pml::pml2001::api_dto::implementation::IdleAction;
 use crate::pml::pml2001::api_dto::implementation::IdleStatus;
 use leptos::prelude::*;
 
-
 #[component]
 pub(crate) fn NaturalActivity(id: String) -> impl IntoView {
     let current = RwSignal::new(None::<IdleStatus>);

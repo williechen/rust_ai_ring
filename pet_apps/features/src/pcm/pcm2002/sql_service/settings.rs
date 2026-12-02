@@ -107,7 +107,7 @@ mod notification_tests {
 #[cfg(test)]
 mod conflict_tests {
     use crate::pcm::pcm2002::sql_service::settings::*;
-    
+
     #[sqlx::test(migrations = "./migrations")]
     async fn stale_settings_do_not_overwrite_name_or_attributes(pool: sqlx::SqlitePool) {
         sqlx::query("INSERT INTO pet_owner(id,name) VALUES('local-owner','本機')")

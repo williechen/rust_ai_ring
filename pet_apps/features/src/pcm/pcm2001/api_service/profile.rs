@@ -143,7 +143,7 @@ mod appearance_resolution_tests {
 
 #[cfg(test)]
 mod validated_appearance_tests {
-   use crate::pcm::pcm2001::api_service::profile::*;
+    use crate::pcm::pcm2001::api_service::profile::*;
 
     fn profile(appearance: Option<AppearanceOverride>) -> PetProfile {
         PetProfile {

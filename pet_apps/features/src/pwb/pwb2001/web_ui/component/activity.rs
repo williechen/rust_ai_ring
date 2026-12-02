@@ -10,8 +10,8 @@ use wasm_bindgen_futures::spawn_local;
 
 use crate::pwb::pwb2001::web_ui::component::frames::frame_uri;
 
-use crate::pwb::pwb2001::web_ui::component::pose::project_pose;
 use crate::pwb::pwb2001::web_ui::component::pose::PetPose;
+use crate::pwb::pwb2001::web_ui::component::pose::project_pose;
 
 // 拖曳桌面小寵物的控制把手組件
 #[component]

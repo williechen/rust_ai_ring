@@ -1,8 +1,8 @@
-use pet_features::common::domain::error::PetError;
 use pet_features::common::domain::PetCommand;
 use pet_features::common::domain::PetMachine;
 use pet_features::common::domain::PetSnapshot;
 use pet_features::common::domain::PetState;
+use pet_features::common::domain::error::PetError;
 
 #[test]
 fn pet_starts_idle() {

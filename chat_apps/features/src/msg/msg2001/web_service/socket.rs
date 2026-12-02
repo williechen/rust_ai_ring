@@ -12,8 +12,8 @@ pub fn decode_server_event(text: &str) -> Result<ServerEvent, serde_json::Error>
 mod browser {
     use std::rc::Rc;
 
-    use wasm_bindgen::closure::Closure;
     use wasm_bindgen::JsCast;
+    use wasm_bindgen::closure::Closure;
     use web_sys::Event;
     use web_sys::MessageEvent;
     use web_sys::WebSocket;

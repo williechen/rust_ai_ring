@@ -32,7 +32,7 @@ impl Schedule {
         *self = Self::new(now);
     }
 
-     /// 只使用單調時鐘計算閒置時間，候選活動與亂數熵由外層轉接器提供。
+    /// 只使用單調時鐘計算閒置時間，候選活動與亂數熵由外層轉接器提供。
     pub fn poll(
         &mut self,
         now: u64,
@@ -189,7 +189,7 @@ mod lifecycle_contract_tests {
     use std::task::Context;
     use std::task::Poll;
     use std::task::Waker;
-    
+
     // 測試閉包只提供立即就緒的結果；若仍在等待，必須明確失敗，
     // 不能假裝已由正式非同步執行器完成。
     fn complete_ready<F: Future>(future: F) -> F::Output {

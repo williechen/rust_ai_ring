@@ -448,7 +448,6 @@ pub(crate) async fn update_sources(
     headers: HeaderMap,
     Form(form): Form<SourceForm>,
 ) -> Result<Response, StatusCode> {
-    
     use crate::usr::usr1001::api_service::implementation::AccessError;
     use crate::usr::usr1001::api_service::implementation::Actor;
     use crate::usr::usr1001::api_service::implementation::SourceChanges;

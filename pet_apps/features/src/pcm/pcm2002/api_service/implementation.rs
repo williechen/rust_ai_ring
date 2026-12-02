@@ -67,7 +67,7 @@ pub async fn save(
 #[cfg(test)]
 mod tests {
     use crate::pcm::pcm2002::api_service::implementation::*;
-    
+
     #[test]
     fn settings_preserve_name_rules_and_normalize_tag_sets() {
         let p = SettingsProfile {

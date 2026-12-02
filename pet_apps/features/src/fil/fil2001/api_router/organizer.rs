@@ -418,9 +418,11 @@ mod tests {
 
         let file = &preview.files[0];
         assert!(file.id.starts_with("item-"));
-        assert!(!file
-            .id
-            .contains(&sandbox.path.to_string_lossy().to_string()));
+        assert!(
+            !file
+                .id
+                .contains(&sandbox.path.to_string_lossy().to_string())
+        );
         assert_eq!(file.relative_path, "secret.txt");
     }
 

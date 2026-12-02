@@ -1,5 +1,5 @@
-use pet_features::common::domain::count_as_cleanup;
 use pet_features::common::domain::OperationState;
+use pet_features::common::domain::count_as_cleanup;
 use pet_features::fil::fil2001::api_service::cleanup::CleanupError;
 use pet_features::fil::fil2001::api_service::cleanup::CleanupOperation;
 

@@ -266,12 +266,12 @@ async fn already_upgraded_database_merges_generated_duplicates_and_reopens() {
         ]
     );
     let status = pet_features::pml::pml2001::sql_service::activity::status(&reopened, "a")
-         .await
-         .unwrap();
+        .await
+        .unwrap();
     assert!(status.outside && !status.roaming && status.default_caged);
     let walking = pet_features::pml::pml2001::sql_service::activity::switch(&reopened, "a", true)
-         .await
-         .unwrap();
+        .await
+        .unwrap();
     assert!(walking.outside && walking.roaming);
     assert_eq!(activities(&reopened).await.len(), 4);
     reopened.close().await;
@@ -389,10 +389,10 @@ async fn dictionary_conversion_is_atomic_and_rejects_future_display_names() {
         assert!(updated.is_err(), "{bad:?}");
     }
     assert!(
-         pet_features::pml::pml2001::sql_service::activity::switch(&pool, "a", true)
-             .await
-             .unwrap()
-             .roaming
+        pet_features::pml::pml2001::sql_service::activity::switch(&pool, "a", true)
+            .await
+            .unwrap()
+            .roaming
     );
     eprintln!("原六筆 checksum 保留，歧義或缺少代碼均回滾，中文 INSERT／UPDATE 均拒絕");
 }

@@ -48,9 +48,11 @@ mod tests {
         let value: FileScanView =
             serde_json::from_str(r#"{"files":[],"duplicateSizeCandidates":[],"warnings":[]}"#)
                 .unwrap();
-        assert!(value
-            .summary()
-            .contains("掃描檔案：0；同大小候選群組：0；警告：0"));
+        assert!(
+            value
+                .summary()
+                .contains("掃描檔案：0；同大小候選群組：0；警告：0")
+        );
         assert!(serde_json::from_str::<FileScanView>(r#"{"files":[],"warnings":[]}"#).is_err());
     }
 }

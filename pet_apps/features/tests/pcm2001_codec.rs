@@ -1,7 +1,7 @@
-use pet_features::pcm::pcm2001::api_service::profile::decode_profile;
-use pet_features::pcm::pcm2001::api_service::profile::encode_profile;
 use pet_features::pcm::pcm2001::api_service::profile::PetProfile;
 use pet_features::pcm::pcm2001::api_service::profile::ProfileCodecError;
+use pet_features::pcm::pcm2001::api_service::profile::decode_profile;
+use pet_features::pcm::pcm2001::api_service::profile::encode_profile;
 
 const VALID: &str =
     r#"{"名字":"小啾","種類":"鳥","喜好":["水果"],"個性":["活潑"],"興趣":["音樂"]}"#;

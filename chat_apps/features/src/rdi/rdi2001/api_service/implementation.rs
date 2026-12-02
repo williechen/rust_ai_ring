@@ -97,7 +97,7 @@ pub async fn popular(
 #[cfg(test)]
 mod popular_tests {
     use crate::rdi::rdi2001::api_service::implementation::*;
-    
+
     #[test]
     fn ranking_uses_real_counts_then_name_and_id_and_limits_one_hundred() {
         let rooms = (0..112)

@@ -497,14 +497,18 @@ mod tests {
             result.duplicates[0].proposed[0],
             result.duplicates[1].proposed[0]
         );
-        assert!(result
-            .organized
-            .iter()
-            .any(|r| r.proposed == ["txt", "子", "甲.txt"]));
-        assert!(result
-            .organized
-            .iter()
-            .any(|r| r.proposed == ["無副檔名", "沒有副檔名"]));
+        assert!(
+            result
+                .organized
+                .iter()
+                .any(|r| r.proposed == ["txt", "子", "甲.txt"])
+        );
+        assert!(
+            result
+                .organized
+                .iter()
+                .any(|r| r.proposed == ["無副檔名", "沒有副檔名"])
+        );
         assert_eq!(result.skipped, 1);
         assert_eq!(compare(&granted, &["子".into()]).unwrap().original.len(), 1);
         assert!(compare(&granted, &["外部".into()]).is_err());

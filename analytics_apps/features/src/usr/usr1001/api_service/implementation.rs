@@ -67,7 +67,7 @@ pub async fn update_sources(
 #[cfg(test)]
 mod tests {
     use crate::usr::usr1001::api_service::implementation::*;
-    
+
     #[test]
     fn permission_choices_are_closed_and_inherit_is_distinct_from_deny() {
         for v in ["inherit", "allow", "deny"] {
