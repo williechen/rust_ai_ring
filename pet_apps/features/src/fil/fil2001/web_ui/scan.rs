@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-// 顯示層丟棄路徑、opaque ID 與警告本文。
+// 顯示層丟棄路徑、不透明識別碼與警告本文。
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileScanView {
@@ -22,7 +22,7 @@ impl FileScanView {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::fil::fil2001::web_ui::scan::*;
 
     #[test]
     fn counts_are_visible_but_private_values_are_discarded() {
@@ -48,11 +48,9 @@ mod tests {
         let value: FileScanView =
             serde_json::from_str(r#"{"files":[],"duplicateSizeCandidates":[],"warnings":[]}"#)
                 .unwrap();
-        assert!(
-            value
-                .summary()
-                .contains("掃描檔案：0；同大小候選群組：0；警告：0")
-        );
+        assert!(value
+            .summary()
+            .contains("掃描檔案：0；同大小候選群組：0；警告：0"));
         assert!(serde_json::from_str::<FileScanView>(r#"{"files":[],"warnings":[]}"#).is_err());
     }
 }

@@ -1,5 +1,6 @@
 use serde::Serialize;
-use sha2::{Digest, Sha256};
+use sha2::Digest;
+use sha2::Sha256;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::BufReader;
@@ -361,11 +362,10 @@ pub fn duplicate_preview(scan: &FileScan) -> DuplicatePreview {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use std::{
-        fs,
-        time::{SystemTime, UNIX_EPOCH},
-    };
+    use crate::fil::fil2001::api_router::organizer::*;
+    use std::fs;
+    use std::time::SystemTime;
+    use std::time::UNIX_EPOCH;
 
     struct TestDir {
         path: PathBuf,
@@ -418,11 +418,9 @@ mod tests {
 
         let file = &preview.files[0];
         assert!(file.id.starts_with("item-"));
-        assert!(
-            !file
-                .id
-                .contains(&sandbox.path.to_string_lossy().to_string())
-        );
+        assert!(!file
+            .id
+            .contains(&sandbox.path.to_string_lossy().to_string()));
         assert_eq!(file.relative_path, "secret.txt");
     }
 

@@ -56,7 +56,8 @@ impl Default for CleanupOperation {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::fil::fil2001::api_service::cleanup::*;
+
     #[test]
     fn completion_is_one_time() {
         let mut op = CleanupOperation::new();

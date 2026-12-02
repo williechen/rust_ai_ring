@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-// 僅保留顯示所需資料，不持有 hash、警告本文或私人路徑。
+// 只保留呈現資料，不持有雜湊、警告本文或私人路徑。
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DuplicateGroupView {
@@ -35,7 +35,7 @@ impl DuplicatePreviewView {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::fil::fil2001::web_ui::duplicate::*;
 
     #[test]
     fn summary_shows_group_sizes_without_private_paths() {
@@ -73,11 +73,9 @@ mod tests {
             value.summary(),
             "SHA256 重複群組：0；掃描警告：0。僅供預覽，尚未移動或刪除檔案。"
         );
-        assert!(
-            serde_json::from_str::<DuplicatePreviewView>(
-                r#"{"groups":[{"itemIds":[]}],"warnings":[]}"#
-            )
-            .is_err()
-        );
+        assert!(serde_json::from_str::<DuplicatePreviewView>(
+            r#"{"groups":[{"itemIds":[]}],"warnings":[]}"#
+        )
+        .is_err());
     }
 }

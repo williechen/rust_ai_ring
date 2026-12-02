@@ -1,6 +1,9 @@
-use crate::bridge::{self, DirectoryEntry};
-use leptos::{prelude::*, task::spawn_local};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::common::web::bridge;
+use crate::common::web::bridge::DirectoryEntry;
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 type Path = Vec<String>;
 
@@ -98,7 +101,7 @@ pub(crate) fn FileBrowser(
         failed_target.set(None);
 
         spawn_local(async move {
-            match bridge::browse_authorized_directory(&path).await {
+            match crate::common::web::bridge::browse_authorized_directory(&path).await {
                 Ok(listing) => {
                     if state.with_untracked(|view| view.path() != &path) {
                         name_filter.set(String::new());
@@ -234,7 +237,7 @@ pub(crate) fn FileBrowser(
                             error.set(None);
 
                             spawn_local(async move {
-                                let result=bridge::rename_authorized_entry(&path,&from,&to).await;
+                                let result=crate::common::web::bridge::rename_authorized_entry(&path,&from,&to).await;
 
                                 creating.set(false);
 
@@ -277,7 +280,7 @@ pub(crate) fn FileBrowser(
                             error.set(None);
 
                             spawn_local(async move {
-                                let result = bridge::create_authorized_directory(&path, &name).await;
+                                let result = crate::common::web::bridge::create_authorized_directory(&path, &name).await;
 
                                 creating.set(false);
 

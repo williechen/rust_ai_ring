@@ -1,4 +1,4 @@
-use crate::file_organizer::AuthorizedRoot;
+use crate::fil::fil2001::api_router::organizer::AuthorizedRoot;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -23,15 +23,14 @@ fn open_relative(
     path: &[String],
     directory: bool,
 ) -> Result<std::fs::File, String> {
-    use std::{
-        ffi::{CString, OsStr},
-        fs::File,
-        os::{
-            fd::{AsRawFd, FromRawFd},
-            unix::ffi::OsStrExt,
-        },
-        path::{Component, Path},
-    };
+    use std::ffi::CString;
+    use std::ffi::OsStr;
+    use std::fs::File;
+    use std::os::fd::AsRawFd;
+    use std::os::fd::FromRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Component;
+    use std::path::Path;
 
     if path.iter().any(|name| {
         let mut parts = Path::new(name).components();
@@ -83,7 +82,9 @@ pub(crate) fn create_directory(
     path: &[String],
     name: &str,
 ) -> Result<(), String> {
-    use std::{ffi::CString, os::fd::AsRawFd};
+    use std::ffi::CString;
+    use std::os::fd::AsRawFd;
+
     if name.is_empty()
         || name.trim() != name
         || name == "."
@@ -121,7 +122,9 @@ pub(crate) fn rename_entry(
     from: &str,
     to: &str,
 ) -> Result<(), String> {
-    use std::{ffi::CString, os::fd::AsRawFd};
+    use std::ffi::CString;
+    use std::os::fd::AsRawFd;
+
     let valid = |name: &str| {
         !name.is_empty()
             && name.trim() == name
@@ -180,7 +183,10 @@ pub(crate) fn rename_entry(
 
 #[cfg(target_os = "linux")]
 pub(crate) fn browse(root: &AuthorizedRoot, path: &[String]) -> Result<DirectoryListing, String> {
-    use std::{fs, os::fd::AsRawFd, time::UNIX_EPOCH};
+    use std::fs;
+    use std::os::fd::AsRawFd;
+    use std::time::UNIX_EPOCH;
+
     let folder = open_relative(root, path, true)?;
     let stable = format!("/proc/self/fd/{}", folder.as_raw_fd());
     let mut entries = Vec::new();
@@ -243,7 +249,9 @@ pub(crate) fn compare(
     root: &AuthorizedRoot,
     path: &[String],
 ) -> Result<DirectoryComparison, String> {
-    use std::{collections::BTreeMap, path::Path};
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
     let mut result = DirectoryComparison {
         original: Vec::new(),
         organized: Vec::new(),
@@ -341,7 +349,8 @@ fn current_digest(root: &AuthorizedRoot, path: &[String], size: u64) -> Result<S
     if !before.is_file() || before.len() != size {
         return Err("檔案已變更".into());
     }
-    let digest = crate::file_organizer::sha256_reader(&file).map_err(|_| "無法讀取檔案")?;
+    let digest = crate::fil::fil2001::api_router::organizer::sha256_reader(&file)
+        .map_err(|_| "無法讀取檔案")?;
     let after = file.metadata().map_err(|_| "無法核對檔案")?;
     if before.len() != after.len() || before.modified().ok() != after.modified().ok() {
         return Err("檔案已變更".into());
@@ -356,21 +365,23 @@ pub(crate) fn compare(_: &AuthorizedRoot, _: &[String]) -> Result<DirectoryCompa
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::*;
-    use std::{fs, os::unix::fs::symlink};
+    use crate::fil::fil2001::api_router::browser::*;
+    use std::fs;
+    use std::os::unix::fs::symlink;
 
     #[test]
     fn directory_creation_is_atomic_and_keeps_the_authorized_boundary() {
         let path = std::env::temp_dir().join(format!("pet-mkdir-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(path.join("子目錄")).unwrap();
         symlink("/tmp", path.join("越權連結")).unwrap();
-        let root = AuthorizedRoot::new(&path).unwrap();
+        let root = crate::fil::fil2001::api_router::organizer::AuthorizedRoot::new(&path).unwrap();
         for invalid in ["", ".", "..", "../外部", "/tmp", "a/b", "a\\b", " a", "a\0"] {
             assert!(create_directory(&root, &[], invalid).is_err());
         }
         assert!(create_directory(&root, &["越權連結".into()], "不得建立").is_err());
         let create = || {
-            let root = AuthorizedRoot::new(&path).unwrap();
+            let root =
+                crate::fil::fil2001::api_router::organizer::AuthorizedRoot::new(&path).unwrap();
             create_directory(&root, &["子目錄".into()], "並行資料夾")
         };
         let results = std::thread::scope(|scope| {
@@ -388,8 +399,10 @@ mod tests {
 
     #[cfg(all(test, target_os = "linux"))]
     mod rename_tests {
-        use super::*;
-        use std::{fs, os::unix::fs::symlink};
+        use crate::fil::fil2001::api_router::browser::tests::*;
+        use std::fs;
+        use std::os::unix::fs::symlink;
+
         #[test]
         fn rename_refuses_links_traversal_and_overwrite_and_keeps_contents() {
             let path = std::env::temp_dir().join(format!("pet-rename-{}", uuid::Uuid::new_v4()));
@@ -397,7 +410,8 @@ mod tests {
             fs::write(path.join("原檔"), b"keep").unwrap();
             fs::write(path.join("同名"), b"untouched").unwrap();
             symlink("/tmp", path.join("連結")).unwrap();
-            let root = AuthorizedRoot::new(&path).unwrap();
+            let root =
+                crate::fil::fil2001::api_router::organizer::AuthorizedRoot::new(&path).unwrap();
             for bad in ["", ".", "..", "../外部", "a/b", "a\\b", " a"] {
                 assert!(rename_entry(&root, &[], "原檔", bad).is_err());
             }
@@ -422,7 +436,8 @@ mod tests {
             let results = std::thread::scope(|scope| {
                 let rename = |from| {
                     rename_entry(
-                        &AuthorizedRoot::new(&path).unwrap(),
+                        &crate::fil::fil2001::api_router::organizer::AuthorizedRoot::new(&path)
+                            .unwrap(),
                         &[],
                         from,
                         "共同目的地",
@@ -446,7 +461,8 @@ mod tests {
         fs::create_dir_all(root.join("子目錄")).unwrap();
         fs::write(root.join("子目錄").join("檔案.txt"), b"abc").unwrap();
         symlink("/etc", root.join("外部")).unwrap();
-        let granted = AuthorizedRoot::new(&root).unwrap();
+        let granted =
+            crate::fil::fil2001::api_router::organizer::AuthorizedRoot::new(&root).unwrap();
         let home = browse(&granted, &[]).unwrap();
         assert_eq!(home.skipped, 1);
         assert_eq!(home.entries[0].name, "子目錄");
@@ -471,7 +487,8 @@ mod tests {
             fs::write(root.join(path), contents).unwrap();
         }
         symlink("/etc", root.join("外部")).unwrap();
-        let granted = AuthorizedRoot::new(&root).unwrap();
+        let granted =
+            crate::fil::fil2001::api_router::organizer::AuthorizedRoot::new(&root).unwrap();
         let result = compare(&granted, &[]).unwrap();
         assert_eq!(result.original.len(), 4);
         assert_eq!(result.organized.len(), 4);
@@ -480,18 +497,14 @@ mod tests {
             result.duplicates[0].proposed[0],
             result.duplicates[1].proposed[0]
         );
-        assert!(
-            result
-                .organized
-                .iter()
-                .any(|r| r.proposed == ["txt", "子", "甲.txt"])
-        );
-        assert!(
-            result
-                .organized
-                .iter()
-                .any(|r| r.proposed == ["無副檔名", "沒有副檔名"])
-        );
+        assert!(result
+            .organized
+            .iter()
+            .any(|r| r.proposed == ["txt", "子", "甲.txt"]));
+        assert!(result
+            .organized
+            .iter()
+            .any(|r| r.proposed == ["無副檔名", "沒有副檔名"]));
         assert_eq!(result.skipped, 1);
         assert_eq!(compare(&granted, &["子".into()]).unwrap().original.len(), 1);
         assert!(compare(&granted, &["外部".into()]).is_err());
