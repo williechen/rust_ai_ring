@@ -362,7 +362,7 @@ pub fn ChatPage(room_id: String) -> impl IntoView {
                 &target,
                 set_messages,
                 set_connection,
-                send_feedback,
+                set_send_feedback,
                 reconnect_failed,
                 reconnect_busy,
                 connected,
