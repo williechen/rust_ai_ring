@@ -588,6 +588,7 @@ async fn dashboard(
         page,
         page_size,
         Some(daily),
+        false,
     );
     renewed(Html(html), &raw, seconds)
 }

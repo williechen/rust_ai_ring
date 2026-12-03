@@ -41,7 +41,7 @@ libc.workspace = true
 
 sqlx.workspace = true
 
-tauri = "2.12"
+tauri = { version = "2.12", features = [] }
 tokio.workspace = true
 
 [target."cfg(target_arch = \"wasm32\")".dependencies]

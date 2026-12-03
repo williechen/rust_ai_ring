@@ -42,6 +42,7 @@ fn DashboardView(
     total_kinds: usize,
     total_pages: usize,
     daily: Option<DailyReport>,
+    recent_week: bool,
 ) -> impl IntoView {
     let range_start = daily.as_ref().map(|r| r.start.clone()).unwrap_or_default();
     let legacy_open = daily.is_none();
@@ -109,9 +110,13 @@ fn DashboardView(
     let all_dates_url =
         dashboard_url(&source, &event_type, 1, page_size).replace("#report-results-title", "");
     let clear_url = with_date_range(dashboard_url(&source, "", 1, page_size), &date_range);
-    let refresh_url = with_date_range(
-        dashboard_url(&source, &event_type, page, page_size).replace("#report-results-title", ""),
+    let refresh_url = refresh_dashboard_url(
+        &source,
+        &event_type,
+        page,
+        page_size,
         &date_range,
+        recent_week,
     );
     let export_url = with_date_range(export_csv_url(&source, &event_type), &date_range);
     let recent_url = format!(
@@ -511,6 +516,7 @@ pub(crate) fn render_dashboard_dictionary(
         page,
         page_size,
         None,
+        false,
     )
 }
 
@@ -529,6 +535,7 @@ pub(crate) fn render_dashboard_with_daily(
     page: usize,
     page_size: usize,
     daily: Option<DailyReport>,
+    recent_week: bool,
 ) -> String {
     let total_kinds = rows.len();
     let PageWindow {
@@ -567,6 +574,7 @@ pub(crate) fn render_dashboard_with_daily(
                 total_kinds
                 total_pages
                 daily
+                recent_week
             />
         }
         .to_html()
@@ -1295,6 +1303,23 @@ mod dictionary_suggestions_tests {
     }
 }
 
+/// 重新整理時保留相對七天查詢，讓伺服器依目前 UTC 日期重新計算。
+fn refresh_dashboard_url(
+    source: &str,
+    event_type: &str,
+    page: usize,
+    page_size: usize,
+    range: &Option<(String, String)>,
+    recent_week: bool,
+) -> String {
+    let url = dashboard_url(source, event_type, page, page_size);
+    if recent_week {
+        format!("{url}&range=week")
+    } else {
+        with_date_range(url, range)
+    }
+}
+
 /// 日期參數放在片段識別前，舊URL契約在沒有日期情境時保持原值。
 fn with_date_range(url: String, range: &Option<(String, String)>) -> String {
     let Some((start, end)) = range else {
@@ -1376,4 +1401,23 @@ pub(crate) fn render_invalid_pagination(
         </body>
         </html>
     }.to_html())
+}
+
+#[cfg(test)]
+mod refresh_range_tests {
+    use super::refresh_dashboard_url;
+
+    #[test]
+    fn recent_week_refresh_is_relative_and_explicit_dates_remain_fixed() {
+        let dates = Some(("2026-11-26".into(), "2026-12-03".into()));
+        let base = "/dashboard?source=desktop_pet&event_type=a%26b&page=2&page_size=25";
+        assert_eq!(
+            refresh_dashboard_url("desktop_pet", "a&b", 2, 25, &dates, true),
+            format!("{base}&range=week"),
+        );
+        assert_eq!(
+            refresh_dashboard_url("desktop_pet", "a&b", 2, 25, &dates, false),
+            format!("{base}&start=2026-11-26&end=2026-12-03"),
+        );
+    }
 }

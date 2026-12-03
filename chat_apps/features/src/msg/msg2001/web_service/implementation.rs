@@ -25,6 +25,7 @@ impl RoomConnection {
         room: &str,
         messages: WriteSignal<Vec<ChatMessage>>,
         status: WriteSignal<String>,
+        send_feedback: WriteSignal<String>,
         failed: RwSignal<bool>,
         busy: RwSignal<bool>,
         connected: RwSignal<bool>,
@@ -54,12 +55,18 @@ impl RoomConnection {
                 {
                     return;
                 }
-                if let crate::common::contract::ServerEvent::MessageCreated(message) = event {
-                    messages.update(|rows| {
-                        if !rows.iter().any(|r| r.id == message.id) {
-                            rows.push(message);
-                        }
-                    });
+                match event {
+                    crate::common::contract::ServerEvent::MessageCreated(message) => {
+                        messages.update(|rows| {
+                            if !rows.iter().any(|r| r.id == message.id) {
+                                rows.push(message);
+                            }
+                        });
+                    }
+                    crate::common::contract::ServerEvent::Error { message, .. } => {
+                        send_feedback.set(message);
+                    }
+                    _ => {}
                 }
             },
             move |text| {
@@ -78,6 +85,7 @@ impl RoomConnection {
                 } else if text != "連線中..." {
                     busy.set(false);
                     failed.set(true);
+                    send_feedback.set(String::new());
                 }
             },
         );

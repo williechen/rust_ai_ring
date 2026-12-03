@@ -100,7 +100,8 @@ async fn msg2001_e2e_001_reconnect_keeps_draft_recovers_history_and_rechecks_ses
         json!("離線後仍保留的草稿")
     );
     b.click(".chat-composer button");
-    b.until("真WS送出","return document.querySelector('.message-history').textContent.includes('離線後仍保留的草稿');");
+    b.until("真WS送出，連線狀態維持已連線",
+        "return document.querySelector('.message-history').textContent.includes('離線後仍保留的草稿') && document.querySelector('.conversation-heading [role=status]').textContent==='已連線';");
     let n: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM messages WHERE room_id=? AND content='離線後仍保留的草稿'",
     )
@@ -254,7 +255,8 @@ async fn msg2001_e2e_002_offline_send_is_disabled_and_explicit_resend_is_once(
         json!("離線後仍保留的草稿")
     );
     b.click(".chat-composer button");
-    b.until("真WS送出","return document.querySelector('.message-history').textContent.includes('離線後仍保留的草稿');");
+    b.until("真WS送出，連線狀態維持已連線",
+        "return document.querySelector('.message-history').textContent.includes('離線後仍保留的草稿') && document.querySelector('.conversation-heading [role=status]').textContent==='已連線';");
     let n: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM messages WHERE room_id=? AND content='離線後仍保留的草稿'",
     )

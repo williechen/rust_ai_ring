@@ -427,7 +427,7 @@ pub(crate) fn FileBrowser(
                         {move || if icons.get() {
                             view! { <ul class="file-icons">
                                 <For each=move || sorted.get()
-                                    key=|entry| entry.name.clone()
+                                    key=icon_entry_key
                                     children=move |entry| {
                                         let name = entry.name.clone();
                                         view! { <li>
@@ -533,5 +533,29 @@ fn format_time(seconds: u64) -> String {
     #[cfg(not(target_arch = "wasm32"))]
     {
         seconds.to_string()
+    }
+}
+
+/// 檔案替換成同名目錄時重新建立圖示項目，讓進入目錄的入口隨列更新。
+fn icon_entry_key(entry: &DirectoryEntry) -> (String, bool) {
+    (entry.name.clone(), entry.is_directory)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icon_entry_key_changes_when_file_becomes_directory() {
+        let mut entry = DirectoryEntry {
+            name: "same-name".into(),
+            is_directory: false,
+            size_bytes: Some(1),
+            modified_at: None,
+        };
+        let file_key = icon_entry_key(&entry);
+        assert_eq!(file_key, ("same-name".into(), false));
+        entry.is_directory = true;
+        assert_eq!(icon_entry_key(&entry), ("same-name".into(), true));
     }
 }

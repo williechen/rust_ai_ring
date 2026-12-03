@@ -260,6 +260,7 @@ pub fn ChatPage(room_id: String) -> impl IntoView {
     let composer = NodeRef::<leptos::html::Textarea>::new();
 
     let (connection, set_connection) = signal(String::from("尚未連線"));
+    let (send_feedback, set_send_feedback) = signal(String::new());
     let (messages, set_messages) = signal(Vec::<ChatMessage>::new());
     let (history_status, set_history_status) = signal(String::from("正在載入歷史訊息"));
     let history_loading = RwSignal::new(false);
@@ -361,6 +362,7 @@ pub fn ChatPage(room_id: String) -> impl IntoView {
                 &target,
                 set_messages,
                 set_connection,
+                send_feedback,
                 reconnect_failed,
                 reconnect_busy,
                 connected,
@@ -395,17 +397,17 @@ pub fn ChatPage(room_id: String) -> impl IntoView {
 
             match socket.send(&event) {
                 Ok(()) => {
-                    // WS 傳送不等於持久化 ACK；維持既有「等待回應」文案。
+                    // 瀏覽器已把內容交給連線，持久化結果仍以對話及歷史為準。
                     set_draft.set(String::new());
                     #[cfg(target_arch = "wasm32")]
                     if let Some(input) = composer.get_untracked() {
                         crate::msg::msg2001::web_ui::implementation::restore_composer(&input);
                     }
-                    set_connection.set("已發送，等待回應...".into());
+                    set_send_feedback.set("已提交傳送，可在對話或歷史確認結果。".into());
                 }
                 Err(_) => {
                     reconnect_failed.set(true);
-                    set_connection.set("發送失敗，請重新連線".into());
+                    set_send_feedback.set("發送失敗，請重新連線".into());
                 }
             }
         })
@@ -493,6 +495,7 @@ pub fn ChatPage(room_id: String) -> impl IntoView {
                 }
             }}
         </div>
+        <p class="composer-help" role="status">{move || send_feedback.get()}</p>
         <div class="chat-composer">
             <textarea node_ref=composer rows="1"
                 aria-label="聊天訊息"
