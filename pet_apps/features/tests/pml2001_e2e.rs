@@ -22,7 +22,8 @@ async fn pml2001_e2e_001_idle_eligibility_five_minutes_then_random_five_to_fifte
     let store = pet_features::pcm::pcm2001::api_router::store::PetStore { pool: pool.clone() };
     let a = store.create("計時甲").await.unwrap();
     let other = store.create("計時乙").await.unwrap();
-    sqlx::query("UPDATE pet_profile SET is_default_closure=1")
+    sqlx::query("UPDATE pet_profile SET is_default_closure=(id=?)")
+        .bind(&a.id)
         .execute(&pool)
         .await
         .unwrap();
@@ -66,6 +67,9 @@ async fn pml2001_e2e_001_idle_eligibility_five_minutes_then_random_five_to_fifte
         assert!(result.get("error").is_none(), "{result}");
         result["ok"].clone()
     };
+    let startup = invoke("pet_idle_status", json!({"id":other.id}));
+    assert_eq!(startup["outside"], true, "啟動會恢復預設出籠的生活窗");
+    invoke("cage_saved_pet", json!({"id":other.id}));
     let status = invoke("pet_idle_status", json!({"id":a.id}));
     assert_eq!(status["selection_revision"], 0);
     let flags: i64 =
@@ -77,6 +81,7 @@ async fn pml2001_e2e_001_idle_eligibility_five_minutes_then_random_five_to_fifte
     assert_eq!(flags, 0, "出籠不可暗中開啟候選");
     let status = invoke("advance_pet_idle_clock", json!({"id":a.id,"seconds":299}));
     assert_eq!(status["selection_revision"], 0);
+    invoke("open_saved_pet", json!({"id":a.id}));
     let status = invoke("advance_pet_idle_clock", json!({"id":a.id,"seconds":1}));
     assert_eq!(status["selection_revision"], 1);
     assert!([json!("idle"), json!("sleep")].contains(&status["action"]));
@@ -125,10 +130,30 @@ async fn pml2001_e2e_001_idle_eligibility_five_minutes_then_random_five_to_fifte
             .await
             .unwrap();
     assert_eq!(choices, 0);
+    invoke("open_saved_pet", json!({"id":other.id}));
+    assert_eq!(
+        invoke("pet_idle_status", json!({"id":other.id}))["outside"],
+        true
+    );
     b.click(".pet-workspace .control-primary");
     b.until("回籠","return document.querySelector('.pet-workspace .pet-status-chip').textContent.includes('已回籠');");
     let closed = invoke("pet_idle_status", json!({"id":a.id}));
     assert_eq!(closed["outside"], false);
     assert!(closed["action"].is_null());
+    assert_eq!(
+        invoke("pet_idle_status", json!({"id":other.id}))["outside"],
+        true
+    );
+    let caged_defaults: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM pet_profile WHERE is_default_closure=1")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(caged_defaults, [a.id], "手動開關生活窗維持各自的啟動預設");
+    invoke("cage_saved_pet", json!({"id":other.id}));
+    assert_eq!(
+        invoke("pet_idle_status", json!({"id":other.id}))["outside"],
+        false
+    );
     b.save("idle-schedule");
 }

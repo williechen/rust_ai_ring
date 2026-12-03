@@ -9,3 +9,6 @@ pub mod storage;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod idle;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod life_window;

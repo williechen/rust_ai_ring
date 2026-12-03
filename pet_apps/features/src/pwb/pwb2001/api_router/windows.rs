@@ -146,9 +146,10 @@ pub async fn open_saved_pet(
     store: State<'_, PetStore>,
 ) -> Result<(), String> {
     let _operation = lifecycle_guard().await;
-    let pet = store.profile(&id).await?;
-    store.activity_status(&id).await?;
-    open(&app, &pet)
+    crate::pml::pml2001::api_service::life_window::open_life_window(&*store, &id, |pet| {
+        open(&app, pet)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -166,8 +167,13 @@ pub async fn cage_with_store(
     id: &str,
 ) -> Result<(), String> {
     let _operation = lifecycle_guard().await;
-    store.profile(id).await?;
-    store.activity_status(id).await?;
+    crate::pml::pml2001::api_service::life_window::close_life_window(store, id, || {
+        close_window(app, id)
+    })
+    .await
+}
+
+fn close_window(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(&label(id)?) {
         window.destroy().map_err(|e| e.to_string())?;
     }

@@ -406,8 +406,12 @@ pub fn application(db: sqlx::SqlitePool) {
                                 let store = restore_store.clone();
                                 let handle = restore_handle.clone();
                                 async move {
-                                    store.activity_status(&pet.id).await?;
-                                    crate::pwb::pwb2001::api_router::windows::open(&handle, &pet)
+                                     crate::pml::pml2001::api_service::life_window::restore_life_window(
+                                        &store,
+                                        &pet.id,
+                                        || crate::pwb::pwb2001::api_router::windows::open(&handle, &pet),
+                                    )
+                                    .await
                                 }
                             },
                             move |pet, error| {
