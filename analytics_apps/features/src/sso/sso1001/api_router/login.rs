@@ -457,17 +457,16 @@ async fn dashboard(
         )
     };
 
-    let (date_start, date_end) = if recent_week {
-        match crate::rpt::rpt1001::api_service::daily::recent_week(
-            &crate::rpt::rpt1001::sql_service::daily::PgDailyReport(state.pool.clone()),
-        )
-        .await
-        {
-            Ok((start, end)) => (Some(start), Some(end)),
-            Err(_) => return unavailable(),
-        }
-    } else {
-        (query.start.clone(), query.end.clone())
+    let (date_start, date_end) = match crate::rpt::rpt1001::api_service::daily::resolve_range(
+        &crate::rpt::rpt1001::sql_service::daily::PgDailyReport(state.pool.clone()),
+        recent_week,
+        query.start.clone(),
+        query.end.clone(),
+    )
+    .await
+    {
+        Ok(range) => range,
+        Err(_) => return unavailable(),
     };
     let daily = match crate::rpt::rpt1001::api_service::daily::load(
         &crate::rpt::rpt1001::sql_service::daily::PgDailyReport(state.pool.clone()),
@@ -588,7 +587,7 @@ async fn dashboard(
         page,
         page_size,
         Some(daily),
-        false,
+        recent_week,
     );
     renewed(Html(html), &raw, seconds)
 }

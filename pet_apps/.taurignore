@@ -1,0 +1,8 @@
+# Pet runtime data and SQLite sidecars are not Rust source changes.
+.local/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*

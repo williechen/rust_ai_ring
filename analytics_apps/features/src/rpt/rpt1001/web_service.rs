@@ -85,6 +85,32 @@ pub(crate) fn report_view_url(
     }
 }
 
+/// CSV links preserve the date mode chosen on the report.
+pub(crate) fn report_export_url(
+    source: &str,
+    kind: &str,
+    daily: bool,
+    recent_week: bool,
+    range: &Option<(String, String)>,
+) -> String {
+    let url = if daily {
+        let base = format!("/api/v1/events/{source}/daily.csv");
+        if kind.is_empty() {
+            base
+        } else {
+            format!("{base}?event_type={}", encode_query_component(kind))
+        }
+    } else {
+        export_csv_url(source, kind)
+    };
+    if recent_week {
+        let separator = if url.contains('?') { "&" } else { "?" };
+        format!("{url}{separator}range=week")
+    } else {
+        with_date_range(url, range)
+    }
+}
+
 /// 日期參數放在片段識別前，舊URL契約在沒有日期情境時保持原值。
 pub(crate) fn with_date_range(url: String, range: &Option<(String, String)>) -> String {
     let Some((start, end)) = range else {

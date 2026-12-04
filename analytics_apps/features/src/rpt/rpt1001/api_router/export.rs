@@ -15,6 +15,7 @@ use axum::response::Response;
 pub struct ExportQuery {
     start: Option<String>,
     end: Option<String>,
+    range: Option<String>,
     #[serde(default)]
     event_type: String,
 }
@@ -36,20 +37,26 @@ pub async fn export_summary(
     {
         return Err(StatusCode::BAD_REQUEST);
     }
+    let date_store = crate::rpt::rpt1001::sql_service::daily::PgDailyReport(state.pool.clone());
+    let dates = crate::rpt::rpt1001::api_service::daily::resolve_range(
+        &date_store,
+        query.range.as_deref() == Some("week"),
+        query.start,
+        query.end,
+    )
+    .await
+    .map_err(export_error)?;
     let csv = crate::rpt::rpt1001::api_service::implementation::csv(
         &crate::rpt::rpt1001::sql_service::summary::PgFilteredSummary {
             pool: state.pool.clone(),
-            start: query.start.clone(),
-            end: query.end.clone(),
+            start: dates.0,
+            end: dates.1,
         },
         &source,
         &query.event_type,
     )
     .await
-    .map_err(|e| match e {
-        crate::rpt::rpt1001::sql_service::daily::DailyError::Invalid => StatusCode::BAD_REQUEST,
-        _ => StatusCode::SERVICE_UNAVAILABLE,
-    })?;
+    .map_err(export_error)?;
     let mut response = csv.into_response();
     response.headers_mut().insert(
         header::CONTENT_TYPE,
@@ -66,17 +73,10 @@ pub async fn export_summary(
     ))
 }
 
-#[derive(Default, serde::Deserialize)]
-pub struct DailyQuery {
-    #[serde(default)]
-    event_type: String,
-    start: Option<String>,
-    end: Option<String>,
-}
 pub async fn export_daily(
     State(state): State<IngestState>,
     Path(source): Path<String>,
-    Query(mut query): Query<DailyQuery>,
+    Query(mut query): Query<ExportQuery>,
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
     query.event_type = query.event_type.trim().to_owned();
@@ -87,18 +87,24 @@ pub async fn export_daily(
     {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let csv = crate::rpt::rpt1001::api_service::daily::csv(
-        &crate::rpt::rpt1001::sql_service::daily::PgDailyReport(state.pool.clone()),
-        &source,
-        &query.event_type,
-        query.start.as_deref(),
-        query.end.as_deref(),
+    let date_store = crate::rpt::rpt1001::sql_service::daily::PgDailyReport(state.pool.clone());
+    let dates = crate::rpt::rpt1001::api_service::daily::resolve_range(
+        &date_store,
+        query.range.as_deref() == Some("week"),
+        query.start,
+        query.end,
     )
     .await
-    .map_err(|e| match e {
-        crate::rpt::rpt1001::sql_service::daily::DailyError::Invalid => StatusCode::BAD_REQUEST,
-        _ => StatusCode::SERVICE_UNAVAILABLE,
-    })?;
+    .map_err(export_error)?;
+    let csv = crate::rpt::rpt1001::api_service::daily::csv(
+        &date_store,
+        &source,
+        &query.event_type,
+        dates.0.as_deref(),
+        dates.1.as_deref(),
+    )
+    .await
+    .map_err(export_error)?;
     let mut response = csv.into_response();
     response.headers_mut().insert(
         header::CONTENT_TYPE,
@@ -116,4 +122,13 @@ pub async fn export_daily(
     Ok(crate::sso::sso1001::api_router::login::renewed(
         response, &raw, seconds,
     ))
+}
+
+fn export_error(error: crate::rpt::rpt1001::sql_service::daily::DailyError) -> StatusCode {
+    match error {
+        crate::rpt::rpt1001::sql_service::daily::DailyError::Invalid => StatusCode::BAD_REQUEST,
+        crate::rpt::rpt1001::sql_service::daily::DailyError::Database(_) => {
+            StatusCode::SERVICE_UNAVAILABLE
+        }
+    }
 }

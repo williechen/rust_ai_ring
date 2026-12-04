@@ -3,6 +3,7 @@ name = "pet-features"
 version.workspace = true
 edition.workspace = true
 autobins = false
+default-run = "pet-server"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -61,4 +62,4 @@ path = "src/bin/pet_ui.rs"
 required-features = ["web"]
 
 [build-dependencies]
-tauri-build = "2.7"
+tauri-build = { version = "2.7", features = [] }

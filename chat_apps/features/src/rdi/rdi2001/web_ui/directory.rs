@@ -16,6 +16,7 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
     let (has_snapshot, set_has_snapshot) = signal(false);
     let failed = RwSignal::new(None::<(String, Option<String>, bool)>);
     let known_labels = RwSignal::new(Vec::<CategoryItem>::new());
+    let category_warning = RwSignal::new(false);
     let revision = RwSignal::new(0u64);
     let generation = RwSignal::new(0u64);
     let cancelled = RwSignal::new(false);
@@ -56,20 +57,11 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
 
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_futures::spawn_local(async move {
-            let result = async {
-                let categories =
-                    crate::rdi::rdi2001::web_service::http::room_categories_cancellable(
-                        &cancellation,
-                    )
-                    .await?;
-                let rooms = crate::rdi::rdi2001::web_service::http::search_rooms_cancellable(
-                    &search,
-                    selected.as_deref().unwrap_or(""),
-                    &cancellation,
-                )
-                .await?;
-                Ok::<_, String>((categories, rooms))
-            }
+            let result = crate::rdi::rdi2001::web_service::http::directory_snapshot(
+                &search,
+                selected.as_deref().unwrap_or(""),
+                &cancellation,
+            )
             .await;
 
             if !alive.load(std::sync::atomic::Ordering::Relaxed) {
@@ -82,9 +74,15 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
 
             active_request.set_value(None);
 
-            match result {
-                Ok((categories, next)) => {
+            match result.categories {
+                Ok(categories) => {
                     known_labels.set(categories);
+                    category_warning.set(false);
+                }
+                Err(_) => category_warning.set(true),
+            }
+            match result.rooms {
+                Ok(next) => {
                     set_category.set(selected.clone());
                     set_submitted.set(search);
                     set_has_snapshot.set(true);
@@ -232,6 +230,11 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
                     </div>
                     <fieldset class="directory-categories">
                         <legend>"分類"</legend>
+                        <Show when=move || category_warning.get()>
+                            <p class="directory-category-warning" role="status">
+                                "分類暫時無法更新，仍可搜尋房間。再次搜尋或重新整理時會重試。"
+                            </p>
+                        </Show>
                         <div>
                             <button type="button"
                                 aria-pressed=move || category.with(Option::is_none).to_string()

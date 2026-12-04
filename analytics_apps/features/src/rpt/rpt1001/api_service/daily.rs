@@ -71,8 +71,23 @@ pub async fn csv<S: DailyStore>(
     Ok(crate::rpt::rpt1001::api_service::implementation::render_daily(source, kind, &report))
 }
 
-pub async fn recent_week<S: DailyStore>(store: &S) -> Result<(String, String), S::Error> {
+async fn recent_week_bounds<S: DailyStore>(store: &S) -> Result<(String, String), S::Error> {
     store.recent_week().await
+}
+
+/// Resolve the same UTC date mode for reports and both CSV formats.
+pub async fn resolve_range<S: DailyStore>(
+    store: &S,
+    recent_week: bool,
+    start: Option<String>,
+    end: Option<String>,
+) -> Result<(Option<String>, Option<String>), S::Error> {
+    if recent_week {
+        let (start, end) = recent_week_bounds(store).await?;
+        Ok((Some(start), Some(end)))
+    } else {
+        Ok((start, end))
+    }
 }
 
 #[cfg(test)]

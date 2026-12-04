@@ -159,6 +159,58 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
     assert_eq!(page.status(), StatusCode::OK);
     let html = body_text(page).await;
     assert!(html.contains("/api/v1/events/web_chat/export.csv?event_type=chat.message.persisted"));
+    for (event, offset_days) in [("chat.message.persisted", 1_i32), ("chat.room.created", 30)] {
+        sqlx::query("INSERT INTO product_events(source_app,event_id,schema_version,event_type,occurred_at) VALUES('web_chat',$1,1,$2,CURRENT_TIMESTAMP - $3 * INTERVAL '1 day')")
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(event)
+            .bind(offset_days)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let summary = get(
+        app.clone(),
+        "/api/v1/events/web_chat/export.csv?range=week",
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(summary.status(), StatusCode::OK);
+    let summary = body_text(summary).await;
+    assert!(summary.contains("chat.message.persisted"));
+    assert!(
+        !summary.contains("chat.room.created"),
+        "逾七天資料不能出現在最近七天 CSV"
+    );
+    let daily = get(
+        app.clone(),
+        "/api/v1/events/web_chat/daily.csv?range=week",
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(daily.status(), StatusCode::OK);
+    let daily = body_text(daily).await;
+    let previous_day: String =
+        sqlx::query_scalar("SELECT ((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date-1)::text")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let expired_day: String =
+        sqlx::query_scalar("SELECT ((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date-30)::text")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(daily.contains(&previous_day));
+    assert!(!daily.contains(&expired_day), "每日 CSV 只列最近七日");
+    let week = get(
+        app.clone(),
+        "/dashboard?source=web_chat&range=week",
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(week.status(), StatusCode::OK);
+    let week = body_text(week).await;
+    assert!(week.contains("/api/v1/events/web_chat/export.csv?range=week"));
+    assert!(week.contains("/api/v1/events/web_chat/daily.csv?range=week"));
     let csrf = html
         .split("action=\"/logout\"")
         .nth(1)

@@ -2,6 +2,18 @@
 target = "index.html"
 dist = "dist"
 
+[watch]
+# Runtime files next to index.html (including SQLite) must not reload WebViews.
+watch = [
+    "index.html",
+    "src",
+    "assets",
+    "Cargo.toml",
+    "../Cargo.toml",
+    "../Cargo.lock",
+]
+
+
 [serve]
 port = 1420
 open = false

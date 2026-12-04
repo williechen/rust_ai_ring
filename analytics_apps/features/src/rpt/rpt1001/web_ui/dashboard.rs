@@ -1,5 +1,5 @@
 use crate::rpt::rpt1001::api_service::daily::DailyReport;
-use crate::rpt::rpt1001::web_service::{report_view_url, with_date_range};
+use crate::rpt::rpt1001::web_service::{report_export_url, report_view_url};
 use std::collections::BTreeMap;
 
 use crate::sam::sam1001::web_ui::navigation::NavigationPage;
@@ -10,7 +10,6 @@ use crate::evi::evi1001::sql_service::storage::EventSummary;
 use crate::common::web::management::ManagementShell;
 use crate::rpt::rpt1001::api_service::implementation::PageWindow;
 use crate::rpt::rpt1001::web_service::dashboard_url;
-use crate::rpt::rpt1001::web_service::export_csv_url;
 
 use crate::rpt::rpt1001::web_service::summary_count_label;
 pub use crate::sso::sso1001::web_ui::implementation::render_login;
@@ -119,7 +118,7 @@ fn DashboardView(
         &date_range,
         recent_week,
     );
-    let export_url = with_date_range(export_csv_url(&source, &event_type), &date_range);
+    let export_url = report_export_url(&source, &event_type, false, recent_week, &date_range);
     let recent_url = format!(
         "{}&range=week",
         dashboard_url(&source, &event_type, 1, page_size)
@@ -214,7 +213,7 @@ fn DashboardView(
                         </form>
                     </section>
                     {daily.map(|report|{
-                        let url=format!("/api/v1/events/{}/daily.csv?event_type={}&start={}&end={}",source,crate::rpt::rpt1001::web_service::encode_query_component(&event_type),report.requested_start.as_deref().unwrap_or(""),report.requested_end.as_deref().unwrap_or(""));
+                        let url = report_export_url(&source, &event_type, true, recent_week, &date_range);
                         view!{
                             <crate::rpt::rpt1001::web_ui::implementation::DailyChart report source=source.clone() kind=event_type.clone() page_size/>
                             {can_export.then(||view!{

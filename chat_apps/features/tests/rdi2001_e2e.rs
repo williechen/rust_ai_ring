@@ -97,6 +97,14 @@ async fn rdi2001_e2e_001_search_enter_respects_ime_modifiers_and_category(pool: 
         json!("RuSt")
     );
     assert!(b.read("return [...document.querySelectorAll('.room-card h3')].every(n=>n.textContent.includes('Rust'));",json!([])).as_bool().unwrap());
+    b.act_once("window.fetch=function(input,init){const url=new URL(typeof input==='string'?input:input.url,location.origin);if(url.pathname==='/api/room-categories')return Promise.resolve(new Response('',{status:503}));return window.originalFetch.call(this,input,init);};",json!([]));
+    b.fill("#directory-query", "Rust甲");
+    b.click(".directory-search button[type=submit]");
+    b.until("分類暫時失敗時仍更新房間結果", "return document.querySelectorAll('.room-card').length===1&&document.querySelector('.room-card h3')?.textContent.includes('Rust甲')&&!document.querySelector('.directory-search button[type=submit]').disabled;");
+    b.until("保留已載入分類並提示更新失敗", "return document.querySelector('[data-category=rdi_keyboard]')?.getAttribute('aria-pressed')==='true'&&document.querySelector('.directory-category-warning')?.textContent.includes('分類暫時無法更新');");
+    b.act_once("window.fetch=window.originalFetch;", json!([]));
+    b.click(".directory-search button[type=submit]");
+    b.until("分類恢復後移除舊警告", "return !document.querySelector('.directory-category-warning')&&!document.querySelector('.directory-search button[type=submit]').disabled;");
     b.save("分類與鍵盤查詢");
 }
 
