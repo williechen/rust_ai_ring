@@ -1,6 +1,6 @@
 #![cfg(feature = "postgres-integration")]
 
-use analytics_features::evi::evi1001::api_service::input::EventInput;
+use analytics_features::evi::evi1001::api_dto::EventInput;
 use analytics_features::evi::evi1001::sql_service::events::PersistOutcome;
 use analytics_features::evi::evi1001::sql_service::events::persist_event;
 use analytics_features::evi::evi1001::sql_service::storage::summary_for_source_and_type;

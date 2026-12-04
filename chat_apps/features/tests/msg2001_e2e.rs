@@ -72,11 +72,30 @@ async fn msg2001_e2e_001_reconnect_keeps_draft_recovers_history_and_rechecks_ses
     b.fill("[name=password]", "Synthetic-reconnect-msg2001");
     b.click("form[action='/login'] button");
     b.until("房間連線成功","return !!document.querySelector('.chat-composer textarea')&&document.querySelector('.conversation-heading').textContent.includes('已連線');");
+    b.fill(".chat-composer textarea", "斷線前的送出狀態");
+    b.click(".chat-composer button");
+    b.until(
+        "已顯示送出結果",
+        "return document.querySelector('.composer-help[role=status]').textContent.includes('已提交傳送');",
+    );
+    b.until(
+        "斷線前訊息已顯示",
+        "return document.querySelector('.message-history').textContent.includes('斷線前的送出狀態');",
+    );
     b.fill(".chat-composer textarea", "離線後仍保留的草稿");
     drop(server.take());
     b.until(
         "重新連線入口",
         "return !!document.querySelector('[data-action=reconnect]');",
+    );
+    assert!(
+        b.read(
+            "return document.querySelector('.composer-help[role=status]').textContent;",
+            json!([])
+        )
+        .as_str()
+        .unwrap()
+        .contains("已提交傳送")
     );
     assert_eq!(
         b.read(
@@ -92,6 +111,13 @@ async fn msg2001_e2e_001_reconnect_keeps_draft_recovers_history_and_rechecks_ses
     });
     b.click("[data-action=reconnect]");
     b.until("重連及補讀歷史","return document.querySelector('.conversation-heading').textContent.includes('已連線')&&document.querySelector('.message-history').textContent.includes('離線時已提交的歷史');");
+    assert_eq!(
+        b.read(
+            "return document.querySelector('.composer-help[role=status]').textContent;",
+            json!([])
+        ),
+        json!("")
+    );
     assert_eq!(
         b.read(
             "return document.querySelector('.chat-composer textarea').value;",

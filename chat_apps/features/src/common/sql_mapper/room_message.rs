@@ -58,4 +58,13 @@ pub trait MessageRepository: Send + Sync {
     async fn create(&self, message: &ChatMessage) -> Result<(), RepositoryError>;
 }
 
-//28993
+/// 寫入前須在同一交易重驗目前的會員、房間及 Session。
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) trait AuthorizedMessageWriter {
+    type Error;
+
+    fn persist(
+        &self,
+        message: &ChatMessage,
+    ) -> impl std::future::Future<Output = Result<bool, Self::Error>> + Send;
+}

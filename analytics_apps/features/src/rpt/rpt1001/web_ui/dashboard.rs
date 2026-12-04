@@ -1,4 +1,5 @@
 use crate::rpt::rpt1001::api_service::daily::DailyReport;
+use crate::rpt::rpt1001::web_service::{report_view_url, with_date_range};
 use std::collections::BTreeMap;
 
 use crate::sam::sam1001::web_ui::navigation::NavigationPage;
@@ -7,11 +8,11 @@ use leptos::prelude::*;
 use crate::evi::evi1001::sql_service::storage::EventSummary;
 
 use crate::common::web::management::ManagementShell;
-use crate::rpt::rpt1001::api_router::summary::summary_count_label;
 use crate::rpt::rpt1001::api_service::implementation::PageWindow;
 use crate::rpt::rpt1001::web_service::dashboard_url;
 use crate::rpt::rpt1001::web_service::export_csv_url;
 
+use crate::rpt::rpt1001::web_service::summary_count_label;
 pub use crate::sso::sso1001::web_ui::implementation::render_login;
 pub use crate::sso::sso1001::web_ui::implementation::render_login_result;
 
@@ -109,8 +110,8 @@ fn DashboardView(
         .collect_view();
     let all_dates_url =
         dashboard_url(&source, &event_type, 1, page_size).replace("#report-results-title", "");
-    let clear_url = with_date_range(dashboard_url(&source, "", 1, page_size), &date_range);
-    let refresh_url = refresh_dashboard_url(
+    let clear_url = report_view_url(&source, "", 1, page_size, &date_range, recent_week);
+    let refresh_url = report_view_url(
         &source,
         &event_type,
         page,
@@ -129,9 +130,13 @@ fn DashboardView(
     let kinds = total_kinds;
     let filter_source = source.clone();
     let page_url = |next| {
-        with_date_range(
-            dashboard_url(&source, &event_type, next, page_size),
+        report_view_url(
+            &source,
+            &event_type,
+            next,
+            page_size,
             &date_range,
+            recent_week,
         )
     };
     let first_url =
@@ -211,7 +216,7 @@ fn DashboardView(
                     {daily.map(|report|{
                         let url=format!("/api/v1/events/{}/daily.csv?event_type={}&start={}&end={}",source,crate::rpt::rpt1001::web_service::encode_query_component(&event_type),report.requested_start.as_deref().unwrap_or(""),report.requested_end.as_deref().unwrap_or(""));
                         view!{
-                            <crate::rpt::rpt1001::api_router::daily::DailyChart report source=source.clone() kind=event_type.clone() page_size/>
+                            <crate::rpt::rpt1001::web_ui::implementation::DailyChart report source=source.clone() kind=event_type.clone() page_size/>
                             {can_export.then(||view!{
                                 <a class="report-export daily-export"
                                     href=url>
@@ -252,7 +257,7 @@ fn DashboardView(
                                     </thead>
                                     <tbody>
                                     {rows.into_iter().map(|(kind, count)| {
-                                        let detail_url = with_date_range(dashboard_url(&filter_source, &kind, 1, page_size), &date_range);
+                                        let detail_url = report_view_url(&filter_source, &kind, 1, page_size, &date_range, recent_week);
                                         let label = events.get(&kind).filter(|label| *label != &kind).cloned();
                                         view! {
                                             <tr>
@@ -859,11 +864,11 @@ mod summary_caption_tests {
     #[test]
     fn count_label_distinguishes_full_and_exact_kind() {
         assert_eq!(
-            crate::rpt::rpt1001::api_router::summary::summary_count_label("Chat", "", 12),
+            crate::rpt::rpt1001::web_service::summary_count_label("Chat", "", 12),
             "Chat 全部事件類型：12 筆已提交事件"
         );
         assert_eq!(
-            crate::rpt::rpt1001::api_router::summary::summary_count_label(
+            crate::rpt::rpt1001::web_service::summary_count_label(
                 "Chat",
                 "chat.message.persisted",
                 3
@@ -871,7 +876,7 @@ mod summary_caption_tests {
             "Chat 事件類型「chat.message.persisted」：3 筆已提交事件"
         );
         assert_eq!(
-            crate::rpt::rpt1001::api_router::summary::summary_count_label("Pet", "pet.sleep", 0),
+            crate::rpt::rpt1001::web_service::summary_count_label("Pet", "pet.sleep", 0),
             "Pet 事件類型「pet.sleep」：0 筆已提交事件"
         );
     }
@@ -1303,50 +1308,6 @@ mod dictionary_suggestions_tests {
     }
 }
 
-/// 重新整理時保留相對七天查詢，讓伺服器依目前 UTC 日期重新計算。
-fn refresh_dashboard_url(
-    source: &str,
-    event_type: &str,
-    page: usize,
-    page_size: usize,
-    range: &Option<(String, String)>,
-    recent_week: bool,
-) -> String {
-    let url = dashboard_url(source, event_type, page, page_size);
-    if recent_week {
-        format!("{url}&range=week")
-    } else {
-        with_date_range(url, range)
-    }
-}
-
-/// 日期參數放在片段識別前，舊URL契約在沒有日期情境時保持原值。
-fn with_date_range(url: String, range: &Option<(String, String)>) -> String {
-    let Some((start, end)) = range else {
-        return url;
-    };
-    let (base, fragment) = url
-        .split_once('#')
-        .map(|(a, b)| (a, Some(b)))
-        .unwrap_or((&url, None));
-    format!(
-        "{base}{}start={}&end={}{}",
-        if base.contains('?') { "&" } else { "?" },
-        crate::rpt::rpt1001::web_service::encode_query_component(start),
-        crate::rpt::rpt1001::web_service::encode_query_component(end),
-        fragment
-            .map(|f| format!(
-                "#{}",
-                if f == "report-results-title" {
-                    "daily-chart-title"
-                } else {
-                    f
-                }
-            ))
-            .unwrap_or_default()
-    )
-}
-
 #[cfg(test)]
 mod all_dates_is_explicit_and_preserves_filter_cases {
     #[test]
@@ -1405,19 +1366,71 @@ pub(crate) fn render_invalid_pagination(
 
 #[cfg(test)]
 mod refresh_range_tests {
-    use super::refresh_dashboard_url;
+    use super::report_view_url;
 
     #[test]
     fn recent_week_refresh_is_relative_and_explicit_dates_remain_fixed() {
         let dates = Some(("2026-11-26".into(), "2026-12-03".into()));
         let base = "/dashboard?source=desktop_pet&event_type=a%26b&page=2&page_size=25";
         assert_eq!(
-            refresh_dashboard_url("desktop_pet", "a&b", 2, 25, &dates, true),
+            report_view_url("desktop_pet", "a&b", 2, 25, &dates, true),
             format!("{base}&range=week"),
         );
         assert_eq!(
-            refresh_dashboard_url("desktop_pet", "a&b", 2, 25, &dates, false),
+            report_view_url("desktop_pet", "a&b", 2, 25, &dates, false),
             format!("{base}&start=2026-11-26&end=2026-12-03"),
         );
+    }
+}
+
+#[cfg(test)]
+mod recent_week_navigation_tests {
+    use super::*;
+
+    #[test]
+    fn rpt1001_unit_001_clear_and_page_links_keep_the_recent_week_mode() {
+        let rows: Vec<_> = (0..21)
+            .map(|n| EventSummary {
+                source_app: "web_chat".into(),
+                event_type: format!("chat.message.{n}"),
+                total: 1,
+            })
+            .collect();
+        let html = render_dashboard_with_daily(
+            "Chat",
+            21,
+            "web_chat",
+            "chat.message",
+            &rows,
+            "",
+            true,
+            false,
+            Vec::new(),
+            true,
+            Vec::new(),
+            1,
+            20,
+            Some(DailyReport {
+                requested_start: None,
+                requested_end: None,
+                start: "2026-11-28".into(),
+                end: "2026-12-04".into(),
+                rows: Vec::new(),
+                unknown_dates: 0,
+            }),
+            true,
+        );
+        assert!(html.contains("range=week"));
+        for label in ["清除篩選", "下一頁"] {
+            let prefix = html.split(label).next().unwrap();
+            let href = prefix
+                .rsplit_once("href=\"")
+                .unwrap()
+                .1
+                .split('"')
+                .next()
+                .unwrap();
+            assert!(href.contains("range=week"), "{label}: {href}");
+        }
     }
 }

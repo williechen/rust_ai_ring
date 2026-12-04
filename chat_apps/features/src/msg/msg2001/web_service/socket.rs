@@ -131,3 +131,20 @@ mod tests {
         assert!(matches!(event, ServerEvent::Pong));
     }
 }
+
+/// 將有效的草稿交給目前連線；呼叫端依結果更新表單與焦點。
+pub(crate) fn submit_draft(
+    room_id: &str,
+    draft: &str,
+    connected: bool,
+    send: impl FnOnce(&crate::common::contract::ClientEvent) -> Result<(), String>,
+) -> Option<Result<(), String>> {
+    let content = draft.trim();
+    if content.is_empty() || !connected {
+        return None;
+    }
+    Some(send(&crate::common::contract::ClientEvent::SendMessage {
+        room_id: room_id.to_owned(),
+        content: content.to_owned(),
+    }))
+}

@@ -699,7 +699,7 @@ mod tests {
         .await
         .unwrap();
 
-        let event = crate::evi::evi1001::api_service::input::EventInput {
+        let event = crate::evi::evi1001::api_dto::EventInput {
             occurred_at: None,
             schema_version: 1,
             event_id: Uuid::new_v4(),

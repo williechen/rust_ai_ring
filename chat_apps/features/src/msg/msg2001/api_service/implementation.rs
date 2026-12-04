@@ -92,3 +92,23 @@ pub async fn read_room(store: &dyn RoomRepository, id: &str) -> Result<Room, Det
     }
     Ok(room)
 }
+
+/// 建立已驗證會員的訊息。交易提交後才回傳可廣播的資料。
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn submit_member_message<Writer>(
+    chat: &crate::msg::msg2001::api_service::catalog::ChatService,
+    writer: &Writer,
+    room_id: String,
+    content: String,
+    member_id: String,
+) -> Result<Option<ChatMessage>, Writer::Error>
+where
+    Writer: crate::common::sql_mapper::room_message::AuthorizedMessageWriter,
+{
+    let message = chat.send_member_message(room_id, content, member_id);
+    if writer.persist(&message).await? {
+        Ok(Some(message))
+    } else {
+        Ok(None)
+    }
+}

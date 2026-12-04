@@ -15,11 +15,12 @@ use axum::http::header::AUTHORIZATION;
 #[cfg(test)]
 use uuid::Uuid;
 
-use crate::evi::evi1001::sql_service::events::PersistOutcome;
+pub use crate::evi::evi1001::api_service::IngestTokens;
+use crate::evi::evi1001::sql_mapper::PersistOutcome;
 use sqlx::PgPool;
 use std::sync::Arc;
 
-pub use crate::evi::evi1001::api_service::input::EventInput;
+pub use crate::evi::evi1001::api_dto::EventInput;
 pub use crate::evi::evi1001::api_service::input::valid_event;
 pub use crate::evi::evi1001::api_service::input::valid_event_type;
 
@@ -70,46 +71,16 @@ pub(crate) fn single_authorization(headers: &HeaderMap) -> Option<&str> {
 }
 
 #[derive(Clone)]
-pub struct IngestTokens {
-    pub chat: String,
-    pub pet: String,
-}
-
-#[derive(Clone)]
 pub struct IngestState {
     pub pool: PgPool,
     pub tokens: Arc<IngestTokens>,
 }
 
-impl IngestTokens {
-    fn authorized(&self, source: &str, header: &str) -> bool {
-        let token = match source {
-            "web_chat" => &self.chat,
-            "desktop_pet" => &self.pet,
-            _ => return false,
-        };
-        // 不接受空憑證；固定長度逐位比較避免提早依內容退出。
-        if token.is_empty() || token.len() > 512 {
-            return false;
-        }
-        let expected = format!("Bearer {token}");
-        let a = expected.as_bytes();
-        let b = header.as_bytes();
-        let mut diff = a.len() ^ b.len();
-        for i in 0..a.len().max(b.len()) {
-            diff |= usize::from(a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0));
-        }
-        diff == 0
-    }
-}
-
 pub(crate) fn outcome_status(value: PersistOutcome) -> StatusCode {
     match value {
-        crate::evi::evi1001::sql_service::events::PersistOutcome::Stored => StatusCode::CREATED,
-        crate::evi::evi1001::sql_service::events::PersistOutcome::AlreadyExists => StatusCode::OK,
-        crate::evi::evi1001::sql_service::events::PersistOutcome::IdentityConflict => {
-            StatusCode::CONFLICT
-        }
+        PersistOutcome::Stored => StatusCode::CREATED,
+        PersistOutcome::AlreadyExists => StatusCode::OK,
+        PersistOutcome::IdentityConflict => StatusCode::CONFLICT,
     }
 }
 
@@ -122,21 +93,21 @@ pub async fn ingest(
     headers: HeaderMap,
     Json(event): Json<EventInput>,
 ) -> StatusCode {
-    if !valid_event(&event) {
-        return StatusCode::BAD_REQUEST;
-    }
-    let authorization = single_authorization(&headers).unwrap_or("");
-    if !state.tokens.authorized(&event.source_app, authorization) {
-        return StatusCode::UNAUTHORIZED;
-    }
-    match crate::evi::evi1001::sql_service::events::persist_event(&state.pool, &event).await {
+    use crate::evi::evi1001::api_service::{IngestError, receive};
+    use crate::evi::evi1001::sql_service::events::PgEventWriter;
+
+    match receive(
+        &PgEventWriter(&state.pool),
+        &state.tokens,
+        single_authorization(&headers).unwrap_or(""),
+        &event,
+    )
+    .await
+    {
         Ok(outcome) => outcome_status(outcome),
-        Err(crate::evi::evi1001::sql_service::events::PersistError::Invalid) => {
-            StatusCode::BAD_REQUEST
-        }
-        Err(crate::evi::evi1001::sql_service::events::PersistError::Database(_)) => {
-            StatusCode::SERVICE_UNAVAILABLE
-        }
+        Err(IngestError::Invalid) => StatusCode::BAD_REQUEST,
+        Err(IngestError::Unauthorized) => StatusCode::UNAUTHORIZED,
+        Err(IngestError::Unavailable) => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
 
@@ -205,7 +176,7 @@ pub(crate) async fn source_kind_summary(
 #[cfg(test)]
 mod tests {
     use crate::evi::evi1001::api_router::ingestion::*;
-    use crate::evi::evi1001::sql_service::events::PersistOutcome::*;
+    use PersistOutcome::*;
 
     #[test]
     fn nil_event_id_is_not_accepted() {
@@ -716,7 +687,7 @@ pub(crate) async fn live_router_requires_person_session_not_source_token(pool: P
         crate::evi::evi1001::sql_service::events::persist_event(&pool, &event)
             .await
             .unwrap(),
-        crate::evi::evi1001::sql_service::events::PersistOutcome::Stored
+        PersistOutcome::Stored
     );
     let app = crate::evi::evi1001::api_router::ingestion::build_app(IngestState {
         pool: pool.clone(),

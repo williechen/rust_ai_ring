@@ -81,11 +81,11 @@ impl RoomConnection {
                 if text == "已連線" {
                     busy.set(false);
                     failed.set(false);
+                    send_feedback.set(String::new());
                     history.run(());
                 } else if text != "連線中..." {
                     busy.set(false);
                     failed.set(true);
-                    send_feedback.set(String::new());
                 }
             },
         );

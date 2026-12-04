@@ -174,22 +174,22 @@ async fn persist_member_event(
     let Ok(raw) = session_cookie(headers) else {
         return Ok(false);
     };
-    let message =
-        state
-            .chat_service
-            .send_member_message(room_id.clone(), content, member_id.clone());
-    if !crate::msg::msg2001::sql_service::message::save_authorized(
+    let token_hash = token_digest(&raw);
+    let writer = crate::msg::msg2001::sql_service::message::SqliteMessageWriter {
         pool,
-        &token_digest(&raw),
-        &member_id,
-        &room_id,
-        &message.id,
-        &message.content,
+        token_hash: &token_hash,
+    };
+    let Some(message) = crate::msg::msg2001::api_service::implementation::submit_member_message(
+        &state.chat_service,
+        &writer,
+        room_id.clone(),
+        content,
+        member_id,
     )
     .await?
-    {
+    else {
         return Ok(false);
-    }
+    };
     state.room_hub.publish(
         room_id,
         crate::common::contract::ServerEvent::MessageCreated(message),

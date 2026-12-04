@@ -46,6 +46,9 @@ lib-package = "chat-features"
 bin-features = ["ssr"]
 lib-features = ["hydrate"]
 
+# Keep the debug DOM identical for cargo-leptos and direct Cargo SSR builds.
+disable-erase-components = true
+
 site-root = "target/site"
 site-pkg-dir = "pkg"
 site-addr = "127.0.0.1:3000"

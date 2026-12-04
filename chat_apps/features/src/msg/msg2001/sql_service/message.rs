@@ -55,3 +55,31 @@ pub async fn save_authorized(
     write.commit().await?;
     Ok(result.rows_affected() == 1)
 }
+
+/// 以既有 SQLite 授權交易寫入 WebSocket 訊息。
+pub(crate) struct SqliteMessageWriter<'a> {
+    pub(crate) pool: &'a SqlitePool,
+    pub(crate) token_hash: &'a str,
+}
+
+impl crate::common::sql_mapper::room_message::AuthorizedMessageWriter for SqliteMessageWriter<'_> {
+    type Error = sqlx::Error;
+
+    async fn persist(
+        &self,
+        message: &crate::common::domain::ChatMessage,
+    ) -> Result<bool, Self::Error> {
+        let crate::common::domain::MessageAuthor::User { user_id } = &message.author else {
+            return Ok(false);
+        };
+        save_authorized(
+            self.pool,
+            self.token_hash,
+            user_id,
+            &message.room_id,
+            &message.id,
+            &message.content,
+        )
+        .await
+    }
+}

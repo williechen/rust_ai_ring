@@ -1,16 +1,4 @@
-use serde::Deserialize;
-use uuid::Uuid;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EventInput {
-    pub schema_version: u16,
-    pub event_id: Uuid,
-    pub source_app: String,
-    pub event_type: String,
-    #[serde(default)]
-    pub occurred_at: Option<String>,
-}
+use crate::evi::evi1001::api_dto::EventInput;
 
 pub fn valid_event_type(value: &str) -> bool {
     crate::evi::evi1001::api_dto::event_type::valid(value)

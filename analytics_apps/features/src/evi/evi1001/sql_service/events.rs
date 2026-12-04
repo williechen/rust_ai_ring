@@ -1,14 +1,8 @@
 use sqlx::PgPool;
 
-use crate::evi::evi1001::api_service::input::EventInput;
+use crate::evi::evi1001::api_dto::EventInput;
 use crate::evi::evi1001::api_service::input::valid_event;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PersistOutcome {
-    Stored,
-    AlreadyExists,
-    IdentityConflict,
-}
+pub use crate::evi::evi1001::sql_mapper::PersistOutcome;
 
 #[derive(Debug)]
 pub enum PersistError {
@@ -107,4 +101,21 @@ pub async fn persist_event(
     };
 
     Ok(outcome)
+}
+
+pub(crate) struct PgEventWriter<'a>(pub(crate) &'a sqlx::PgPool);
+
+impl crate::evi::evi1001::sql_mapper::EventWriter for PgEventWriter<'_> {
+    async fn write(
+        &self,
+        event: &crate::evi::evi1001::api_dto::EventInput,
+    ) -> Result<PersistOutcome, crate::evi::evi1001::sql_mapper::EventWriteError> {
+        use crate::evi::evi1001::sql_mapper::EventWriteError;
+        persist_event(self.0, event)
+            .await
+            .map_err(|error| match error {
+                PersistError::Invalid => EventWriteError::Invalid,
+                PersistError::Database(_) => EventWriteError::Unavailable,
+            })
+    }
 }

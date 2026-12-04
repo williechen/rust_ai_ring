@@ -67,3 +67,86 @@ mod export_url_refactor_tests {
         );
     }
 }
+
+/// 報表導覽保持日期模式，由伺服器依目前 UTC 重算相對七天。
+pub(crate) fn report_view_url(
+    source: &str,
+    event_type: &str,
+    page: usize,
+    page_size: usize,
+    range: &Option<(String, String)>,
+    recent_week: bool,
+) -> String {
+    let url = dashboard_url(source, event_type, page, page_size);
+    if recent_week {
+        format!("{url}&range=week")
+    } else {
+        with_date_range(url, range)
+    }
+}
+
+/// 日期參數放在片段識別前，舊URL契約在沒有日期情境時保持原值。
+pub(crate) fn with_date_range(url: String, range: &Option<(String, String)>) -> String {
+    let Some((start, end)) = range else {
+        return url;
+    };
+    let (base, fragment) = url
+        .split_once('#')
+        .map(|(a, b)| (a, Some(b)))
+        .unwrap_or((&url, None));
+    format!(
+        "{base}{}start={}&end={}{}",
+        if base.contains('?') { "&" } else { "?" },
+        crate::rpt::rpt1001::web_service::encode_query_component(start),
+        crate::rpt::rpt1001::web_service::encode_query_component(end),
+        fragment
+            .map(|f| format!(
+                "#{}",
+                if f == "report-results-title" {
+                    "daily-chart-title"
+                } else {
+                    f
+                }
+            ))
+            .unwrap_or_default()
+    )
+}
+
+pub(crate) fn daily_report_links(
+    report: &crate::rpt::rpt1001::api_service::daily::DailyReport,
+    source: &str,
+    kind: &str,
+    page_size: usize,
+) -> Vec<String> {
+    let source = encode_query_component(source);
+    let kind = encode_query_component(kind);
+    (0..report.rows.len()).map(|index| {
+        let (start, end) = crate::rpt::rpt1001::api_service::daily::day_window(report, index)
+            .expect("每日列存在");
+        format!("/dashboard?source={source}&event_type={kind}&start={start}&end={end}&page=1&page_size={page_size}#daily-chart-title")
+    }).collect()
+}
+
+pub(crate) fn summary_count_label(source_label: &str, event_type: &str, total: i64) -> String {
+    if event_type.is_empty() {
+        format!("{source_label} 全部事件類型：{total} 筆已提交事件")
+    } else {
+        format!("{source_label} 事件類型「{event_type}」：{total} 筆已提交事件")
+    }
+}
+
+#[cfg(test)]
+mod summary_label_tests {
+    use super::summary_count_label;
+    #[test]
+    fn committed_count_caption_preserves_source_kind_and_zero() {
+        assert_eq!(
+            summary_count_label("Chat", "", 2),
+            "Chat 全部事件類型：2 筆已提交事件"
+        );
+        assert_eq!(
+            summary_count_label("Pet", "pet.睡覺", 0),
+            "Pet 事件類型「pet.睡覺」：0 筆已提交事件"
+        );
+    }
+}
