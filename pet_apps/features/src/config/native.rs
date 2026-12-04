@@ -581,6 +581,7 @@ pub fn application(db: sqlx::SqlitePool) {
                     crate::pwb::pwb2001::api_router::windows::set_pet_default_caged,
                     crate::pwb::pwb2001::api_router::windows::saved_pet_profile,
                     crate::pwb::pwb2001::api_router::windows::open_saved_pet,
+                    crate::pwb::pwb2001::api_router::windows::present_pet_life_window,
                     crate::pwb::pwb2001::api_router::windows::get_saved_pet_state,
                     crate::pwb::pwb2001::api_router::windows::send_saved_pet_command,
                     crate::pwb::pwb2001::api_router::windows::cage_saved_pet,

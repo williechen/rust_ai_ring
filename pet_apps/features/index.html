@@ -61,6 +61,42 @@
       return new URLSearchParams(window.location.search).get("view") === "pet";
     };
 
+    if (window.isPetWindow()) {
+      let presenting = false;
+      async function presentLifeWindow() {
+        if (presenting) return;
+        presenting = true;
+        observer.disconnect();
+        clearTimeout(loadTimeout);
+        try {
+          await invoke("present_pet_life_window");
+        } catch (error) {
+          console.error("生活窗顯示失敗", error);
+        }
+      }
+
+      const observer = new MutationObserver(() => {
+        const image = document.querySelector(".pet-life .pet-face img");
+        if (image) {
+          observer.disconnect();
+          image.decode().then(presentLifeWindow, () => {
+            // 保留逾時提示，避免把尚未繪製的生活窗亮出來。
+          });
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+
+      const loadTimeout = setTimeout(() => {
+        if (presenting) return;
+        const notice = document.createElement("p");
+        notice.className = "pet-life-loading-error";
+        notice.setAttribute("role", "alert");
+        notice.textContent = "生活窗載入逾時，請由控制台回籠後重試。";
+        document.body.append(notice);
+        void presentLifeWindow();
+      }, 8000);
+    }
+
     window.openPetControls = async () => {
         // 生活窗與原生選單都先選取自己的寵物，再開啟控制台。
         if (window.isPetWindow()) {

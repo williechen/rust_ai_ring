@@ -64,11 +64,13 @@ pub(crate) fn pet_id_from_window_label(window_label: &str) -> Option<String> {
 pub fn open(app: &tauri::AppHandle, pet: &SavedPet) -> Result<(), String> {
     let name = label(&pet.id)?;
     let runtime = app.state::<Runtime>();
-    // 同 ID 開窗序列化；重複出籠只 show/focus，不重新建立或重設狀態。
+    // 同 ID 開窗序列化；只有準備完成、已顯示的生活窗可以被聚焦。
     let mut machines = runtime.machines.lock().map_err(|_| "寵物狀態無法使用")?;
     if let Some(window) = app.get_webview_window(&name) {
-        window.show().map_err(|e| e.to_string())?;
-        return window.set_focus().map_err(|e| e.to_string());
+        if window.is_visible().map_err(|e| e.to_string())? {
+            window.set_focus().map_err(|e| e.to_string())?;
+        }
+        return Ok(());
     }
     let count = machines.len();
     machines.insert(pet.id.clone(), crate::common::domain::PetMachine::default());
@@ -86,6 +88,7 @@ pub fn open(app: &tauri::AppHandle, pet: &SavedPet) -> Result<(), String> {
     .resizable(false)
     .decorations(false)
     .transparent(true)
+    .visible(false)
     .always_on_top(true)
     .shadow(false)
     .build();
@@ -111,6 +114,14 @@ pub fn dispatch_and_emit(
     )
     .map_err(|e| e.to_string())?;
     Ok(snapshot)
+}
+
+#[tauri::command]
+pub fn present_pet_life_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    if pet_id_from_window_label(window.label()).is_none() {
+        return Err("僅生活窗可回報畫面就緒".into());
+    }
+    window.show().map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -194,6 +205,9 @@ pub async fn find_saved_pet(
     store.profile(&id).await?;
     let name = label(&id)?;
     let window = app.get_webview_window(&name).ok_or("寵物尚未出籠")?;
+    if !window.is_visible().map_err(|error| error.to_string())? {
+        return Err("生活窗尚在載入，請稍後再試，或回籠後重試".into());
+    }
     let monitor = app
         .primary_monitor()
         .map_err(|e| e.to_string())?

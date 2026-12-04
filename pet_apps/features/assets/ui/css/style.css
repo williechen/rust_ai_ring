@@ -300,3 +300,12 @@ body {
 .pet-life { font:16px/1.5 system-ui,sans-serif; color:var(--pet-ink); }
 .pet-life button { border:1px solid var(--pet-line); border-radius:10px; background:var(--pet-surface); color:var(--pet-action); font:inherit; }
 .pet-life :focus-visible { outline:3px solid var(--pet-action); outline-offset:2px; }
+.pet-life-loading-error {
+  position: fixed;
+  inset: auto 8px 26px;
+  margin: 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--pet-surface);
+  color: var(--pet-ink);
+}
