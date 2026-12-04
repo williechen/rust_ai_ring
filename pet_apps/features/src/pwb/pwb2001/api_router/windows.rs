@@ -1,6 +1,7 @@
 use crate::pcm::pcm2001::api_router::store::PetStore;
 use crate::pcm::pcm2001::api_router::store::SavedPet;
 use crate::pml::pml2001::api_service::implementation::persist_then_apply;
+use crate::pml::pml2001::api_service::life_window::lifecycle_guard;
 use crate::pwb::pwb2001::api_service::position::centered_position;
 #[cfg(test)]
 use tauri::{PhysicalRect, PhysicalSize};
@@ -15,14 +16,6 @@ use tauri::Manager;
 #[cfg(test)]
 use tauri::PhysicalPosition;
 use tauri::State;
-
-// 產品目前單程序；全域序列化所有出／入籠、選取與啟動恢復。
-// 不持有 std::sync::MutexGuard 跨 await；Tauri command future 仍可 Send。
-static LIFECYCLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-pub(crate) async fn lifecycle_guard() -> tokio::sync::MutexGuard<'static, ()> {
-    LIFECYCLE.lock().await
-}
 
 #[derive(Default)]
 pub struct Runtime {
@@ -45,10 +38,10 @@ impl Runtime {
         Ok(pet.snapshot())
     }
     pub fn remove(&self, id: &str) {
-        crate::pml::pml2001::api_router::implementation::remove(id);
+        crate::pml::pml2001::api_service::implementation::idle_sessions::remove(id);
         // 視窗生命週期清理由執行期管理，不論來源是回籠指令或原生銷毀事件。
         if let Ok(name) = label(id) {
-            crate::pml::pml2001::api_router::roam::stop_for_pet(&name);
+            crate::pml::pml2001::api_service::implementation::roam::stop_for_pet(&name);
         }
         if let Ok(mut pets) = self.machines.lock() {
             pets.remove(id);
@@ -101,8 +94,8 @@ pub fn open(app: &tauri::AppHandle, pet: &SavedPet) -> Result<(), String> {
         return Err(e.to_string());
     }
     // 僅真正建立新生活窗後啟動；既有窗 show/focus 早退不重複 spawn。
-    crate::pml::pml2001::api_router::implementation::start(app.clone(), &pet.id);
-    crate::pml::pml2001::api_router::roam::spawn_for_pet(app.clone(), name);
+    crate::config::native::roam::start_idle(app.clone(), &pet.id);
+    crate::config::native::roam::spawn_for_pet(app.clone(), name);
     Ok(())
 }
 
@@ -181,48 +174,12 @@ fn close_window(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub async fn switch_with_store(
-    app: &tauri::AppHandle,
-    store: &PetStore,
-    id: &str,
-    walking: bool,
-) -> Result<crate::pml::pml2001::sql_service::activity::ActivityStatus, String> {
-    let _operation = lifecycle_guard().await;
-    crate::pml::pml2001::sql_service::idle::configure(
-        &store.pool,
-        id,
-        if walking { "walk" } else { "sit" },
-    )
-    .await?;
-    crate::pml::pml2001::api_router::implementation::super_status(app, store, id).await
-}
-
-#[tauri::command]
-pub async fn set_pet_walk(
-    id: String,
-    walking: bool,
-    app: tauri::AppHandle,
-    store: State<'_, PetStore>,
-) -> Result<crate::pml::pml2001::sql_service::activity::ActivityStatus, String> {
-    switch_with_store(&app, &store, &id, walking).await
-}
-
-#[tauri::command]
-pub async fn pet_activity_status(
-    id: String,
-    app: tauri::AppHandle,
-    store: State<'_, PetStore>,
-) -> Result<crate::pml::pml2001::sql_service::activity::ActivityStatus, String> {
-    let _operation = lifecycle_guard().await;
-    crate::pml::pml2001::api_router::implementation::super_status(&app, &store, &id).await
-}
-
 #[tauri::command]
 pub async fn set_pet_default_caged(
     id: String,
     caged: bool,
     store: State<'_, PetStore>,
-) -> Result<crate::pml::pml2001::sql_service::activity::ActivityStatus, String> {
+) -> Result<crate::pml::pml2001::api_dto::implementation::ActivityStatus, String> {
     let _operation = lifecycle_guard().await;
     store.set_default_caged(&id, caged).await
 }
@@ -243,12 +200,12 @@ pub async fn find_saved_pet(
         .ok_or("找不到主螢幕")?;
     let size = window.outer_size().map_err(|e| e.to_string())?;
     let position = centered_position(monitor.work_area(), size);
-    crate::pml::pml2001::api_router::roam::stop_for_pet(&name);
+    crate::pml::pml2001::api_service::implementation::roam::stop_for_pet(&name);
     let result = window
         .set_position(position)
         .and_then(|_| window.show())
         .and_then(|_| window.set_focus());
-    crate::pml::pml2001::api_router::roam::spawn_for_pet(app.clone(), name);
+    crate::config::native::roam::spawn_for_pet(app.clone(), name);
     result.map_err(|e| format!("找回寵物失敗：{e}"))
 }
 
@@ -329,18 +286,5 @@ mod tests {
             ),
             PhysicalPosition { x: -1920, y: -100 }
         );
-    }
-}
-
-#[cfg(test)]
-mod lifecycle_lock_tests {
-    use crate::pwb::pwb2001::api_router::windows::*;
-
-    #[tokio::test]
-    async fn lifecycle_lock_excludes_a_second_operation() {
-        let first = lifecycle_guard().await;
-        assert!(LIFECYCLE.try_lock().is_err());
-        drop(first);
-        assert!(LIFECYCLE.try_lock().is_ok());
     }
 }

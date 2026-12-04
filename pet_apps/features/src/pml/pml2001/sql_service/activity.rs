@@ -1,18 +1,9 @@
+use crate::pml::pml2001::api_dto::implementation::ActivityStatus;
 use sqlx::SqliteConnection;
 use sqlx::SqlitePool;
 
 pub const WALK: &str = "walk"; //散步
 pub const SIT: &str = "sit"; //坐下
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ActivityStatus {
-    pub outside: bool,
-    pub roaming: bool,
-    pub sitting: bool,
-    pub default_caged: bool,
-    pub walk_label: Option<String>,
-    pub sit_label: Option<String>,
-}
 
 #[derive(Debug, Clone)]
 pub struct ActivitySnapshot {

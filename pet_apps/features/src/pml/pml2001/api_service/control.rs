@@ -1,16 +1,5 @@
-use serde::Deserialize;
+pub use crate::pml::pml2001::api_dto::implementation::ActivityStatus;
 use std::future::Future;
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct ActivityStatus {
-    pub outside: bool,
-    pub roaming: bool,
-    #[serde(default)]
-    pub sitting: bool,
-    pub default_caged: bool,
-    pub walk_label: Option<String>,
-    pub sit_label: Option<String>,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActivityAction {

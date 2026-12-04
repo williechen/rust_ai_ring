@@ -51,7 +51,7 @@ pub async fn save_pet_settings(
     app: tauri::AppHandle,
 ) -> Result<SettingsSaved, String> {
     crate::pwb::pwb2001::api_router::windows::label(&id)?;
-    let _guard = crate::pwb::pwb2001::api_router::windows::lifecycle_guard().await;
+    let _guard = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
     crate::pcm::pcm2002::api_service::implementation::save_and_notify(
         &crate::pcm::pcm2002::sql_service::settings::SqlitePetSettings(store.pool.clone()),
         &WindowNotification(&app),
@@ -68,7 +68,7 @@ pub async fn resync_pet_settings(
     app: tauri::AppHandle,
 ) -> Result<SettingsSaved, String> {
     crate::pwb::pwb2001::api_router::windows::label(&id)?;
-    let _guard = crate::pwb::pwb2001::api_router::windows::lifecycle_guard().await;
+    let _guard = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
     crate::pcm::pcm2002::api_service::implementation::resynchronize(
         &crate::pcm::pcm2002::sql_service::settings::SqlitePetSettings(store.pool.clone()),
         &WindowNotification(&app),
@@ -86,7 +86,7 @@ pub async fn save_pet_settings_checked(
     app: tauri::AppHandle,
 ) -> Result<SettingsSaved, String> {
     crate::pwb::pwb2001::api_router::windows::label(&id)?;
-    let _guard = crate::pwb::pwb2001::api_router::windows::lifecycle_guard().await;
+    let _guard = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
     crate::pcm::pcm2002::api_service::implementation::save_checked_and_notify(
         &crate::pcm::pcm2002::sql_service::settings::SqlitePetSettings(store.pool.clone()),
         &WindowNotification(&app),

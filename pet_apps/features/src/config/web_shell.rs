@@ -377,7 +377,7 @@ fn App() -> impl IntoView {
                     children=move |id| view! {{
                         let display_id = id.clone();
                         let pet = Signal::derive(move || saved_pets.with(|pets| pets.iter().find(|row| row.id == display_id).cloned()));
-                        view! { <crate::pml::pml2001::web_service::control::ActivityWorkspace id pet busy=pets_busy set_busy=set_pets_busy page /> }
+                        view! { <crate::pml::pml2001::web_ui::implementation::ActivityWorkspace id busy=pets_busy set_busy=set_pets_busy page /> }
                     }} />
                 <Show when=move || management_pet_id.with(Option::is_none)>
                     <p class="control-empty">
@@ -493,7 +493,7 @@ fn App() -> impl IntoView {
                     hidden=move || !startup_view.get()>
                     <h3>"啟動預設"</h3>
                     <p class="control-context-note">"啟動預設與目前出籠狀態分開。"</p>
-                    <crate::pml::pml2001::web_service::control::StartupPreferences selected=management_pet_id />
+                    <crate::pml::pml2001::web_ui::implementation::StartupPreferences selected=management_pet_id />
                 </section>
             </section>
 

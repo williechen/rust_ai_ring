@@ -189,7 +189,7 @@ impl PetStore {
     pub async fn activity_status(
         &self,
         id: &str,
-    ) -> Result<crate::pml::pml2001::sql_service::activity::ActivityStatus, String> {
+    ) -> Result<crate::pml::pml2001::api_dto::implementation::ActivityStatus, String> {
         crate::pml::pml2001::sql_service::activity::status(&self.pool, id).await
     }
 
@@ -212,7 +212,7 @@ impl PetStore {
         &self,
         id: &str,
         walking: bool,
-    ) -> Result<crate::pml::pml2001::sql_service::activity::ActivityStatus, String> {
+    ) -> Result<crate::pml::pml2001::api_dto::implementation::ActivityStatus, String> {
         crate::pml::pml2001::sql_service::activity::switch(&self.pool, id, walking).await
     }
 
@@ -220,7 +220,7 @@ impl PetStore {
         &self,
         id: &str,
         caged: bool,
-    ) -> Result<crate::pml::pml2001::sql_service::activity::ActivityStatus, String> {
+    ) -> Result<crate::pml::pml2001::api_dto::implementation::ActivityStatus, String> {
         crate::pml::pml2001::sql_service::activity::set_default_caged(&self.pool, id, caged).await
     }
 

@@ -124,3 +124,60 @@ mod tests {
         );
     }
 }
+
+// 產品目前單程序；全域序列化所有出／入籠、選取與啟動恢復。
+// 不持有 std::sync::MutexGuard 跨 await；Tauri command future 仍可 Send。
+static LIFECYCLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+pub(crate) async fn lifecycle_guard() -> tokio::sync::MutexGuard<'static, ()> {
+    LIFECYCLE.lock().await
+}
+
+use crate::pml::pml2001::api_dto::implementation::ActivityStatus;
+use crate::pml::pml2001::api_service::implementation::idle_sessions::{self, IdleWindow};
+use crate::pml::pml2001::sql_mapper::IdleChoiceStore;
+
+pub(crate) async fn activity_status(
+    store: &impl IdleChoiceStore,
+    id: &str,
+    window: &impl IdleWindow,
+) -> Result<ActivityStatus, String> {
+    let _operation = lifecycle_guard().await;
+    store.read_choice(id, window.is_open(id)?).await
+}
+
+/// 在同一生命週期鎖內完成寫入、取消失效的動作與讀回；持續使用現有生活窗。
+pub(crate) async fn change_idle_choice(
+    store: &impl IdleChoiceStore,
+    id: &str,
+    choice: &str,
+    window: &impl IdleWindow,
+) -> Result<ActivityStatus, String> {
+    let _operation = lifecycle_guard().await;
+    let outside = window.is_open(id)?;
+    store.write_choice(id, choice).await?;
+    idle_sessions::reconcile_choice(window, id, choice);
+    store.read_choice(id, outside).await
+}
+
+pub(crate) async fn change_walk_choice(
+    store: &impl IdleChoiceStore,
+    id: &str,
+    walking: bool,
+    window: &impl IdleWindow,
+) -> Result<ActivityStatus, String> {
+    change_idle_choice(store, id, if walking { "walk" } else { "sit" }, window).await
+}
+
+#[cfg(test)]
+mod lifecycle_lock_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn lifecycle_lock_excludes_a_second_operation() {
+        let first = lifecycle_guard().await;
+        assert!(LIFECYCLE.try_lock().is_err());
+        drop(first);
+        assert!(LIFECYCLE.try_lock().is_ok());
+    }
+}

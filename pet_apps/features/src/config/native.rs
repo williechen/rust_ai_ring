@@ -15,7 +15,7 @@ use tauri::Manager;
 use tauri::State;
 
 use crate::pcm::pcm2003::api_router::chat::AiState;
-use crate::pml::pml2001::api_router::roam::roam_enabled_value;
+use crate::pml::pml2001::api_service::implementation::roam::roam_enabled_value;
 use crate::scm::scm2001::api_service::menu_scope::control_menu_pet_id;
 
 // 派發寵物指令並更新狀態
@@ -87,9 +87,12 @@ pub(crate) async fn chat_with_pet(
         .await
         .map_err(|error| error.to_string())?;
     {
-        let _operation = crate::pwb::pwb2001::api_router::windows::lifecycle_guard().await;
+        let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
         store.profile(&pet_id).await?;
-        crate::pml::pml2001::api_router::implementation::response(&app, &pet_id)?;
+        crate::pml::pml2001::api_service::implementation::idle_sessions::response(
+            &roam::Desktop(app),
+            &pet_id,
+        )?;
     }
     Ok(response.text)
 }
@@ -204,7 +207,7 @@ pub(crate) async fn delete_pet(
     app: tauri::AppHandle,
     store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
 ) -> Result<(), String> {
-    let _operation = crate::pwb::pwb2001::api_router::windows::lifecycle_guard().await;
+    let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
     let label = crate::pwb::pwb2001::api_router::windows::label(&id)?;
     if app.get_webview_window(&label).is_some() {
         return Err("請先在互動將寵物回籠，再刪除".into());
@@ -265,7 +268,7 @@ pub(crate) async fn rename_pet(
     app: tauri::AppHandle,
     store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
 ) -> Result<crate::pcm::pcm2001::api_router::store::SavedPet, String> {
-    let _operation = crate::pwb::pwb2001::api_router::windows::lifecycle_guard().await;
+    let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
     let saved = store.rename(&id, &name).await?;
     // 只通知對應生活窗，避免更名事件誤切換控制窗選取。
     // 舊資料沒有可定位生活窗時，更名仍以 SQLite 提交為準。
@@ -284,7 +287,7 @@ pub(crate) async fn select_pet(
     app: tauri::AppHandle,
     store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
 ) -> Result<crate::pcm::pcm2001::api_router::store::SavedPet, String> {
-    let _operation = crate::pwb::pwb2001::api_router::windows::lifecycle_guard().await;
+    let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
     let saved = store.select_for_window(&id).await?;
     app.emit("pet-profile-changed", &saved)
         .map_err(|_| "選取已儲存，通知失敗，請重新載入生活窗".to_owned())?;
@@ -393,7 +396,7 @@ pub fn application(db: sqlx::SqlitePool) {
                 .inner()
                 .clone();
             tauri::async_runtime::spawn(async move {
-                let _operation = crate::pwb::pwb2001::api_router::windows::lifecycle_guard().await;
+                let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
                 match store.prepare_idle_startup().await {
                     Ok(pets) => {
                         let restore_store = store.clone();
@@ -455,8 +458,7 @@ pub fn application(db: sqlx::SqlitePool) {
                         .inner()
                         .clone();
                     tauri::async_runtime::spawn(async move {
-                        let _operation =
-                            crate::pwb::pwb2001::api_router::windows::lifecycle_guard().await;
+                        let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
                         match store.select_for_window(&id).await {
                             Ok(saved) => {
                                 // 控制窗原有 Leptos 監聽此事件，選取成功才通知。
@@ -496,11 +498,11 @@ pub fn application(db: sqlx::SqlitePool) {
                                     )
                                     .await
                                 } else {
-                                    crate::pwb::pwb2001::api_router::windows::switch_with_store(
-                                        &handle,
+                                    crate::pml::pml2001::api_service::life_window::change_walk_choice(
                                         &store,
                                         &id,
                                         action == "walk",
+                                        &roam::Desktop(handle),
                                     )
                                     .await
                                     .map(|_| ())
@@ -574,8 +576,8 @@ pub fn application(db: sqlx::SqlitePool) {
                     pet_cage_status_by_id,
                     active_pet,
                     select_pet,
-                    crate::pwb::pwb2001::api_router::windows::pet_activity_status,
-                    crate::pwb::pwb2001::api_router::windows::set_pet_walk,
+                    crate::pml::pml2001::api_router::implementation::pet_activity_status,
+                    crate::pml::pml2001::api_router::implementation::set_pet_walk,
                     crate::pwb::pwb2001::api_router::windows::set_pet_default_caged,
                     crate::pwb::pwb2001::api_router::windows::saved_pet_profile,
                     crate::pwb::pwb2001::api_router::windows::open_saved_pet,
@@ -602,7 +604,8 @@ pub fn application(db: sqlx::SqlitePool) {
 
 #[cfg(test)]
 mod roam_setting_tests {
-    use crate::pml::pml2001::api_router::roam::roam_enabled_value;
+    use crate::pml::pml2001::api_service::implementation::roam::roam_enabled_value;
+
     #[test]
     fn roam_requires_explicit_opt_in() {
         assert!(!roam_enabled_value(None));
@@ -728,5 +731,135 @@ mod restore_reports_tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id, "b");
         assert!(rows[0].reason.contains("已回滾"));
+    }
+}
+
+pub(crate) mod roam {
+    use crate::common::domain::PetState;
+    use crate::pml::pml2001::api_service::implementation::roam::{self, RoamDesktop, RoamWindow};
+    use crate::pwb::pwb2001::api_router::windows;
+    use tauri::Manager;
+    use tauri::PhysicalPosition;
+
+    use crate::pml::pml2001::api_service::implementation::idle_sessions::{self, IdleWindow};
+    use tauri::Emitter;
+
+    pub(crate) struct Desktop(pub(crate) tauri::AppHandle);
+
+    impl IdleWindow for Desktop {
+        fn is_open(&self, id: &str) -> Result<bool, String> {
+            Ok(self.0.get_webview_window(&windows::label(id)?).is_some())
+        }
+
+        fn state(&self, id: &str) -> Result<PetState, String> {
+            self.0
+                .state::<windows::Runtime>()
+                .snapshot(id)
+                .map(|s| s.state)
+        }
+
+        fn dispatch(
+            &self,
+            id: &str,
+            command: crate::common::domain::PetCommand,
+        ) -> Result<(), String> {
+            windows::dispatch_and_emit(&self.0, id, command).map(|_| ())
+        }
+
+        fn publish(&self, status: crate::pml::pml2001::api_dto::implementation::IdleStatus) {
+            let _ = self.0.emit("pet-idle-changed", status);
+        }
+    }
+
+    pub(crate) fn start_idle(app: tauri::AppHandle, id: &str) {
+        let desktop = Desktop(app);
+        let Some(token) = idle_sessions::start(id, &desktop) else {
+            return;
+        };
+        let store = desktop
+            .0
+            .state::<crate::pcm::pcm2001::api_router::store::PetStore>()
+            .inner()
+            .clone();
+        let id = id.to_owned();
+        tauri::async_runtime::spawn(async move {
+            idle_sessions::run(&store, &desktop, &id, token).await;
+        });
+    }
+
+    impl RoamDesktop for Desktop {
+        type Window = tauri::WebviewWindow;
+
+        fn window(&self, label: &str) -> Option<Self::Window> {
+            self.0.get_webview_window(label)
+        }
+
+        fn state(&self, id: &str) -> Option<PetState> {
+            self.0
+                .state::<windows::Runtime>()
+                .snapshot(id)
+                .ok()
+                .map(|s| s.state)
+        }
+    }
+
+    impl RoamWindow for tauri::WebviewWindow {
+        fn position(&self) -> Result<roam::Position, String> {
+            let position = self.outer_position().map_err(|e| e.to_string())?;
+            Ok(roam::Position {
+                x: position.x,
+                y: position.y,
+            })
+        }
+
+        fn size(&self) -> Result<roam::Size, String> {
+            let size = self.outer_size().map_err(|e| e.to_string())?;
+            Ok(roam::Size {
+                width: size.width,
+                height: size.height,
+            })
+        }
+
+        fn work_area(&self) -> Result<roam::WorkArea, String> {
+            let monitor = self
+                .current_monitor()
+                .map_err(|e| e.to_string())?
+                .ok_or("找不到寵物所在螢幕")?;
+            let area = monitor.work_area();
+            Ok(roam::WorkArea {
+                position: roam::Position {
+                    x: area.position.x,
+                    y: area.position.y,
+                },
+                size: roam::Size {
+                    width: area.size.width,
+                    height: area.size.height,
+                },
+            })
+        }
+
+        fn move_to(&self, requested: roam::Position) -> Result<(), String> {
+            self.set_position(PhysicalPosition {
+                x: requested.x,
+                y: requested.y,
+            })
+            .map_err(|e| e.to_string())
+        }
+    }
+
+    pub(crate) fn spawn_for_pet(app: tauri::AppHandle, label: String) {
+        let Some(id) = windows::pet_id_from_window_label(&label) else {
+            return;
+        };
+        let Some(active) = roam::register_task(&label) else {
+            return;
+        };
+        let store = app
+            .state::<crate::pcm::pcm2001::api_router::store::PetStore>()
+            .inner()
+            .clone();
+        tauri::async_runtime::spawn(async move {
+            roam::run(&store, &Desktop(app), &id, &label, active).await;
+        });
     }
 }
