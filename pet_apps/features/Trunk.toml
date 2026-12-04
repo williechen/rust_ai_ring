@@ -17,4 +17,6 @@ watch = [
 [serve]
 port = 1420
 open = false
+# Native pet windows keep their state; refresh explicitly after editing the frontend.
+no_autoreload = true
 ws_protocol = "ws"

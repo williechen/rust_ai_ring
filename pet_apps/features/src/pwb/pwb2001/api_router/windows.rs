@@ -88,6 +88,8 @@ pub fn open(app: &tauri::AppHandle, pet: &SavedPet) -> Result<(), String> {
     .resizable(false)
     .decorations(false)
     .transparent(true)
+    // WebView 透明之外，原生視窗底色也須透明，避免首次顯示時露出預設白底。
+    .background_color(tauri::window::Color(0, 0, 0, 0))
     .visible(false)
     .always_on_top(true)
     .shadow(false)
