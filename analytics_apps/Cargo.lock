@@ -19,7 +19,7 @@ checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
 name = "analytics-features"
-version = "0.2.77"
+version = "0.2.80"
 dependencies = [
  "argon2",
  "axum",
@@ -1784,7 +1784,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "ring-test"
-version = "0.2.77"
+version = "0.2.80"
 dependencies = [
  "base64 0.23.1",
  "serde_json",
@@ -2073,7 +2073,7 @@ dependencies = [
 
 [[package]]
 name = "shared"
-version = "0.2.77"
+version = "0.2.80"
 dependencies = [
  "serde",
  "serde_json",
