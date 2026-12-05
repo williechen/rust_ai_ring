@@ -4,5 +4,10 @@
         "pet_apps/Cargo.toml",
         "analytics_apps/Cargo.toml",
         "crates/Cargo.toml"
-    ]
+    ],
+    "[html]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true,
+        "editor.detectIndentation": false
+    }
 }

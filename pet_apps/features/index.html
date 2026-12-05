@@ -1,197 +1,191 @@
 <!doctype html>
 <html lang="zh-Hant">
-<head>
-  <meta charset="UTF-8" />
-  <meta
-    name="viewport"
-    content="width=device-width, initial-scale=1.0"
-  />
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-  <title>Rust AI Desktop Pet</title>
+        <title>Rust AI Desktop Pet</title>
 
-  <link data-trunk rel="css" href="./assets/ui/css/style.css" />
-</head>
+        <link data-trunk rel="css" href="./assets/ui/css/style.css" />
+    </head>
 
-<body>
-  <script>
-    const { invoke } = window.__TAURI__.core;
-    const { listen } = window.__TAURI__.event;
+    <body>
+        <script>
+            const { invoke } = window.__TAURI__.core;
+            const { listen } = window.__TAURI__.event;
 
-    const windowQuery = new URLSearchParams(location.search);
-    const windowPetId = windowQuery.get("pet_id");
+            const windowQuery = new URLSearchParams(location.search);
+            const windowPetId = windowQuery.get("pet_id");
 
-    const currentPetId = async () => {
-      const id = windowPetId || (await invoke("active_pet"))?.id;
-      if (!id) throw "請先選擇並出籠寵物";
-      return id;
-     };
+            const currentPetId = async () => {
+                const id = windowPetId || (await invoke("active_pet"))?.id;
+                if (!id) throw "請先選擇並出籠寵物";
+                return id;
+            };
 
-    window.getPetState = async (id) => invoke("get_saved_pet_state", { id: id ?? await currentPetId() });
-    
-    window.sendPetCommand = async (command, id) => invoke("send_saved_pet_command", { id: id ?? await currentPetId(), command });
-    
-    window.listenPetState = (callback) => listen("saved-pet-state", async (event) => {
-      try { if (event.payload.id === await currentPetId()) callback(event.payload.snapshot); } catch (_) {}
-    });
-    
-    window.openSavedPet = (id) => invoke("open_saved_pet", { id });
-    
-    window.cageSavedPet = async () => invoke("cage_saved_pet", { id: await currentPetId() });
+            window.getPetState = async (id) => invoke("get_saved_pet_state", { id: id ?? (await currentPetId()) });
 
-    window.cageSavedPetById = (id) => invoke("cage_saved_pet", { id });
+            window.sendPetCommand = async (command, id) => invoke("send_saved_pet_command", { id: id ?? (await currentPetId()), command });
 
-    window.petCageStatusById = (id) => invoke("pet_cage_status_by_id", { id });
+            window.listenPetState = (callback) =>
+                listen("saved-pet-state", async (event) => {
+                    try {
+                        if (event.payload.id === (await currentPetId())) callback(event.payload.snapshot);
+                    } catch (_) {}
+                });
 
-    window.petActivityStatus = (id) => invoke("pet_activity_status", { id });
-    
-    window.setPetWalk = (id, walking) => invoke("set_pet_walk", { id, walking });
-    
-    window.setPetDefaultCaged = (id, caged) => invoke("set_pet_default_caged", { id, caged });
+            window.openSavedPet = (id) => invoke("open_saved_pet", { id });
 
-    window.findSavedPet = (id) => invoke("find_saved_pet", { id });
+            window.cageSavedPet = async () => invoke("cage_saved_pet", { id: await currentPetId() });
 
-    window.chatWithPet = (petId,message) => {
-        return invoke("chat_with_pet", { petId,message });
-    };
+            window.cageSavedPetById = (id) => invoke("cage_saved_pet", { id });
 
-    window.petIdleStatus=id=>invoke("pet_idle_status",{id});
-    
-    window.clearPetIdleChoice=id=>invoke("set_pet_idle_choice",{id,choice:"none"});
+            window.petCageStatusById = (id) => invoke("pet_cage_status_by_id", { id });
 
-    window.isPetWindow = () => {
-        return windowQuery.get("view") === "pet";
-    };
+            window.petActivityStatus = (id) => invoke("pet_activity_status", { id });
 
-    if (window.isPetWindow()) {
-      let presenting = false;
-      async function presentLifeWindow() {
-        if (presenting) return;
-        presenting = true;
-        observer.disconnect();
-        clearTimeout(loadTimeout);
-        try {
-          await invoke("present_pet_life_window");
-        } catch (error) {
-          console.error("生活窗顯示失敗", error);
-        }
-      }
+            window.setPetWalk = (id, walking) => invoke("set_pet_walk", { id, walking });
 
-      const observer = new MutationObserver(() => {
-        const image = document.querySelector(".pet-life .pet-face img");
-        if (image) {
-          observer.disconnect();
-          image.decode().then(presentLifeWindow, () => {
-            // 保留逾時提示，避免把尚未繪製的生活窗亮出來。
-          });
-        }
-      });
-      observer.observe(document.body, { childList: true, subtree: true });
+            window.setPetDefaultCaged = (id, caged) => invoke("set_pet_default_caged", { id, caged });
 
-      const loadTimeout = setTimeout(() => {
-        if (presenting) return;
-        const notice = document.createElement("p");
-        notice.className = "pet-life-loading-error";
-        notice.setAttribute("role", "alert");
-        notice.textContent = "生活窗載入逾時，請由控制台回籠後重試。";
-        document.body.append(notice);
-        void presentLifeWindow();
-      }, 8000);
-    }
+            window.findSavedPet = (id) => invoke("find_saved_pet", { id });
 
-    window.openPetControls = async () => {
-        // 生活窗與原生選單都先選取自己的寵物，再開啟控制台。
-        if (window.isPetWindow()) {
-            const id = await currentPetId();
-            await invoke("select_pet", { id });
-        }
-        // 選取失敗會拒絕請求，不能誤報控制台已開啟。
-        return invoke("open_control_window");
-    };
+            window.chatWithPet = (petId, message) => {
+                return invoke("chat_with_pet", { petId, message });
+            };
 
-    window.quitPet = () => {
-      return invoke("quit_pet");
-    };
+            window.petIdleStatus = (id) => invoke("pet_idle_status", { id });
 
-    async function getPetContextMenu() {
-      const { Menu } = window.__TAURI__.menu;
-      const id = await currentPetId();
-      const activity = await window.petActivityStatus(id).catch(() => null);
-      return Menu.new({
-        items: [
-          { id: `pet:${id}:open_control`, text: "開啟控制窗" },
-          { id: `pet:${id}:cage`, text: "回籠子" },
-        ],
-      });
-    }
+            window.clearPetIdleChoice = (id) => invoke("set_pet_idle_choice", { id, choice: "none" });
 
-    window.browseAuthorizedDirectory = (path) => invoke("browse_authorized_directory", { path });
-    
-    window.renameAuthorizedEntry = (path, from, to) => invoke("rename_authorized_entry", { path, from, to });
-    
-    window.createAuthorizedDirectory = (path, name) => invoke("create_authorized_directory", { path, name });
-    
-    window.compareAuthorizedDirectory = (path) => invoke("compare_authorized_directory", { path });
-    
-    window.showPetContextMenu = async (x, y) => {
-      const menu = await getPetContextMenu();
+            window.isPetWindow = () => {
+                return windowQuery.get("view") === "pet";
+            };
 
-      const {
-        getCurrentWindow,
-      } = window.__TAURI__.window;
+            if (window.isPetWindow()) {
+                let presenting = false;
+                async function presentLifeWindow() {
+                    if (presenting) return;
+                    presenting = true;
+                    observer.disconnect();
+                    clearTimeout(loadTimeout);
+                    try {
+                        await invoke("present_pet_life_window");
+                    } catch (error) {
+                        console.error("生活窗顯示失敗", error);
+                    }
+                }
 
-      const {
-        LogicalPosition,
-      } = window.__TAURI__.dpi;
+                const observer = new MutationObserver(() => {
+                    const image = document.querySelector(".pet-life .pet-face img");
+                    if (image) {
+                        observer.disconnect();
+                        image.decode().then(presentLifeWindow, () => {
+                            // 保留逾時提示，避免把尚未繪製的生活窗亮出來。
+                        });
+                    }
+                });
+                observer.observe(document.body, { childList: true, subtree: true });
 
-      const appWindow = getCurrentWindow();
+                const loadTimeout = setTimeout(() => {
+                    if (presenting) return;
+                    const notice = document.createElement("p");
+                    notice.className = "pet-life-loading-error";
+                    notice.setAttribute("role", "alert");
+                    notice.textContent = "生活窗載入逾時，請由控制台回籠後重試。";
+                    document.body.append(notice);
+                    void presentLifeWindow();
+                }, 8000);
+            }
 
-      await menu.popup(
-        new LogicalPosition(x, y),
-        appWindow,
-      );
-    };
+            window.openPetControls = async () => {
+                // 生活窗與原生選單都先選取自己的寵物，再開啟控制台。
+                if (window.isPetWindow()) {
+                    const id = await currentPetId();
+                    await invoke("select_pet", { id });
+                }
+                // 選取失敗會拒絕請求，不能誤報控制台已開啟。
+                return invoke("open_control_window");
+            };
 
-    window.scanFilePreview = async () => {
-      return invoke("scan_file_preview");
-    };
+            window.quitPet = () => {
+                return invoke("quit_pet");
+            };
 
-    window.scanDuplicatePreview = () => {
-      return invoke("scan_duplicate_preview");
-    };
+            async function getPetContextMenu() {
+                const { Menu } = window.__TAURI__.menu;
+                const id = await currentPetId();
+                const activity = await window.petActivityStatus(id).catch(() => null);
+                return Menu.new({
+                    items: [
+                        { id: `pet:${id}:open_control`, text: "開啟控制窗" },
+                        { id: `pet:${id}:cage`, text: "回籠子" },
+                    ],
+                });
+            }
 
-    window.activePet = () => windowPetId ? invoke("saved_pet_profile", { id: windowPetId }) : invoke("active_pet");
+            window.browseAuthorizedDirectory = (path) => invoke("browse_authorized_directory", { path });
 
-    window.selectPet = (id) => invoke("select_pet", { id });
-    
-    window.listenPetProfile = (callback) => window.__TAURI__.event.listen(
-      "pet-profile-changed", (event) => { if (!windowPetId || event.payload.id === windowPetId) callback(event.payload); });
-    
-    window.startupRestoreFailures = () => invoke("startup_restore_failures");
-    
-    window.listenStartupRestoreFailures = (callback) =>listen("pet-startup-restore-failed", (event) => callback(event.payload));
+            window.renameAuthorizedEntry = (path, from, to) => invoke("rename_authorized_entry", { path, from, to });
 
-    window.listPets = () => {
-      return invoke("list_pets");
-    };
+            window.createAuthorizedDirectory = (path, name) => invoke("create_authorized_directory", { path, name });
 
-    window.loadPetSettings = (id) => invoke("load_pet_settings", { id });
+            window.compareAuthorizedDirectory = (path) => invoke("compare_authorized_directory", { path });
 
-    window.resyncPetSettings = (id) => invoke("resync_pet_settings", { id });
+            window.showPetContextMenu = async (x, y) => {
+                const menu = await getPetContextMenu();
 
-    window.savePetSettingsChecked = (id, profile, expected) => invoke("save_pet_settings_checked", { id, profile, expected });
+                const { getCurrentWindow } = window.__TAURI__.window;
 
-    window.savePetSettings = (id, profile) => invoke("save_pet_settings", { id, profile });
+                const { LogicalPosition } = window.__TAURI__.dpi;
 
-    window.deletePet = (id, expectedName) => invoke("delete_pet", {id, expectedName});
+                const appWindow = getCurrentWindow();
 
-    window.renamePet = (id, name) => invoke("rename_pet", { id, name });
+                await menu.popup(new LogicalPosition(x, y), appWindow);
+            };
 
-    window.createPet = (name) => {
-      return invoke("create_pet", { name });
-    };
+            window.scanFilePreview = async () => {
+                return invoke("scan_file_preview");
+            };
 
-  </script>
+            window.scanDuplicatePreview = () => {
+                return invoke("scan_duplicate_preview");
+            };
 
-  <link data-trunk rel="rust" data-bin="pet-ui" data-cargo-features="web" />
-</body>
+            window.activePet = () => (windowPetId ? invoke("saved_pet_profile", { id: windowPetId }) : invoke("active_pet"));
+
+            window.selectPet = (id) => invoke("select_pet", { id });
+
+            window.listenPetProfile = (callback) =>
+                window.__TAURI__.event.listen("pet-profile-changed", (event) => {
+                    if (!windowPetId || event.payload.id === windowPetId) callback(event.payload);
+                });
+
+            window.startupRestoreFailures = () => invoke("startup_restore_failures");
+
+            window.listenStartupRestoreFailures = (callback) => listen("pet-startup-restore-failed", (event) => callback(event.payload));
+
+            window.listPets = () => {
+                return invoke("list_pets");
+            };
+
+            window.loadPetSettings = (id) => invoke("load_pet_settings", { id });
+
+            window.resyncPetSettings = (id) => invoke("resync_pet_settings", { id });
+
+            window.savePetSettingsChecked = (id, profile, expected) => invoke("save_pet_settings_checked", { id, profile, expected });
+
+            window.savePetSettings = (id, profile) => invoke("save_pet_settings", { id, profile });
+
+            window.deletePet = (id, expectedName) => invoke("delete_pet", { id, expectedName });
+
+            window.renamePet = (id, name) => invoke("rename_pet", { id, name });
+
+            window.createPet = (name) => {
+                return invoke("create_pet", { name });
+            };
+        </script>
+
+        <link data-trunk rel="rust" data-bin="pet-ui" data-cargo-features="web" />
+    </body>
 </html>
