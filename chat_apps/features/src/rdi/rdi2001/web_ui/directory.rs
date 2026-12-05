@@ -324,6 +324,18 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
                                     refresh(q, c, clear);
                                 }
                             }>"重試"</button>
+                        <Show when=move || has_snapshot.get()>
+                            <button class="directory-secondary directory-restore-query"
+                                type="button"
+                                on:click=move |_| {
+                                    set_query.set(submitted.get_untracked());
+                                    set_error.set(None);
+                                    failed.set(None);
+                                    if let Some(input) = search_input.get_untracked() {
+                                        let _ = input.focus();
+                                    }
+                                }>"還原上次查詢"</button>
+                        </Show>
                     </div>
                 })}
                 {move || {

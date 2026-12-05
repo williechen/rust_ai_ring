@@ -82,6 +82,11 @@
                         presented = true;
                     } catch (error) {
                         console.error("生活窗顯示重試失敗", error);
+                        try {
+                            await invoke("report_pet_life_window_failure");
+                        } catch (reportError) {
+                            console.error("控制台接收生活窗失敗通知時發生錯誤", reportError);
+                        }
                     } finally {
                         presenting = false;
                     }
@@ -160,6 +165,37 @@
                     showLoadingNotice();
                     void presentLifeWindow();
                 }, 8000);
+            } else {
+                const recoveryNotices = new Map();
+                listen("pet-life-present-failed", ({ payload: id }) => {
+                    if (typeof id !== "string" || recoveryNotices.has(id)) return;
+
+                    const notice = document.createElement("div");
+                    notice.className = "pet-life-recovery-notice";
+                    notice.setAttribute("role", "alert");
+
+                    const message = document.createElement("p");
+                    message.textContent = "這隻寵物的生活窗無法顯示，請先回籠再試。";
+                    const cage = document.createElement("button");
+                    cage.type = "button";
+                    cage.textContent = "回籠失敗的寵物";
+                    cage.addEventListener("click", async () => {
+                        cage.disabled = true;
+                        try {
+                            await window.cageSavedPetById(id);
+                            notice.remove();
+                            recoveryNotices.delete(id);
+                            window.dispatchEvent(new Event("pet-life-recovered"));
+                        } catch (error) {
+                            message.textContent = "暫時無法回籠，請重試。";
+                            cage.disabled = false;
+                            console.error("控制台回籠失敗", error);
+                        }
+                    });
+                    notice.append(message, cage);
+                    recoveryNotices.set(id, notice);
+                    document.body.append(notice);
+                }).catch((error) => console.error("無法監聽生活窗顯示狀態", error));
             }
 
             window.openPetControls = async () => {

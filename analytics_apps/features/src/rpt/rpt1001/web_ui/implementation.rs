@@ -172,6 +172,8 @@ pub(crate) fn DailyChart(report: DailyChartView, can_export: bool) -> impl IntoV
                 }.into_any()}}
             <details>
                 <summary>"每日數據明細"</summary>
+                <input id="report-hide-zero-days" type="checkbox" />
+                <label for="report-hide-zero-days">"只顯示有事件的日期"</label>
                 <table>
                     <thead>
                         <tr>
@@ -186,7 +188,7 @@ pub(crate) fn DailyChart(report: DailyChartView, can_export: bool) -> impl IntoV
                         let label = format!("匯出 {date} CSV");
                         let date_attribute = date.clone();
                         view! {
-                            <tr>
+                             <tr class=if count == 0 { "daily-empty-date" } else { "" }>
                                 <td>
                                     <a href=detail_href data-report-day=date_attribute>{date}</a>
                                 </td>

@@ -1,22 +1,26 @@
 use sqlx::SqlitePool;
 
-/// 以憑證摘要查核 SQLite 工作階段，不接收憑證明碼或 HTTP 標頭。
-pub async fn active_member_id(
-    pool: &SqlitePool,
-    digest: &str,
-) -> Result<Option<String>, sqlx::Error> {
-    sqlx::query_scalar(
-        r#"SELECT u.id 
-        FROM mbr_session s 
-        JOIN mbr_user u 
-            ON u.id=s.mbr_user_id
-        WHERE s.token_hash=?1 
-            AND s.expires_at>unixepoch() 
-            AND u.user_status='active'"#,
-    )
-    .bind(digest)
-    .fetch_optional(pool)
-    .await
+use crate::sso::sso2001::sql_mapper::MemberSessionStore;
+
+pub(crate) struct SqliteMemberSessions<'a>(pub &'a SqlitePool);
+
+impl MemberSessionStore for SqliteMemberSessions<'_> {
+    type Error = sqlx::Error;
+
+    async fn active_member_id(&self, digest: &str) -> Result<Option<String>, Self::Error> {
+        sqlx::query_scalar(
+            r#"SELECT u.id
+            FROM mbr_session s 
+            JOIN mbr_user u 
+                ON u.id=s.mbr_user_id
+            WHERE s.token_hash=?1 
+                AND s.expires_at>unixepoch() 
+                AND u.user_status='active'"#,
+        )
+        .bind(digest)
+        .fetch_optional(self.0)
+        .await
+    }
 }
 
 /// 僅有效的會員工作階段可以延長期限。

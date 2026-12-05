@@ -1,7 +1,6 @@
 use crate::pcm::pcm2001::api_router::store::PetStore;
 use crate::pcm::pcm2001::api_router::store::SavedPet;
 use crate::pml::pml2001::api_service::implementation::persist_then_apply;
-use crate::pml::pml2001::api_service::life_window::lifecycle_guard;
 use crate::pwb::pwb2001::api_service::position::centered_position;
 #[cfg(test)]
 use tauri::{PhysicalRect, PhysicalSize};
@@ -127,6 +126,18 @@ pub fn present_pet_life_window(window: tauri::WebviewWindow) -> Result<(), Strin
 }
 
 #[tauri::command]
+pub fn report_pet_life_window_failure(window: tauri::WebviewWindow) -> Result<(), String> {
+    let id = pet_id_from_window_label(window.label()).ok_or("僅生活窗可回報顯示失敗")?;
+    let app = window.app_handle();
+    let control = app.get_webview_window("main").ok_or("控制台不存在")?;
+    control.show().map_err(|error| error.to_string())?;
+    app.emit_to("main", "pet-life-present-failed", id)
+        .map_err(|error| error.to_string())?;
+    let _ = control.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn saved_pet_profile(id: String, store: State<'_, PetStore>) -> Result<SavedPet, String> {
     store.profile(&id).await
 }
@@ -203,9 +214,14 @@ pub async fn find_saved_pet(
     app: tauri::AppHandle,
     store: State<'_, PetStore>,
 ) -> Result<(), String> {
-    let _operation = lifecycle_guard().await;
-    store.profile(&id).await?;
-    let name = label(&id)?;
+    crate::pml::pml2001::api_service::life_window::find_life_window(&*store, &id, || {
+        focus_life_window(&app, &id)
+    })
+    .await
+}
+
+fn focus_life_window(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
+    let name = label(id)?;
     let window = app.get_webview_window(&name).ok_or("寵物尚未出籠")?;
     if !window.is_visible().map_err(|error| error.to_string())? {
         return Err("生活窗尚在載入，請稍後再試，或回籠後重試".into());

@@ -192,6 +192,14 @@ pub(crate) fn ActivityWorkspace(
     });
 
     Effect::new(move |_| action.run(Refresh));
+    #[cfg(target_arch = "wasm32")]
+    {
+        use leptos::leptos_dom::helpers::window_event_listener_untyped;
+
+        let listener =
+            window_event_listener_untyped("pet-life-recovered", move |_| action.run(Refresh));
+        on_cleanup(move || listener.remove());
+    }
 
     let ready = {
         let status = status.clone();

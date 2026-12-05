@@ -7,9 +7,11 @@ const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 assert.ok(script, "index.html must contain the real Tauri bridge script");
 
-function boot(search, failSelection = false, { failFirstPresent = false } = {}) {
+function boot(search, failSelection = false, { failFirstPresent = false, failAllPresents = false } = {}) {
     const calls = [];
     const appended = [];
+    const listeners = new Map();
+    const dispatched = [];
     const timers = new Map();
     let timerId = 0;
     let presents = 0;
@@ -35,11 +37,12 @@ function boot(search, failSelection = false, { failFirstPresent = false } = {}) 
     const location = { search };
     const window = {
         location,
+        dispatchEvent: (event) => dispatched.push(event.type),
         __TAURI__: {
             core: {
                 invoke: async (name, args) => {
                     calls.push([name, args]);
-                    if (name === "present_pet_life_window" && ++presents === 1 && failFirstPresent) {
+                    if (name === "present_pet_life_window" && ((++presents === 1 && failFirstPresent) || failAllPresents)) {
                         throw new Error("測試注入：首次顯示失敗");
                     }
                     if (name === "select_pet" && failSelection) {
@@ -48,7 +51,12 @@ function boot(search, failSelection = false, { failFirstPresent = false } = {}) 
                     return name === "active_pet" ? { id: "fallback" } : undefined;
                 },
             },
-            event: { listen: async () => () => {} },
+            event: {
+                listen: async (name, handler) => {
+                    listeners.set(name, handler);
+                    return () => listeners.delete(name);
+                },
+            },
         },
     };
     // 這組案例驗證 IPC 順序，首幀顯示由原生 GUI 回歸涵蓋。
@@ -56,6 +64,7 @@ function boot(search, failSelection = false, { failFirstPresent = false } = {}) 
         window,
         location,
         URLSearchParams,
+        Event,
         document: {
             body: { append: (n) => appended.push(n) },
             createElement: node,
@@ -82,6 +91,10 @@ function boot(search, failSelection = false, { failFirstPresent = false } = {}) 
         window,
         calls,
         appended,
+        dispatched,
+        event(name, payload) {
+            listeners.get(name)?.({ payload });
+        },
         timeout(delay = 8000) {
             const timer = [...timers].find(([, value]) => value.delay === delay);
             if (!timer) return false;
@@ -193,4 +206,32 @@ test("首次顯示被拒後在同個生活窗重試一次", async () => {
     );
     assert.equal(app.appended.length, 0);
     assert.equal(app.timeout(250), false);
+});
+
+test("兩次呈現都失敗時回報控制台一次", async () => {
+    const app = boot("?view=pet&pet_id=pet-b", false, { failAllPresents: true });
+    app.loadImage();
+    await new Promise(setImmediate);
+    assert.equal(app.timeout(250), true);
+    await new Promise(setImmediate);
+    assert.deepEqual(
+        app.calls.map(([name]) => name),
+        ["present_pet_life_window", "present_pet_life_window", "report_pet_life_window_failure"],
+    );
+});
+
+test("控制台可以從失敗提示回籠對應寵物", async () => {
+    const app = boot("");
+    const id = "fb247b1b-0766-4ac3-8d2f-c547244fcb34";
+    app.event("pet-life-present-failed", id);
+    app.event("pet-life-present-failed", id);
+    assert.equal(app.appended.length, 1, "控制台只保留同一隻寵物的一則提示");
+    const [notice] = app.appended;
+    const button = notice.children.find((node) => node.textContent === "回籠失敗的寵物");
+    assert.ok(button);
+    await button.click();
+    assert.equal(app.appended.length, 0);
+    assert.equal(app.calls[0][0], "cage_saved_pet");
+    assert.equal(app.calls[0][1].id, id);
+    assert.deepEqual(app.dispatched, ["pet-life-recovered"]);
 });

@@ -99,3 +99,11 @@ a { color:var(--analytics-accent); }
         padding:12px;
     }
 }
+
+.daily-report #report-hide-zero-days {
+    margin: 0.75rem 0.3rem 0.75rem 0;
+}
+
+.daily-report #report-hide-zero-days:checked ~ table .daily-empty-date {
+    display: none;
+}

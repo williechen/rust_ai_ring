@@ -312,3 +312,18 @@ body {
 }
 .pet-life-loading-error p { margin: 0 0 4px; }
 .pet-life-loading-error button + button { margin-inline-start: 4px; }
+.pet-life-recovery-notice {
+    position: fixed;
+    z-index: 20;
+    inset-inline: 12px;
+    inset-block-end: 12px;
+    padding: 12px;
+    background: #fff4d8;
+    color: #382900;
+    border: 1px solid #805c16;
+    border-radius: 8px;
+}
+
+.pet-life-recovery-notice p {
+    margin: 0 0 8px;
+}

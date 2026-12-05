@@ -27,6 +27,28 @@ pub async fn load<S: DailyStore>(
     store.read(source, kind, start, end).await
 }
 
+pub(crate) enum DashboardDailyError<E> {
+    Range,
+    Read(E),
+}
+
+/// 在服務層解析儀表板的日期模式，再依同一範圍讀取每日資料。
+pub(crate) async fn load_dashboard<S: DailyStore>(
+    store: &S,
+    source: &str,
+    kind: &str,
+    recent_week: bool,
+    start: Option<String>,
+    end: Option<String>,
+) -> Result<DailyReport, DashboardDailyError<S::Error>> {
+    let (start, end) = resolve_range(store, recent_week, start, end)
+        .await
+        .map_err(|_| DashboardDailyError::Range)?;
+    load(store, source, kind, start.as_deref(), end.as_deref())
+        .await
+        .map_err(DashboardDailyError::Read)
+}
+
 pub fn day_window(report: &DailyReport, index: usize) -> Option<(&str, &str)> {
     let start = report.rows.get(index)?.0.as_str();
     let end = report

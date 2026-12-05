@@ -42,12 +42,10 @@ pub(crate) fn session_cookie(headers: &HeaderMap) -> Result<String, StatusCode> 
 /// 資料庫只保存憑證摘要，不保存持有者憑證明碼。
 pub async fn active_member(pool: &SqlitePool, headers: &HeaderMap) -> Result<String, StatusCode> {
     let raw = session_cookie(headers)?;
-    let member = crate::sso::sso2001::sql_service::member_session::active_member_id(
-        pool,
-        &token_digest(&raw),
-    )
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let store = crate::sso::sso2001::sql_service::member_session::SqliteMemberSessions(pool);
+    let member = crate::sso::sso2001::api_service::member_session::identify_member(&store, &raw)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     member.ok_or(StatusCode::UNAUTHORIZED)
 }
 

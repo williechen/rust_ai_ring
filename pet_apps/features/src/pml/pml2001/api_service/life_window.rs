@@ -33,6 +33,17 @@ pub(crate) async fn close_life_window(
     close()
 }
 
+/// 只在指定寵物仍存在時，交給原生視窗層定位生活窗。
+pub(crate) async fn find_life_window(
+    store: &impl LifeWindowStore,
+    id: &str,
+    focus: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let _operation = lifecycle_guard().await;
+    store.load_profile(id).await?;
+    focus()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -457,28 +457,21 @@ async fn dashboard(
         )
     };
 
-    let (date_start, date_end) = match crate::rpt::rpt1001::api_service::daily::resolve_range(
-        &crate::rpt::rpt1001::sql_service::daily::PgDailyReport(state.pool.clone()),
+    use crate::rpt::rpt1001::api_service::daily::{DashboardDailyError, load_dashboard};
+    use crate::rpt::rpt1001::sql_service::daily::{DailyError, PgDailyReport};
+
+    let daily = match load_dashboard(
+        &PgDailyReport(state.pool.clone()),
+        source,
+        kind,
         recent_week,
         query.start.clone(),
         query.end.clone(),
     )
     .await
     {
-        Ok(range) => range,
-        Err(_) => return unavailable(),
-    };
-    let daily = match crate::rpt::rpt1001::api_service::daily::load(
-        &crate::rpt::rpt1001::sql_service::daily::PgDailyReport(state.pool.clone()),
-        source,
-        kind,
-        date_start.as_deref(),
-        date_end.as_deref(),
-    )
-    .await
-    {
         Ok(value) => value,
-        Err(crate::rpt::rpt1001::sql_service::daily::DailyError::Invalid) => {
+        Err(DashboardDailyError::Read(DailyError::Invalid)) => {
             let back = crate::rpt::rpt1001::web_service::dashboard_url(source, kind, 1, page_size)
                 .replace("#report-results-title", "");
             return renewed(
@@ -499,7 +492,7 @@ async fn dashboard(
                 seconds,
             );
         }
-        Err(crate::rpt::rpt1001::sql_service::daily::DailyError::Database(_)) => {
+        Err(DashboardDailyError::Range | DashboardDailyError::Read(DailyError::Database(_))) => {
             return unavailable();
         }
     };

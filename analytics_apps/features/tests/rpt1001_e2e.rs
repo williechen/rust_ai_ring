@@ -447,6 +447,23 @@ async fn rpt1001_e2e_004_invalid_text_is_correctable_without_scope_loss_or_cooki
             .unwrap()
             .contains(",\"2026-11-27\",1,\r\n")
     );
+    let zero_toggle = "#report-hide-zero-days";
+    b.until(
+        "每日明細提供只顯示有事件的日期",
+        "return !!document.querySelector('#report-hide-zero-days');",
+    );
+    let url = b.read("return location.href;", json!([]));
+    b.click(zero_toggle);
+    b.until(
+        "切換後只顯示有事件的日期",
+        "const rows=[...document.querySelectorAll('.daily-report details tbody tr')]; const shown=rows.filter(row=>getComputedStyle(row).display!=='none'); return rows.length>1&&shown.length===1&&!!shown[0].querySelector('[data-report-day=\"2026-11-27\"]');",
+    );
+    assert_eq!(b.read("return location.href;", json!([])), url);
+    b.click(zero_toggle);
+    b.until(
+        "關閉切換後恢復零事件日期",
+        "return [...document.querySelectorAll('.daily-report details tbody tr')].filter(row=>getComputedStyle(row).display!=='none').length>1;",
+    );
     let table_day = ".daily-report details tbody a[data-report-day='2026-11-27']";
     b.until(
         "每日明細日期可查看單日報表",

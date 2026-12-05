@@ -153,6 +153,16 @@ async fn rdi2001_e2e_001_search_enter_respects_ime_modifiers_and_category(pool: 
     b.until("慢分類仍在等待時，真 HTTP 房間搜尋應先完成",
         "return window.slowCategoriesPending&&document.querySelectorAll('.room-card').length===1&&document.querySelector('.room-card h3')?.textContent.includes('Rust乙')&&!document.querySelector('.directory-search button[type=submit]').disabled;");
     b.act_once("window.fetch=window.originalFetch;", json!([]));
+    b.act_once("window.failedRoomRequests=0;window.fetch=function(input,init){const url=new URL(typeof input==='string'?input:input.url,location.origin);if(url.pathname==='/api/rooms'){window.failedRoomRequests++;return Promise.resolve(new Response('',{status:503}));}return window.originalFetch.call(this,input,init);};",json!([]));
+    b.fill("#directory-query", "無法完成的查詢");
+    b.click(".directory-search button[type=submit]");
+    b.until(
+        "房間查詢失敗顯示還原入口",
+        "return !!document.querySelector('.directory-restore-query');",
+    );
+    b.click(".directory-restore-query");
+    b.until("還原上次成功查詢且不送出新請求", "return window.failedRoomRequests===1&&!document.querySelector('.directory-error')&&document.querySelector('#directory-query').value==='Rust乙'&&document.querySelector('.room-card h3')?.textContent.includes('Rust乙')&&document.querySelector('[data-category=rdi_keyboard]')?.getAttribute('aria-pressed')==='true';");
+    b.act_once("window.fetch=window.originalFetch;", json!([]));
     b.save("分類與鍵盤查詢");
 }
 
