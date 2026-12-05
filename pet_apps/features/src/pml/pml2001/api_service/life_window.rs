@@ -135,6 +135,14 @@ pub(crate) async fn lifecycle_guard() -> tokio::sync::MutexGuard<'static, ()> {
     LIFECYCLE.lock().await
 }
 
+/// 依同一生命週期順序保存啟動時的回籠預設值，回傳資料操作結果。
+pub(crate) async fn set_default_cage_status(
+    write: impl std::future::Future<Output = Result<ActivityStatus, String>>,
+) -> Result<ActivityStatus, String> {
+    let _operation = lifecycle_guard().await;
+    write.await
+}
+
 use crate::pml::pml2001::api_dto::implementation::ActivityStatus;
 use crate::pml::pml2001::api_service::implementation::idle_sessions::{self, IdleWindow};
 use crate::pml::pml2001::sql_mapper::IdleChoiceStore;

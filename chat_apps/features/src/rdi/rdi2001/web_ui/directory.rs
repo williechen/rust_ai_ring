@@ -17,6 +17,7 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
     let failed = RwSignal::new(None::<(String, Option<String>, bool)>);
     let known_labels = RwSignal::new(Vec::<CategoryItem>::new());
     let category_warning = RwSignal::new(false);
+    let category_loading = RwSignal::new(false);
     let revision = RwSignal::new(0u64);
     let generation = RwSignal::new(0u64);
     let cancelled = RwSignal::new(false);
@@ -35,6 +36,29 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
     let alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let request_alive = StoredValue::new(alive.clone());
     on_cleanup(move || alive.store(false, std::sync::atomic::Ordering::Relaxed));
+
+    #[cfg(target_arch = "wasm32")]
+    let refresh_categories = move |epoch, request: crate::common::ui::request::Cancellation| {
+        let alive = request_alive.get_value();
+        category_loading.set(true);
+        wasm_bindgen_futures::spawn_local(async move {
+            let result =
+                crate::rdi::rdi2001::web_service::http::room_categories_cancellable(&request).await;
+            if !alive.load(std::sync::atomic::Ordering::Relaxed)
+                || generation.get_untracked() != epoch
+            {
+                return;
+            }
+            match result {
+                Ok(categories) => {
+                    known_labels.set(categories);
+                    category_warning.set(false);
+                }
+                Err(_) => category_warning.set(true),
+            }
+            category_loading.set(false);
+        });
+    };
 
     let refresh = move |search: String, selected: Option<String>, clear: bool| {
         if loading.get_untracked() {
@@ -62,28 +86,7 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
         set_error.set(None);
 
         #[cfg(target_arch = "wasm32")]
-        {
-            let category_alive = alive.clone();
-            let categories = requests.categories;
-            wasm_bindgen_futures::spawn_local(async move {
-                let result = crate::rdi::rdi2001::web_service::http::room_categories_cancellable(
-                    &categories,
-                )
-                .await;
-                if !category_alive.load(std::sync::atomic::Ordering::Relaxed)
-                    || generation.get_untracked() != current_request
-                {
-                    return;
-                }
-                match result {
-                    Ok(categories) => {
-                        known_labels.set(categories);
-                        category_warning.set(false);
-                    }
-                    Err(_) => category_warning.set(true),
-                }
-            });
-        }
+        refresh_categories(current_request, requests.categories);
 
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_futures::spawn_local(async move {
@@ -143,6 +146,19 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
     #[cfg(target_arch = "wasm32")]
     Effect::new(move |_| refresh(String::new(), None, true));
 
+    let retry_categories = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            if loading.get_untracked() || category_loading.get_untracked() {
+                return;
+            }
+            let requests = crate::rdi::rdi2001::web_service::http::DirectoryRequests::default();
+            let categories = requests.categories.clone();
+            active_request.set_value(Some(requests));
+            refresh_categories(generation.get_untracked(), categories);
+        }
+    };
+
     let cancel = move || {
         #[cfg(target_arch = "wasm32")]
         if let Some(token) = active_request.get_value() {
@@ -150,6 +166,7 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
             active_request.set_value(None);
         }
         generation.update(|value| *value += 1);
+        category_loading.set(false);
         set_loading.set(false);
         set_error.set(None);
         failed.set(None);
@@ -263,8 +280,14 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
                         <legend>"分類"</legend>
                         <Show when=move || category_warning.get()>
                             <p class="directory-category-warning" role="status">
-                                "分類暫時無法更新，仍可搜尋房間。再次搜尋或重新整理時會重試。"
+                                "分類暫時無法更新，仍可搜尋房間。"
                             </p>
+                             <button class="directory-secondary directory-category-retry"
+                                type="button"
+                                disabled=move || loading.get() || category_loading.get()
+                                on:click=retry_categories>
+                                {move || if category_loading.get() { "正在重試分類…" } else { "重試分類" }}
+                            </button>
                         </Show>
                         <div>
                             <button type="button"

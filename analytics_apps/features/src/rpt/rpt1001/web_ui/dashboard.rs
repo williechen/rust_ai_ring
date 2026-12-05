@@ -1,4 +1,4 @@
-use crate::rpt::rpt1001::sql_dto::DailyReport;
+use crate::rpt::rpt1001::web_dto::DailyChartView;
 use crate::rpt::rpt1001::web_service::{report_export_url, report_view_url};
 use std::collections::BTreeMap;
 
@@ -41,7 +41,7 @@ fn DashboardView(
     page_size: usize,
     total_kinds: usize,
     total_pages: usize,
-    daily: Option<DailyReport>,
+    daily: Option<DailyChartView>,
     recent_week: bool,
 ) -> impl IntoView {
     let range_start = daily.as_ref().map(|r| r.start.clone()).unwrap_or_default();
@@ -215,7 +215,7 @@ fn DashboardView(
                     {daily.map(|report|{
                         let url = report_export_url(&source, &event_type, true, recent_week, &date_range);
                         view!{
-                            <crate::rpt::rpt1001::web_ui::implementation::DailyChart report source=source.clone() kind=event_type.clone() page_size can_export/>
+                            <crate::rpt::rpt1001::web_ui::implementation::DailyChart report can_export/>
                             {can_export.then(||view!{
                                 <a class="report-export daily-export"
                                     href=url>
@@ -538,7 +538,7 @@ pub(crate) fn render_dashboard_with_daily(
     dictionary: Vec<(String, String, String)>,
     page: usize,
     page_size: usize,
-    daily: Option<DailyReport>,
+    daily: Option<DailyChartView>,
     recent_week: bool,
 ) -> String {
     let total_kinds = rows.len();
@@ -1409,12 +1409,12 @@ mod recent_week_navigation_tests {
             Vec::new(),
             1,
             20,
-            Some(DailyReport {
+            Some(DailyChartView {
                 requested_start: None,
                 requested_end: None,
                 start: "2026-11-28".into(),
                 end: "2026-12-04".into(),
-                rows: Vec::new(),
+                points: Vec::new(),
                 unknown_dates: 0,
             }),
             true,

@@ -174,6 +174,41 @@ pub(crate) fn daily_export_links(
         .collect()
 }
 
+/// 將報表讀模型轉成畫面資料，共用日期鑽取與下載連結。
+pub(crate) fn daily_chart_view(
+    report: crate::rpt::rpt1001::sql_dto::DailyReport,
+    source: &str,
+    kind: &str,
+    page_size: usize,
+    can_export: bool,
+) -> crate::rpt::rpt1001::web_dto::DailyChartView {
+    use crate::rpt::rpt1001::web_dto::{DailyChartPoint, DailyChartView};
+
+    let detail_links = daily_report_links(&report, source, kind, page_size);
+    let mut export_links =
+        can_export.then(|| daily_export_links(&report, source, kind).into_iter());
+    let points = report
+        .rows
+        .into_iter()
+        .zip(detail_links)
+        .map(|((date, count), detail_href)| DailyChartPoint {
+            date,
+            count,
+            detail_href,
+            export_href: export_links.as_mut().and_then(Iterator::next),
+        })
+        .collect();
+
+    DailyChartView {
+        requested_start: report.requested_start,
+        requested_end: report.requested_end,
+        start: report.start,
+        end: report.end,
+        points,
+        unknown_dates: report.unknown_dates,
+    }
+}
+
 pub(crate) fn summary_count_label(source_label: &str, event_type: &str, total: i64) -> String {
     if event_type.is_empty() {
         format!("{source_label} 全部事件類型：{total} 筆已提交事件")

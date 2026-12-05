@@ -311,3 +311,4 @@ body {
   color: var(--pet-ink);
 }
 .pet-life-loading-error p { margin: 0 0 4px; }
+.pet-life-loading-error button + button { margin-inline-start: 4px; }

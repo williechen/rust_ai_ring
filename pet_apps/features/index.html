@@ -64,18 +64,26 @@
 
             if (window.isPetWindow()) {
                 let presenting = false;
+                let presented = false;
                 let notice;
                 let watchedImage;
                 let watchedSource;
 
                 async function presentLifeWindow() {
-                    if (presenting) return;
+                    if (presenting || presented) return;
                     presenting = true;
                     try {
-                        await invoke("present_pet_life_window");
+                        try {
+                            await invoke("present_pet_life_window");
+                        } catch (error) {
+                            await new Promise((resolve) => setTimeout(resolve, 250));
+                            await invoke("present_pet_life_window");
+                        }
+                        presented = true;
                     } catch (error) {
+                        console.error("生活窗顯示重試失敗", error);
+                    } finally {
                         presenting = false;
-                        console.error("生活窗顯示失敗", error);
                     }
                 }
 
@@ -90,8 +98,15 @@
                     const controls = document.createElement("button");
                     controls.type = "button";
                     controls.textContent = "開啟控制台";
+                    const cage = document.createElement("button");
+                    cage.type = "button";
+                    cage.textContent = "回籠";
+                    const setBusy = (busy) => {
+                        controls.disabled = busy;
+                        cage.disabled = busy;
+                    };
                     controls.addEventListener("click", async () => {
-                        controls.disabled = true;
+                        setBusy(true);
                         try {
                             await window.openPetControls();
                             message.textContent = "控制台已開啟，生活窗仍在等待圖像。";
@@ -99,10 +114,20 @@
                             message.textContent = "暫時無法開啟控制台，請重試。";
                             console.error("開啟控制台失敗", error);
                         } finally {
-                            controls.disabled = false;
+                            setBusy(false);
                         }
                     });
-                    notice.append(message, controls);
+                    cage.addEventListener("click", async () => {
+                        setBusy(true);
+                        try {
+                            await window.cageSavedPet();
+                        } catch (error) {
+                            message.textContent = "暫時無法回籠，請重試。";
+                            console.error("生活窗回籠失敗", error);
+                            setBusy(false);
+                        }
+                    });
+                    notice.append(message, controls, cage);
                     document.body.append(notice);
                 }
 

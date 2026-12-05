@@ -191,8 +191,10 @@ pub async fn set_pet_default_caged(
     caged: bool,
     store: State<'_, PetStore>,
 ) -> Result<crate::pml::pml2001::api_dto::implementation::ActivityStatus, String> {
-    let _operation = lifecycle_guard().await;
-    store.set_default_caged(&id, caged).await
+    crate::pml::pml2001::api_service::life_window::set_default_cage_status(
+        store.set_default_caged(&id, caged),
+    )
+    .await
 }
 
 #[tauri::command]

@@ -39,6 +39,12 @@ pub struct RoomAdmissionState {
 }
 
 impl RoomAdmissionState {
+    /// 供進房服務查詢已登入會員的首次改密限制。
+    pub(crate) async fn requires_password_change(&self, member: &str) -> Result<bool, sqlx::Error> {
+        crate::mbr::mbr2002::sql_service::member_profile::requires_password_change(&self.db, member)
+            .await
+    }
+
     /// 以既有 SQLite 連線讀取該會員、該房間的排除狀態。
     pub(crate) async fn excluded(&self, member: &str, room: &str) -> Result<bool, sqlx::Error> {
         crate::rom::rom2001::sql_service::room_access::is_excluded(&self.db, member, room).await

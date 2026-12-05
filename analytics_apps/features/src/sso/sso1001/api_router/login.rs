@@ -586,7 +586,9 @@ async fn dashboard(
         dictionary,
         page,
         page_size,
-        Some(daily),
+        Some(crate::rpt::rpt1001::web_service::daily_chart_view(
+            daily, source, kind, page_size, can_export,
+        )),
         recent_week,
     );
     renewed(Html(html), &raw, seconds)

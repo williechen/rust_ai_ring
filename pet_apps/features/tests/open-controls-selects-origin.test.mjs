@@ -7,10 +7,12 @@ const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 assert.ok(script, "index.html must contain the real Tauri bridge script");
 
-function boot(search, failSelection = false) {
+function boot(search, failSelection = false, { failFirstPresent = false } = {}) {
     const calls = [];
     const appended = [];
-    let timer;
+    const timers = new Map();
+    let timerId = 0;
+    let presents = 0;
     let watch;
     let image;
     const node = () => ({
@@ -37,6 +39,9 @@ function boot(search, failSelection = false) {
             core: {
                 invoke: async (name, args) => {
                     calls.push([name, args]);
+                    if (name === "present_pet_life_window" && ++presents === 1 && failFirstPresent) {
+                        throw new Error("測試注入：首次顯示失敗");
+                    }
                     if (name === "select_pet" && failSelection) {
                         throw new Error("selection failed");
                     }
@@ -63,17 +68,26 @@ function boot(search, failSelection = false) {
             observe() {}
             disconnect() {}
         },
-        setTimeout: (callback) => {
-            timer = callback;
+        setTimeout(callback, delay) {
+            const id = ++timerId;
+            timers.set(id, { callback, delay });
+            return id;
         },
-        clearTimeout() {},
+        clearTimeout(id) {
+            timers.delete(id);
+        },
+        console: { error() {} },
     });
     return {
         window,
         calls,
         appended,
-        timeout() {
-            timer();
+        timeout(delay = 8000) {
+            const timer = [...timers].find(([, value]) => value.delay === delay);
+            if (!timer) return false;
+            timers.delete(timer[0]);
+            timer[1].callback();
+            return true;
         },
         loadImage() {
             image = { src: "pet.png", decode: async () => {} };
@@ -151,4 +165,32 @@ test("逾時後圖像就緒時移除提示且只呈現一次", async () => {
         app.calls.map(([name]) => name),
         ["present_pet_life_window"],
     );
+});
+
+test("逾時提示可直接把原寵物回籠", async () => {
+    const app = boot("?view=pet&pet_id=pet-b");
+    assert.equal(app.timeout(), true);
+    const [notice] = app.appended;
+    const button = notice.children.find((node) => node.textContent === "回籠");
+    assert.ok(button, "逾時生活窗提供可操作的回籠按鈕");
+    await button.click();
+    assert.deepEqual(
+        app.calls.map(([name]) => name),
+        ["present_pet_life_window", "cage_saved_pet"],
+    );
+    assert.equal(app.calls[1][1].id, "pet-b");
+});
+
+test("首次顯示被拒後在同個生活窗重試一次", async () => {
+    const app = boot("?view=pet&pet_id=pet-b", false, { failFirstPresent: true });
+    app.loadImage();
+    await new Promise(setImmediate);
+    assert.equal(app.timeout(250), true, "顯示失敗應排程一次短延遲重試");
+    await new Promise(setImmediate);
+    assert.deepEqual(
+        app.calls.map(([name]) => name),
+        ["present_pet_life_window", "present_pet_life_window"],
+    );
+    assert.equal(app.appended.length, 0);
+    assert.equal(app.timeout(250), false);
 });

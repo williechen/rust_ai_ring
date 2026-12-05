@@ -102,6 +102,14 @@ async fn rdi2001_e2e_001_search_enter_respects_ime_modifiers_and_category(pool: 
     b.click(".directory-search button[type=submit]");
     b.until("分類暫時失敗時仍更新房間結果", "return document.querySelectorAll('.room-card').length===1&&document.querySelector('.room-card h3')?.textContent.includes('Rust甲')&&!document.querySelector('.directory-search button[type=submit]').disabled;");
     b.until("保留已載入分類並提示更新失敗", "return document.querySelector('[data-category=rdi_keyboard]')?.getAttribute('aria-pressed')==='true'&&document.querySelector('.directory-category-warning')?.textContent.includes('分類暫時無法更新');");
+    b.act_once("window.categoryRestarts=0;window.roomRestarts=0;window.fetch=function(input,init){const url=new URL(typeof input==='string'?input:input.url,location.origin);if(url.pathname==='/api/room-categories')window.categoryRestarts++;if(url.pathname==='/api/rooms')window.roomRestarts++;return window.originalFetch.call(this,input,init);};",json!([]));
+    b.until(
+        "可單獨重試分類",
+        "return !!document.querySelector('.directory-category-retry');",
+    );
+    b.click(".directory-category-retry");
+    b.until("只重試分類並保留房間快照",
+        "return window.categoryRestarts===1&&window.roomRestarts===0&&!document.querySelector('.directory-category-warning')&&document.querySelector('#directory-query').value==='Rust甲'&&document.querySelector('.room-card h3')?.textContent.includes('Rust甲')&&document.querySelector('[data-category=rdi_keyboard]')?.getAttribute('aria-pressed')==='true';");
     b.act_once("window.fetch=window.originalFetch;", json!([]));
     b.click(".directory-search button[type=submit]");
     b.until("分類恢復後移除舊警告", "return !document.querySelector('.directory-category-warning')&&!document.querySelector('.directory-search button[type=submit]').disabled;");

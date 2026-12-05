@@ -474,9 +474,7 @@ pub async fn account_markup(
 }
 
 pub async fn initial(pool: &SqlitePool, user: &str) -> Result<bool, StatusCode> {
-    sqlx::query_scalar("SELECT is_init_pd FROM mbr_user WHERE id=?1")
-        .bind(user)
-        .fetch_one(pool)
+    crate::mbr::mbr2002::sql_service::member_profile::requires_password_change(pool, user)
         .await
         .map_err(db_error)
 }

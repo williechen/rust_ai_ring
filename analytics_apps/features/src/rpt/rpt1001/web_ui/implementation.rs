@@ -1,4 +1,4 @@
-use crate::rpt::rpt1001::sql_dto::DailyReport;
+use crate::rpt::rpt1001::web_dto::{DailyChartPoint, DailyChartView};
 use leptos::prelude::*;
 
 #[component]
@@ -116,28 +116,16 @@ pub(crate) fn InvalidPaginationForm(
 }
 
 #[component]
-pub(crate) fn DailyChart(
-    report: DailyReport,
-    source: String,
-    kind: String,
-    page_size: usize,
-    can_export: bool,
-) -> impl IntoView {
-    let links =
-        crate::rpt::rpt1001::web_service::daily_report_links(&report, &source, &kind, page_size);
-
-    let exports = can_export
-        .then(|| crate::rpt::rpt1001::web_service::daily_export_links(&report, &source, &kind));
-
+pub(crate) fn DailyChart(report: DailyChartView, can_export: bool) -> impl IntoView {
     let maximum = report
-        .rows
+        .points
         .iter()
-        .map(|(_, n)| *n)
+        .map(|row| row.count)
         .max()
         .unwrap_or(0)
         .max(1);
 
-    let unknowable = report.unknown_dates > 0 && report.rows.iter().all(|(_, n)| *n == 0);
+    let unknowable = report.unknown_dates > 0 && report.points.iter().all(|row| row.count == 0);
 
     let caption = format!(
         "{} 至 {}（迄日不含）· UTC · 依事件發生日期",
@@ -163,16 +151,18 @@ pub(crate) fn DailyChart(
                         aria-label="每日已提交事件數圖表">
                         <div class="daily-axis">{format!("每日事件數（筆）· 刻度 0–{maximum}")}</div>
                         <div class="daily-bars"
-                            style=format!("grid-template-columns:repeat({},minmax(32px,1fr))",report.rows.len())>
-                            {report.rows.iter().zip(links.iter()).map(|((date,count),href)|view!{
+                            style=format!("grid-template-columns:repeat({},minmax(32px,1fr))",report.points.len())>
+                            {report.points.iter().map(|row| {
+                                let DailyChartPoint { date, count, detail_href, .. } = row;
+                                view!{
                                 <div class="daily-column"
                                     title=format!("{date}：{count} 筆")>
                                     <strong>{*count}</strong>
                                     <div class="daily-bar"
                                         style=format!("height:{}px",(*count as f64/maximum as f64*180.0))></div>
-                                    <a href=href.clone()
+                                     <a href=detail_href.clone()
                                         aria-label=format!("查看 {date} 每日分析")>{date[5..].to_owned()}</a>
-                                </div>}).collect_view()
+                                </div>}}).collect_view()
                             }
                         </div>
                         <figcaption>
@@ -191,14 +181,17 @@ pub(crate) fn DailyChart(
                         </tr>
                     </thead>
                     <tbody>
-                     {report.rows.into_iter().enumerate().map(|(index, (date, count))| {
-                        let export = exports.as_ref().and_then(|urls| urls.get(index)).cloned();
+                      {report.points.into_iter().map(|row| {
+                        let DailyChartPoint { date, count, detail_href, export_href } = row;
                         let label = format!("匯出 {date} CSV");
+                        let date_attribute = date.clone();
                         view! {
                             <tr>
-                                <td>{date}</td>
+                                <td>
+                                    <a href=detail_href data-report-day=date_attribute>{date}</a>
+                                </td>
                                 <td>{count}</td>
-                                {export.map(|href| view! {
+                                {export_href.map(|href| view! {
                                    <td><a href=href aria-label=label>"匯出此日 CSV"</a></td>
                                 })}
                             </tr>

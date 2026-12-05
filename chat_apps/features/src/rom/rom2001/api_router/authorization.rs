@@ -30,14 +30,21 @@ pub async fn require_room_member(
 ) -> Result<Response, StatusCode> {
     match active_member(&state.db, request.headers()).await {
         Ok(member) => {
-            if crate::mbr::mbr2002::api_router::profile::initial(&state.db, &member).await? {
-                return Ok(Redirect::to("/account/password").into_response());
-            }
             use crate::rom::rom2001::api_service::details::{self, RoomEntryError};
-            let id = canonical_room_id(request.uri().path()).ok_or(StatusCode::NOT_FOUND)?;
-            let excluded = state.excluded(&member, &id);
-            match details::authorize_room_entry(state.rooms.as_ref(), &id, excluded).await {
+            let id = canonical_room_id(request.uri().path());
+            let excluded = state.excluded(&member, id.as_deref().unwrap_or_default());
+            match details::authorize_room_entry(
+                state.rooms.as_ref(),
+                id.as_deref(),
+                state.requires_password_change(&member),
+                excluded,
+            )
+            .await
+            {
                 Ok(()) => Ok(next.run(request).await),
+                Err(RoomEntryError::PasswordChangeRequired) => {
+                    Ok(Redirect::to("/account/password").into_response())
+                }
                 Err(RoomEntryError::Missing) => Err(StatusCode::NOT_FOUND),
                 Err(RoomEntryError::Excluded) => {
                     Ok((StatusCode::FORBIDDEN, "您已被此聊天室排除，無法進入。").into_response())
