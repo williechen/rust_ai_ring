@@ -1,3 +1,5 @@
+use super::super::sql_dto::SummaryRow;
+use super::super::sql_mapper::SummaryStore;
 use std::future::Future;
 
 /// 組織報表頁面的應用用例，不依賴 HTTP、HTML 或具體資料庫。
@@ -53,7 +55,7 @@ pub fn render_csv<'a>(rows: impl IntoIterator<Item = (&'a str, &'a str, i64)>) -
 pub fn render_daily(
     source: &str,
     kind: &str,
-    report: &crate::rpt::rpt1001::api_service::daily::DailyReport,
+    report: &crate::rpt::rpt1001::sql_dto::DailyReport,
 ) -> String {
     let mut csv = String::from(
         "\u{feff}source_app,event_type,timezone,start_inclusive,end_exclusive,date,total,unknown_dates\r\n",
@@ -79,21 +81,6 @@ pub fn render_daily(
         csv.push_str(&format!("{source},{kind},\"UTC\",,,,,{unknown_dates}\r\n"));
     }
     csv
-}
-
-pub struct SummaryRow {
-    pub source_app: String,
-    pub event_type: String,
-    pub total: i64,
-}
-
-pub trait SummaryStore {
-    type Error;
-    fn read(
-        &self,
-        source: &str,
-        kind: &str,
-    ) -> impl Future<Output = Result<Vec<SummaryRow>, Self::Error>> + Send;
 }
 
 pub async fn csv<S: SummaryStore>(store: &S, source: &str, kind: &str) -> Result<String, S::Error> {
@@ -150,7 +137,7 @@ mod tests {
 mod csv_contract_tests {
     #[test]
     fn daily_csv_keeps_dates_zero_days_unknown_count_and_formula_safety() {
-        let r = crate::rpt::rpt1001::api_service::daily::DailyReport {
+        let r = crate::rpt::rpt1001::sql_dto::DailyReport {
             requested_start: None,
             requested_end: None,
             start: "2026-11-01".into(),
@@ -168,7 +155,7 @@ mod csv_contract_tests {
 
     #[test]
     fn daily_csv_only_includes_unknown_count_when_both_requested_bounds_are_absent() {
-        let mut report = crate::rpt::rpt1001::api_service::daily::DailyReport {
+        let mut report = crate::rpt::rpt1001::sql_dto::DailyReport {
             requested_start: None,
             requested_end: None,
             start: "2026-11-01".into(),
@@ -176,7 +163,7 @@ mod csv_contract_tests {
             rows: vec![],
             unknown_dates: 3,
         };
-        let render = |report: &crate::rpt::rpt1001::api_service::daily::DailyReport| {
+        let render = |report: &crate::rpt::rpt1001::sql_dto::DailyReport| {
             crate::rpt::rpt1001::api_service::implementation::render_daily(
                 "web_chat", "message", report,
             )

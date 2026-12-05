@@ -1,4 +1,4 @@
-use crate::rpt::rpt1001::api_service::daily::DailyReport;
+use crate::rpt::rpt1001::sql_dto::DailyReport;
 use crate::rpt::rpt1001::web_service::{report_export_url, report_view_url};
 use std::collections::BTreeMap;
 
@@ -215,7 +215,7 @@ fn DashboardView(
                     {daily.map(|report|{
                         let url = report_export_url(&source, &event_type, true, recent_week, &date_range);
                         view!{
-                            <crate::rpt::rpt1001::web_ui::implementation::DailyChart report source=source.clone() kind=event_type.clone() page_size/>
+                            <crate::rpt::rpt1001::web_ui::implementation::DailyChart report source=source.clone() kind=event_type.clone() page_size can_export/>
                             {can_export.then(||view!{
                                 <a class="report-export daily-export"
                                     href=url>

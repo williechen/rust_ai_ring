@@ -30,3 +30,25 @@ impl AppState {
         }
     }
 }
+
+/// 瀏覽器進房守衛使用的 Session 連線及房間查詢介面。
+#[derive(Clone)]
+pub struct RoomAdmissionState {
+    pub db: sqlx::SqlitePool,
+    pub rooms: Arc<dyn RoomRepository>,
+}
+
+impl RoomAdmissionState {
+    /// 以既有 SQLite 連線讀取該會員、該房間的排除狀態。
+    pub(crate) async fn excluded(&self, member: &str, room: &str) -> Result<bool, sqlx::Error> {
+        crate::rom::rom2001::sql_service::room_access::is_excluded(&self.db, member, room).await
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(db: sqlx::SqlitePool) -> Self {
+        let rooms = Arc::new(
+            crate::rom::rom2001::sql_service::rooms::SqliteRoomRepository::new(db.clone()),
+        );
+        Self { db, rooms }
+    }
+}

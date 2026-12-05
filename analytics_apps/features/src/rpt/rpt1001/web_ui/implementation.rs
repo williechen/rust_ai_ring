@@ -1,3 +1,4 @@
+use crate::rpt::rpt1001::sql_dto::DailyReport;
 use leptos::prelude::*;
 
 #[component]
@@ -114,17 +115,19 @@ pub(crate) fn InvalidPaginationForm(
     }
 }
 
-use crate::rpt::rpt1001::api_service::daily::DailyReport;
-
 #[component]
 pub(crate) fn DailyChart(
     report: DailyReport,
     source: String,
     kind: String,
     page_size: usize,
+    can_export: bool,
 ) -> impl IntoView {
     let links =
         crate::rpt::rpt1001::web_service::daily_report_links(&report, &source, &kind, page_size);
+
+    let exports = can_export
+        .then(|| crate::rpt::rpt1001::web_service::daily_export_links(&report, &source, &kind));
 
     let maximum = report
         .rows
@@ -184,10 +187,23 @@ pub(crate) fn DailyChart(
                         <tr>
                             <th>"日期（UTC）"</th>
                             <th>"事件數"</th>
+                            {can_export.then(|| view! { <th scope="col">"下載"</th> })}
                         </tr>
                     </thead>
                     <tbody>
-                    {report.rows.into_iter().map(|(d,n)|view!{<tr><td>{d}</td><td>{n}</td></tr>}).collect_view()}
+                     {report.rows.into_iter().enumerate().map(|(index, (date, count))| {
+                        let export = exports.as_ref().and_then(|urls| urls.get(index)).cloned();
+                        let label = format!("匯出 {date} CSV");
+                        view! {
+                            <tr>
+                                <td>{date}</td>
+                                <td>{count}</td>
+                                {export.map(|href| view! {
+                                   <td><a href=href aria-label=label>"匯出此日 CSV"</a></td>
+                                })}
+                            </tr>
+                        }
+                    }).collect_view()}
                     </tbody>
                 </table>
             </details>

@@ -302,6 +302,7 @@ body {
 .pet-life :focus-visible { outline:3px solid var(--pet-action); outline-offset:2px; }
 .pet-life-loading-error {
   position: fixed;
+  z-index: 1;
   inset: auto 8px 26px;
   margin: 0;
   padding: 8px;
@@ -309,3 +310,4 @@ body {
   background: var(--pet-surface);
   color: var(--pet-ink);
 }
+.pet-life-loading-error p { margin: 0 0 4px; }

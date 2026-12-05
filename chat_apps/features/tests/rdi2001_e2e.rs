@@ -105,6 +105,46 @@ async fn rdi2001_e2e_001_search_enter_respects_ime_modifiers_and_category(pool: 
     b.act_once("window.fetch=window.originalFetch;", json!([]));
     b.click(".directory-search button[type=submit]");
     b.until("分類恢復後移除舊警告", "return !document.querySelector('.directory-category-warning')&&!document.querySelector('.directory-search button[type=submit]').disabled;");
+    b.act_once(
+        "window.roomSearchPending=false;window.roomSearchAborted=false;window.fetch=function(input,init){const url=new URL(typeof input==='string'?input:input.url,location.origin);if(url.pathname==='/api/rooms'){window.roomSearchPending=true;return new Promise((resolve,reject)=>init.signal.addEventListener('abort',()=>{window.roomSearchAborted=true;reject(new DOMException('已取消','AbortError'));},{once:true}));}return window.originalFetch.call(this,input,init);};",
+        json!([]),
+    );
+    b.fill("#directory-query", "Rust乙");
+    b.click(".directory-search button[type=submit]");
+    b.until("房間請求確實等待中", "return window.roomSearchPending;");
+    b.act_once("const e=new KeyboardEvent('keydown',{key:'Escape',isComposing:true,bubbles:true,cancelable:true});document.querySelector('#directory-query').dispatchEvent(e);",json!([]));
+    assert_eq!(
+        b.read("return window.roomSearchAborted;", json!([])),
+        json!(false)
+    );
+    let field = b
+        .call(
+            "POST",
+            "/element",
+            json!({"using":"css selector","value":"#directory-query"}),
+        )
+        .unwrap();
+    let id = field["element-6066-11e4-a52e-4f735466cecf"]
+        .as_str()
+        .unwrap();
+    b.call(
+        "POST",
+        &format!("/element/{id}/value"),
+        json!({"text":"\u{e00c}","value":["\u{e00c}"]}),
+    )
+    .unwrap();
+    b.until("Escape 取消房間查詢且保留目前輸入與前次結果",
+        "return window.roomSearchAborted && document.querySelector('.directory-cancelled') && document.querySelector('#directory-query').value==='Rust乙' && document.querySelector('.room-card h3')?.textContent.includes('Rust甲');");
+    b.act_once("window.fetch=window.originalFetch;", json!([]));
+    b.act_once(
+        "window.slowCategoriesPending=false;window.fetch=function(input,init){const url=new URL(typeof input==='string'?input:input.url,location.origin);if(url.pathname==='/api/room-categories'){window.slowCategoriesPending=true;return new Promise((resolve,reject)=>init.signal.addEventListener('abort',()=>{window.slowCategoriesPending=false;reject(new DOMException('已取消','AbortError'));},{once:true}));}return window.originalFetch.call(this,input,init);};",
+        json!([]),
+    );
+    b.fill("#directory-query", "Rust乙");
+    b.click(".directory-search button[type=submit]");
+    b.until("慢分類仍在等待時，真 HTTP 房間搜尋應先完成",
+        "return window.slowCategoriesPending&&document.querySelectorAll('.room-card').length===1&&document.querySelector('.room-card h3')?.textContent.includes('Rust乙')&&!document.querySelector('.directory-search button[type=submit]').disabled;");
+    b.act_once("window.fetch=window.originalFetch;", json!([]));
     b.save("分類與鍵盤查詢");
 }
 

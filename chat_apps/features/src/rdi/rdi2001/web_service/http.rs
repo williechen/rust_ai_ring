@@ -123,20 +123,19 @@ pub async fn logout_csrf() -> Result<String, String> {
         .ok_or_else(|| "缺少登出權杖".into())
 }
 
-pub(crate) struct DirectorySnapshot {
-    pub categories: Result<Vec<crate::rdi::rdi2001::web_service::list_state::CategoryItem>, String>,
-    pub rooms: Result<Vec<RoomListItem>, String>,
+/// 房間搜尋與分類字典各自管理請求期限和取消。
+#[derive(Clone, Default)]
+pub(crate) struct DirectoryRequests {
+    pub categories: crate::common::ui::request::Cancellation,
+    pub rooms: crate::common::ui::request::Cancellation,
 }
 
-/// A temporary dictionary error must not prevent a room search.
-pub(crate) async fn directory_snapshot(
-    search: &str,
-    category: &str,
-    cancellation: &crate::common::ui::request::Cancellation,
-) -> DirectorySnapshot {
-    let categories = room_categories_cancellable(cancellation).await;
-    let rooms = search_rooms_cancellable(search, category, cancellation).await;
-    DirectorySnapshot { categories, rooms }
+impl DirectoryRequests {
+    /// 取消兩筆請求，已取消的分類或房間回應不再更新畫面。
+    pub(crate) fn cancel(&self) {
+        self.rooms.cancel();
+        self.categories.cancel();
+    }
 }
 
 pub async fn room_categories()

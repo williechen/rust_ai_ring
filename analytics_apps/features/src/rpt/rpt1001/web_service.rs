@@ -139,7 +139,7 @@ pub(crate) fn with_date_range(url: String, range: &Option<(String, String)>) -> 
 }
 
 pub(crate) fn daily_report_links(
-    report: &crate::rpt::rpt1001::api_service::daily::DailyReport,
+    report: &crate::rpt::rpt1001::sql_dto::DailyReport,
     source: &str,
     kind: &str,
     page_size: usize,
@@ -151,6 +151,27 @@ pub(crate) fn daily_report_links(
             .expect("每日列存在");
         format!("/dashboard?source={source}&event_type={kind}&start={start}&end={end}&page=1&page_size={page_size}#daily-chart-title")
     }).collect()
+}
+
+/// 依明細列的 UTC 邊界建立各日下載連結，保留已套用的模糊文字。
+pub(crate) fn daily_export_links(
+    report: &crate::rpt::rpt1001::sql_dto::DailyReport,
+    source: &str,
+    kind: &str,
+) -> Vec<String> {
+    (0..report.rows.len())
+        .map(|index| {
+            let (start, end) = crate::rpt::rpt1001::api_service::daily::day_window(report, index)
+                .expect("每日列存在");
+            report_export_url(
+                source,
+                kind,
+                true,
+                false,
+                &Some((start.to_owned(), end.to_owned())),
+            )
+        })
+        .collect()
 }
 
 pub(crate) fn summary_count_label(source_label: &str, event_type: &str, total: i64) -> String {

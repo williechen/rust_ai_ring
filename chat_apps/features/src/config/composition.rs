@@ -38,7 +38,10 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
     let guarded_room = Router::new()
         .route("/room/{room_id}", get(crate::common::web::ssr::app_handler))
         .route_layer(axum::middleware::from_fn_with_state(
-            db.clone(),
+            crate::config::state::RoomAdmissionState {
+                db: db.clone(),
+                rooms: state.room_repository.clone(),
+            },
             crate::rom::rom2001::api_router::authorization::require_room_member,
         ));
 

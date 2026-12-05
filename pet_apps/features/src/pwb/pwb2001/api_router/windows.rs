@@ -151,7 +151,6 @@ pub async fn open_saved_pet(
     app: tauri::AppHandle,
     store: State<'_, PetStore>,
 ) -> Result<(), String> {
-    let _operation = lifecycle_guard().await;
     crate::pml::pml2001::api_service::life_window::open_life_window(&*store, &id, |pet| {
         open(&app, pet)
     })
@@ -172,7 +171,6 @@ pub async fn cage_with_store(
     store: &PetStore,
     id: &str,
 ) -> Result<(), String> {
-    let _operation = lifecycle_guard().await;
     crate::pml::pml2001::api_service::life_window::close_life_window(store, id, || {
         close_window(app, id)
     })

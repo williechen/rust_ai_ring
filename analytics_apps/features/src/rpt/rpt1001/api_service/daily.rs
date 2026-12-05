@@ -1,12 +1,5 @@
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DailyReport {
-    pub requested_start: Option<String>,
-    pub requested_end: Option<String>,
-    pub start: String,
-    pub end: String,
-    pub rows: Vec<(String, i64)>,
-    pub unknown_dates: i64,
-}
+use super::super::sql_dto::DailyReport;
+use super::super::sql_mapper::DailyStore;
 
 /// 僅允許日期的固定形狀；閏日及範圍仍由資料來源的日期型別驗證。
 pub fn date_shape(value: &str) -> bool {
@@ -17,21 +10,6 @@ pub fn date_shape(value: &str) -> bool {
         && (0..10)
             .filter(|i| ![4, 7].contains(i))
             .all(|i| b[i].is_ascii_digit())
-}
-
-pub trait DailyStore: Sync {
-    type Error;
-    fn recent_week(
-        &self,
-    ) -> impl std::future::Future<Output = Result<(String, String), Self::Error>> + Send;
-
-    fn read(
-        &self,
-        source: &str,
-        kind: &str,
-        start: Option<&str>,
-        end: Option<&str>,
-    ) -> impl std::future::Future<Output = Result<DailyReport, Self::Error>> + Send;
 }
 
 /// 依來源、事件類型與可選日期條件取得同一份每日報表讀模型。
@@ -94,7 +72,7 @@ pub async fn resolve_range<S: DailyStore>(
 mod tests {
     #[test]
     fn selected_day_uses_next_boundary_and_last_day_keeps_exclusive_end() {
-        let r = crate::rpt::rpt1001::api_service::daily::DailyReport {
+        let r = crate::rpt::rpt1001::sql_dto::DailyReport {
             requested_start: None,
             requested_end: None,
             start: "2026-11-08".into(),

@@ -6,6 +6,7 @@ pub(crate) async fn open_life_window<S: LifeWindowStore>(
     id: &str,
     open: impl FnOnce(&S::Profile) -> Result<(), String>,
 ) -> Result<(), String> {
+    let _operation = lifecycle_guard().await;
     let pet = store.load_profile(id).await?;
     restore_life_window(store, id, || open(&pet)).await
 }
@@ -26,6 +27,7 @@ pub(crate) async fn close_life_window(
     id: &str,
     close: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
+    let _operation = lifecycle_guard().await;
     store.load_profile(id).await?;
     store.check_activity(id).await?;
     close()

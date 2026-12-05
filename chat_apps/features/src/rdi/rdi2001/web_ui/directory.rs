@@ -22,7 +22,8 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
     let cancelled = RwSignal::new(false);
 
     #[cfg(target_arch = "wasm32")]
-    let active_request = StoredValue::new_local(None::<crate::common::ui::request::Cancellation>);
+    let active_request =
+        StoredValue::new_local(None::<crate::rdi::rdi2001::web_service::http::DirectoryRequests>);
 
     #[cfg(target_arch = "wasm32")]
     on_cleanup(move || {
@@ -48,40 +49,58 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
         cancelled.set(false);
 
         #[cfg(target_arch = "wasm32")]
-        let cancellation = crate::common::ui::request::Cancellation::default();
-        #[cfg(target_arch = "wasm32")]
-        active_request.set_value(Some(cancellation.clone()));
+        let requests = {
+            if let Some(active) = active_request.get_value() {
+                active.cancel();
+            }
+            let requests = crate::rdi::rdi2001::web_service::http::DirectoryRequests::default();
+            active_request.set_value(Some(requests.clone()));
+            requests
+        };
 
         set_loading.set(true);
         set_error.set(None);
 
         #[cfg(target_arch = "wasm32")]
+        {
+            let category_alive = alive.clone();
+            let categories = requests.categories;
+            wasm_bindgen_futures::spawn_local(async move {
+                let result = crate::rdi::rdi2001::web_service::http::room_categories_cancellable(
+                    &categories,
+                )
+                .await;
+                if !category_alive.load(std::sync::atomic::Ordering::Relaxed)
+                    || generation.get_untracked() != current_request
+                {
+                    return;
+                }
+                match result {
+                    Ok(categories) => {
+                        known_labels.set(categories);
+                        category_warning.set(false);
+                    }
+                    Err(_) => category_warning.set(true),
+                }
+            });
+        }
+
+        #[cfg(target_arch = "wasm32")]
         wasm_bindgen_futures::spawn_local(async move {
-            let result = crate::rdi::rdi2001::web_service::http::directory_snapshot(
+            let result = crate::rdi::rdi2001::web_service::http::search_rooms_cancellable(
                 &search,
                 selected.as_deref().unwrap_or(""),
-                &cancellation,
+                &requests.rooms,
             )
             .await;
 
-            if !alive.load(std::sync::atomic::Ordering::Relaxed) {
+            if !alive.load(std::sync::atomic::Ordering::Relaxed)
+                || generation.get_untracked() != current_request
+            {
                 return;
             }
 
-            if generation.get_untracked() != current_request {
-                return;
-            }
-
-            active_request.set_value(None);
-
-            match result.categories {
-                Ok(categories) => {
-                    known_labels.set(categories);
-                    category_warning.set(false);
-                }
-                Err(_) => category_warning.set(true),
-            }
-            match result.rooms {
+            match result {
                 Ok(next) => {
                     set_category.set(selected.clone());
                     set_submitted.set(search);
@@ -124,7 +143,7 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
     #[cfg(target_arch = "wasm32")]
     Effect::new(move |_| refresh(String::new(), None, true));
 
-    let cancel = move |_| {
+    let cancel = move || {
         #[cfg(target_arch = "wasm32")]
         if let Some(token) = active_request.get_value() {
             token.cancel();
@@ -172,7 +191,7 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
                 <Show when=move || loading.get()>
                     <button class="directory-secondary"
                         type="button"
-                        on:click=cancel>"取消查詢"
+                        on:click=move |_| cancel()>"取消查詢"
                     </button>
                 </Show>
                 <Show when=move || cancelled.get()>
@@ -205,6 +224,18 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
                             node_ref=search_input
                             type="search"
                             on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                                 if event.key() == "Escape"
+                                    && loading.get_untracked()
+                                    && !event.is_composing()
+                                    && event.key_code() != 229
+                                    && !event.ctrl_key()
+                                    && !event.alt_key()
+                                    && !event.meta_key()
+                                    && !event.shift_key()
+                                {
+                                    event.prevent_default();
+                                    cancel();
+                                }
                                 if event.key() == "Enter" && !crate::common::ui::keyboard::should_send_key(
                                     &event.key(), event.shift_key(), event.ctrl_key(),
                                     event.alt_key(), event.meta_key(), event.is_composing(), event.key_code(),

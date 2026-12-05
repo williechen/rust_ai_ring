@@ -1,5 +1,6 @@
-use crate::rpt::rpt1001::api_service::implementation::SummaryRow;
-use crate::rpt::rpt1001::api_service::implementation::SummaryStore;
+use crate::rpt::rpt1001::sql_dto::SummaryRow;
+use crate::rpt::rpt1001::sql_mapper::SummaryStore;
+
 pub struct PgSummary(pub sqlx::PgPool);
 impl SummaryStore for PgSummary {
     type Error = sqlx::Error;
@@ -88,19 +89,17 @@ impl SummaryStore for PgFilteredSummary {
     }
 }
 
-impl crate::rpt::rpt1001::api_service::export::ExportStore for super::daily::PgDailyReport {
-    async fn summary_rows(
+impl super::daily::PgDailyReport {
+    /// 以同一資料庫連線組裝指定日期範圍的摘要讀取介面。
+    pub(crate) fn summary_for_range(
         &self,
-        source: &str,
-        event_type: &str,
         start: Option<String>,
         end: Option<String>,
-    ) -> Result<Vec<SummaryRow>, Self::Error> {
-        let store = PgFilteredSummary {
+    ) -> PgFilteredSummary {
+        PgFilteredSummary {
             pool: self.0.clone(),
             start,
             end,
-        };
-        store.read(source, event_type).await
+        }
     }
 }

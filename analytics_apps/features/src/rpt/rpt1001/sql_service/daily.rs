@@ -1,5 +1,5 @@
-use crate::rpt::rpt1001::api_service::daily::DailyReport;
 use crate::rpt::rpt1001::api_service::daily::date_shape;
+use crate::rpt::rpt1001::sql_dto::DailyReport;
 
 #[derive(Debug)]
 pub enum DailyError {
@@ -130,9 +130,10 @@ pub async fn read(
     })
 }
 
+#[derive(Clone)]
 pub struct PgDailyReport(pub sqlx::PgPool);
 
-impl crate::rpt::rpt1001::api_service::daily::DailyStore for PgDailyReport {
+impl crate::rpt::rpt1001::sql_mapper::DailyStore for PgDailyReport {
     type Error = DailyError;
 
     async fn recent_week(&self) -> Result<(String, String), DailyError> {

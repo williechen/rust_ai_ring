@@ -74,6 +74,17 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
             .contains("/api/v1/events/web_chat/export.csv")
     );
 
+    // 兩種匯出沿用報表查詢的 NUL 拒絕規則，不能變成資料服務錯誤。
+    for endpoint in ["export.csv", "daily.csv"] {
+        let invalid = get(
+            app.clone(),
+            &format!("/api/v1/events/web_chat/{endpoint}?event_type=chat%00message"),
+            Some(&cookie),
+        )
+        .await;
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST, "{endpoint}");
+    }
+
     let csv = get(app.clone(), url, Some(&cookie)).await;
     assert_eq!(csv.status(), StatusCode::OK);
     assert_eq!(
@@ -211,6 +222,37 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
     let week = body_text(week).await;
     assert!(week.contains("/api/v1/events/web_chat/export.csv?range=week"));
     assert!(week.contains("/api/v1/events/web_chat/daily.csv?range=week"));
+    let current_day: String =
+        sqlx::query_scalar("SELECT ((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date)::text")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let report = get(
+        app.clone(),
+        "/dashboard?source=web_chat&event_type=message&range=week",
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(report.status(), StatusCode::OK);
+    let report = body_text(report).await.replace("&amp;", "&");
+    let day_export = format!(
+        "/api/v1/events/web_chat/daily.csv?event_type=message&start={previous_day}&end={current_day}"
+    );
+    assert!(
+        report.contains(&format!("href=\"{day_export}\""))
+            && report.contains(&format!("aria-label=\"匯出 {previous_day} CSV\"")),
+        "明細列應提供保留模糊文字與單日 UTC 邊界的下載連結"
+    );
+    assert_eq!(
+        get(app.clone(), &day_export, None).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let selected = get(app.clone(), &day_export, Some(&cookie)).await;
+    assert_eq!(selected.status(), StatusCode::OK);
+    let selected = body_text(selected).await;
+    assert_eq!(selected.lines().count(), 2);
+    assert!(selected.contains(&format!(",\"{previous_day}\",1,\r\n")));
+    assert!(!selected.contains(&expired_day));
     let csrf = html
         .split("action=\"/logout\"")
         .nth(1)

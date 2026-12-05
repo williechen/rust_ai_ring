@@ -64,36 +64,75 @@
 
             if (window.isPetWindow()) {
                 let presenting = false;
+                let notice;
+                let watchedImage;
+                let watchedSource;
+
                 async function presentLifeWindow() {
                     if (presenting) return;
                     presenting = true;
-                    observer.disconnect();
-                    clearTimeout(loadTimeout);
                     try {
                         await invoke("present_pet_life_window");
                     } catch (error) {
+                        presenting = false;
                         console.error("生活窗顯示失敗", error);
                     }
                 }
 
+                function showLoadingNotice() {
+                    notice = document.createElement("div");
+                    notice.className = "pet-life-loading-error";
+
+                    const message = document.createElement("p");
+                    message.setAttribute("role", "status");
+                    message.textContent = "生活窗載入逾時，可從控制台回籠後重試。";
+
+                    const controls = document.createElement("button");
+                    controls.type = "button";
+                    controls.textContent = "開啟控制台";
+                    controls.addEventListener("click", async () => {
+                        controls.disabled = true;
+                        try {
+                            await window.openPetControls();
+                            message.textContent = "控制台已開啟，生活窗仍在等待圖像。";
+                        } catch (error) {
+                            message.textContent = "暫時無法開啟控制台，請重試。";
+                            console.error("開啟控制台失敗", error);
+                        } finally {
+                            controls.disabled = false;
+                        }
+                    });
+                    notice.append(message, controls);
+                    document.body.append(notice);
+                }
+
                 const observer = new MutationObserver(() => {
                     const image = document.querySelector(".pet-life .pet-face img");
-                    if (image) {
-                        observer.disconnect();
-                        image.decode().then(presentLifeWindow, () => {
-                            // 保留逾時提示，避免把尚未繪製的生活窗亮出來。
-                        });
-                    }
+                    if (!image) return;
+                    const source = image.src + "\n" + image.srcset;
+                    if (image === watchedImage && source === watchedSource) return;
+                    watchedImage = image;
+                    watchedSource = source;
+                    image.decode().then(
+                        () => {
+                            if (image !== document.querySelector(".pet-life .pet-face img") || source !== image.src + "\n" + image.srcset) return;
+                            observer.disconnect();
+                            clearTimeout(loadTimeout);
+                            notice?.remove();
+                            void presentLifeWindow();
+                        },
+                        () => {
+                            if (image === watchedImage && source === watchedSource) {
+                                watchedSource = undefined;
+                            }
+                        },
+                    );
                 });
-                observer.observe(document.body, { childList: true, subtree: true });
+                observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ["src", "srcset"] });
 
                 const loadTimeout = setTimeout(() => {
                     if (presenting) return;
-                    const notice = document.createElement("p");
-                    notice.className = "pet-life-loading-error";
-                    notice.setAttribute("role", "alert");
-                    notice.textContent = "生活窗載入逾時，請由控制台回籠後重試。";
-                    document.body.append(notice);
+                    showLoadingNotice();
                     void presentLifeWindow();
                 }, 8000);
             }

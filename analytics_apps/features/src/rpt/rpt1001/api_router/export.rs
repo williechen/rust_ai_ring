@@ -1,9 +1,11 @@
 use crate::evi::evi1001::api_router::ingestion::IngestState;
+use crate::rpt::rpt1001::api_dto::ExportQuery;
 pub use crate::rpt::rpt1001::api_router::csv::render_csv;
-use crate::rpt::rpt1001::api_service::export::{self, ExportError, ExportFilter, ExportKind};
+use crate::rpt::rpt1001::api_service::export::{self, ExportError, ExportKind};
 use crate::rpt::rpt1001::sql_service::daily::{DailyError, PgDailyReport};
 use crate::sso::sso1001::api_router::login::require_source_session;
 
+use axum::Extension;
 use axum::extract::Path;
 use axum::extract::Query;
 use axum::extract::State;
@@ -13,38 +15,20 @@ use axum::http::header;
 use axum::response::IntoResponse;
 use axum::response::Response;
 
-#[derive(Default, serde::Deserialize)]
-pub struct ExportQuery {
-    start: Option<String>,
-    end: Option<String>,
-    range: Option<String>,
-    #[serde(default)]
-    event_type: String,
-}
-
-impl From<ExportQuery> for ExportFilter {
-    fn from(query: ExportQuery) -> Self {
-        Self {
-            start: query.start,
-            end: query.end,
-            range: query.range,
-            event_type: query.event_type,
-        }
-    }
-}
-
 /// 匯出 CSV 必須具有有效的人員工作階段；機器服務憑證不能授權匯出。
 pub async fn export_summary(
     State(state): State<IngestState>,
     Path(source): Path<String>,
     Query(query): Query<ExportQuery>,
+    Extension(store): Extension<PgDailyReport>,
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
     let (raw, seconds) = require_source_session(&state, &headers, &source).await?;
     let csv = export::export(
-        &PgDailyReport(state.pool.clone()),
+        &store,
+        |start, end| store.summary_for_range(start, end),
         &source,
-        query.into(),
+        query,
         ExportKind::Summary,
     )
     .await
@@ -69,13 +53,15 @@ pub async fn export_daily(
     State(state): State<IngestState>,
     Path(source): Path<String>,
     Query(query): Query<ExportQuery>,
+    Extension(store): Extension<PgDailyReport>,
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
     let (raw, seconds) = require_source_session(&state, &headers, &source).await?;
     let csv = export::export(
-        &PgDailyReport(state.pool.clone()),
+        &store,
+        |start, end| store.summary_for_range(start, end),
         &source,
-        query.into(),
+        query,
         ExportKind::Daily,
     )
     .await

@@ -9,6 +9,27 @@ assert.ok(script, "index.html must contain the real Tauri bridge script");
 
 function boot(search, failSelection = false) {
     const calls = [];
+    const appended = [];
+    let timer;
+    let watch;
+    let image;
+    const node = () => ({
+        children: [],
+        disabled: false,
+        attributes: {},
+        setAttribute(name, value) {
+            this.attributes[name] = value;
+        },
+        append(...children) {
+            this.children.push(...children);
+        },
+        remove() {
+            appended.splice(appended.indexOf(this), 1);
+        },
+        addEventListener(name, callback) {
+            this[name] = callback;
+        },
+    });
     const location = { search };
     const window = {
         location,
@@ -30,13 +51,35 @@ function boot(search, failSelection = false) {
         window,
         location,
         URLSearchParams,
-        document: { body: {} },
-        MutationObserver: class {
-            observe() {}
+        document: {
+            body: { append: (n) => appended.push(n) },
+            createElement: node,
+            querySelector: () => image,
         },
-        setTimeout: () => 0,
+        MutationObserver: class {
+            constructor(callback) {
+                watch = callback;
+            }
+            observe() {}
+            disconnect() {}
+        },
+        setTimeout: (callback) => {
+            timer = callback;
+        },
+        clearTimeout() {},
     });
-    return { window, calls };
+    return {
+        window,
+        calls,
+        appended,
+        timeout() {
+            timer();
+        },
+        loadImage() {
+            image = { src: "pet.png", decode: async () => {} };
+            watch();
+        },
+    };
 }
 
 test("pet window button selects its own pet before opening main", async () => {
@@ -63,5 +106,49 @@ test("selection failure does not report successful opening", async () => {
     assert.deepEqual(
         calls.map(([name]) => name),
         ["select_pet"],
+    );
+});
+
+test("逾時時可以從同一生活窗開啟對應寵物的控制台", async () => {
+    const app = boot("?view=pet&pet_id=pet-b");
+    app.timeout();
+    const notice = app.appended.find((node) => node.className === "pet-life-loading-error");
+    assert.ok(notice);
+    const button = notice.children.find((node) => node.textContent === "開啟控制台");
+    assert.ok(button, "逾時時可操作開啟控制台");
+    await button.click();
+    assert.deepEqual(
+        app.calls.map(([name]) => name),
+        ["present_pet_life_window", "select_pet", "open_control_window"],
+    );
+    assert.equal(app.calls[1][1].id, "pet-b");
+    assert.ok(notice.children.some((node) => node.textContent.includes("控制台已開啟")));
+});
+
+test("逾時控制台開啟失敗仍可重試", async () => {
+    const app = boot("?view=pet&pet_id=pet-b", true);
+    app.timeout();
+    const [notice] = app.appended;
+    const button = notice.children.find((node) => node.textContent === "開啟控制台");
+    assert.ok(button);
+    await button.click();
+    assert.equal(button.disabled, false);
+    assert.ok(notice.children.some((node) => node.textContent.includes("無法開啟控制台")));
+    assert.deepEqual(
+        app.calls.map(([name]) => name),
+        ["present_pet_life_window", "select_pet"],
+    );
+});
+
+test("逾時後圖像就緒時移除提示且只呈現一次", async () => {
+    const app = boot("?view=pet&pet_id=pet-b");
+    app.timeout();
+    app.loadImage();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(app.appended.length, 0);
+    assert.deepEqual(
+        app.calls.map(([name]) => name),
+        ["present_pet_life_window"],
     );
 });

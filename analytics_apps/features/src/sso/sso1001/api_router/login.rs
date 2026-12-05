@@ -765,6 +765,7 @@ async fn update_session_settings(
 }
 
 pub fn build(state: IngestState) -> Router {
+    let reports = crate::rpt::rpt1001::sql_service::daily::PgDailyReport(state.pool.clone());
     Router::new()
         .route(
             "/assets/source-report.css",
@@ -807,11 +808,13 @@ pub fn build(state: IngestState) -> Router {
         .route("/api/v1/events/{source}/summary", get(summary))
         .route(
             "/api/v1/events/{source}/export.csv",
-            get(crate::rpt::rpt1001::api_router::export::export_summary),
+            get(crate::rpt::rpt1001::api_router::export::export_summary)
+                .layer(axum::Extension(reports.clone())),
         )
         .route(
             "/api/v1/events/{source}/daily.csv",
-            get(crate::rpt::rpt1001::api_router::export::export_daily),
+            get(crate::rpt::rpt1001::api_router::export::export_daily)
+                .layer(axum::Extension(reports)),
         )
         .route(
             "/api/v1/events/{source}/summary/{event_type}",

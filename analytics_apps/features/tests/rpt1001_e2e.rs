@@ -425,6 +425,28 @@ async fn rpt1001_e2e_004_invalid_text_is_correctable_without_scope_loss_or_cooki
     b.click("form[aria-label='修正文字查詢'] button");
     b.until("重新模糊查詢成功","return document.body.textContent.includes('1 筆已提交事件')&&!!document.querySelector('#event-type');");
     assert_eq!(b.read("return [document.querySelector('#event-type').value,document.querySelector('#report-start').value,location.hash];",json!([])),json!(["SLEEP","2026-11-20",""]));
+    b.click(".daily-report details summary");
+    b.until(
+        "單日匯出入口載入",
+        "return !!document.querySelector('[aria-label=\"匯出 2026-11-27 CSV\"]');",
+    );
+    let exported=b.call("POST","/execute/async",json!({
+        "script":"const done=arguments[arguments.length-1];const link=document.querySelector('[aria-label=\"匯出 2026-11-27 CSV\"]');fetch(link.href).then(async r=>done([r.status,r.headers.get('content-disposition'),await r.text(),new URL(link.href).searchParams.get('event_type')]));",
+        "args":[]
+    })).unwrap();
+    assert_eq!(exported[0], json!(200));
+    assert_eq!(
+        exported[1],
+        json!("attachment; filename=\"analytics-desktop_pet-daily.csv\"")
+    );
+    assert_eq!(exported[3], json!("SLEEP"));
+    assert_eq!(exported[2].as_str().unwrap().lines().count(), 2);
+    assert!(
+        exported[2]
+            .as_str()
+            .unwrap()
+            .contains(",\"2026-11-27\",1,\r\n")
+    );
     b.go("http://127.0.0.1:3100/dashboard?source=desktop_pet&event_type=SL%00EEP&page_size=25&start=2026-11-20");
     b.until(
         "NUL提供可修正草稿",

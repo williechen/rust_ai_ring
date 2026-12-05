@@ -24,22 +24,19 @@ pub async fn require_member(
 
 /// 只有瀏覽器房間導覽會重新導向；WebSocket 與寫入介面仍保留 401。
 pub async fn require_room_member(
-    State(pool): State<SqlitePool>,
+    State(state): State<crate::config::state::RoomAdmissionState>,
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    match active_member(&pool, request.headers()).await {
+    match active_member(&state.db, request.headers()).await {
         Ok(member) => {
-            if crate::mbr::mbr2002::api_router::profile::initial(&pool, &member).await? {
+            if crate::mbr::mbr2002::api_router::profile::initial(&state.db, &member).await? {
                 return Ok(Redirect::to("/account/password").into_response());
             }
             use crate::rom::rom2001::api_service::details::{self, RoomEntryError};
             let id = canonical_room_id(request.uri().path()).ok_or(StatusCode::NOT_FOUND)?;
-            let rooms =
-                crate::rom::rom2001::sql_service::rooms::SqliteRoomRepository::new(pool.clone());
-            let excluded =
-                crate::rom::rom2001::sql_service::room_access::is_excluded(&pool, &member, &id);
-            match details::authorize_room_entry(&rooms, &id, excluded).await {
+            let excluded = state.excluded(&member, &id);
+            match details::authorize_room_entry(state.rooms.as_ref(), &id, excluded).await {
                 Ok(()) => Ok(next.run(request).await),
                 Err(RoomEntryError::Missing) => Err(StatusCode::NOT_FOUND),
                 Err(RoomEntryError::Excluded) => {
@@ -85,7 +82,7 @@ mod tests {
         let app = Router::new()
             .route("/room/{room_id}", get(|| async { "ROOM" }))
             .route_layer(axum::middleware::from_fn_with_state(
-                db.clone(),
+                crate::config::state::RoomAdmissionState::for_test(db.clone()),
                 require_room_member,
             ))
             .route("/api/rooms", get(|| async { "PUBLIC" }));
@@ -151,7 +148,7 @@ mod room_return_tests {
         let app = Router::new()
             .route("/room/{room_id}", get(|| async { StatusCode::OK }))
             .route_layer(axum::middleware::from_fn_with_state(
-                pool,
+                crate::config::state::RoomAdmissionState::for_test(pool),
                 require_room_member,
             ));
         let id = uuid::Uuid::new_v4();
@@ -363,7 +360,7 @@ mod existing_room_gate_tests {
         let app = Router::new()
             .route("/room/{room_id}", get(|| async { StatusCode::OK }))
             .route_layer(axum::middleware::from_fn_with_state(
-                db.clone(),
+                crate::config::state::RoomAdmissionState::for_test(db.clone()),
                 require_room_member,
             ));
         for (id, expected) in [
