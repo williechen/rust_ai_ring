@@ -1,5 +1,7 @@
 use crate::evi::evi1001::api_router::ingestion::IngestState;
 pub use crate::rpt::rpt1001::api_router::csv::render_csv;
+use crate::rpt::rpt1001::api_service::export::{self, ExportError, ExportFilter, ExportKind};
+use crate::rpt::rpt1001::sql_service::daily::{DailyError, PgDailyReport};
 use crate::sso::sso1001::api_router::login::require_source_session;
 
 use axum::extract::Path;
@@ -20,40 +22,30 @@ pub struct ExportQuery {
     event_type: String,
 }
 
+impl From<ExportQuery> for ExportFilter {
+    fn from(query: ExportQuery) -> Self {
+        Self {
+            start: query.start,
+            end: query.end,
+            range: query.range,
+            event_type: query.event_type,
+        }
+    }
+}
+
 /// 匯出 CSV 必須具有有效的人員工作階段；機器服務憑證不能授權匯出。
 pub async fn export_summary(
     State(state): State<IngestState>,
     Path(source): Path<String>,
-    Query(mut query): Query<ExportQuery>,
+    Query(query): Query<ExportQuery>,
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
-    query.event_type = query.event_type.trim().to_owned();
     let (raw, seconds) = require_source_session(&state, &headers, &source).await?;
-    if !matches!(source.as_str(), "web_chat" | "desktop_pet") {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    if !query.event_type.is_empty()
-        && !crate::evi::evi1001::api_service::input::valid_event_type(&query.event_type)
-    {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    let date_store = crate::rpt::rpt1001::sql_service::daily::PgDailyReport(state.pool.clone());
-    let dates = crate::rpt::rpt1001::api_service::daily::resolve_range(
-        &date_store,
-        query.range.as_deref() == Some("week"),
-        query.start,
-        query.end,
-    )
-    .await
-    .map_err(export_error)?;
-    let csv = crate::rpt::rpt1001::api_service::implementation::csv(
-        &crate::rpt::rpt1001::sql_service::summary::PgFilteredSummary {
-            pool: state.pool.clone(),
-            start: dates.0,
-            end: dates.1,
-        },
+    let csv = export::export(
+        &PgDailyReport(state.pool.clone()),
         &source,
-        &query.event_type,
+        query.into(),
+        ExportKind::Summary,
     )
     .await
     .map_err(export_error)?;
@@ -76,32 +68,15 @@ pub async fn export_summary(
 pub async fn export_daily(
     State(state): State<IngestState>,
     Path(source): Path<String>,
-    Query(mut query): Query<ExportQuery>,
+    Query(query): Query<ExportQuery>,
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
-    query.event_type = query.event_type.trim().to_owned();
     let (raw, seconds) = require_source_session(&state, &headers, &source).await?;
-    if !matches!(source.as_str(), "web_chat" | "desktop_pet")
-        || (!query.event_type.is_empty()
-            && !crate::evi::evi1001::api_service::input::valid_event_type(&query.event_type))
-    {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    let date_store = crate::rpt::rpt1001::sql_service::daily::PgDailyReport(state.pool.clone());
-    let dates = crate::rpt::rpt1001::api_service::daily::resolve_range(
-        &date_store,
-        query.range.as_deref() == Some("week"),
-        query.start,
-        query.end,
-    )
-    .await
-    .map_err(export_error)?;
-    let csv = crate::rpt::rpt1001::api_service::daily::csv(
-        &date_store,
+    let csv = export::export(
+        &PgDailyReport(state.pool.clone()),
         &source,
-        &query.event_type,
-        dates.0.as_deref(),
-        dates.1.as_deref(),
+        query.into(),
+        ExportKind::Daily,
     )
     .await
     .map_err(export_error)?;
@@ -124,11 +99,9 @@ pub async fn export_daily(
     ))
 }
 
-fn export_error(error: crate::rpt::rpt1001::sql_service::daily::DailyError) -> StatusCode {
+fn export_error(error: ExportError<DailyError>) -> StatusCode {
     match error {
-        crate::rpt::rpt1001::sql_service::daily::DailyError::Invalid => StatusCode::BAD_REQUEST,
-        crate::rpt::rpt1001::sql_service::daily::DailyError::Database(_) => {
-            StatusCode::SERVICE_UNAVAILABLE
-        }
+        ExportError::Invalid | ExportError::Store(DailyError::Invalid) => StatusCode::BAD_REQUEST,
+        ExportError::Store(DailyError::Database(_)) => StatusCode::SERVICE_UNAVAILABLE,
     }
 }

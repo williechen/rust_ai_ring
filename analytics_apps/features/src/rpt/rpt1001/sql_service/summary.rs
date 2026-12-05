@@ -87,3 +87,20 @@ impl SummaryStore for PgFilteredSummary {
             .collect())
     }
 }
+
+impl crate::rpt::rpt1001::api_service::export::ExportStore for super::daily::PgDailyReport {
+    async fn summary_rows(
+        &self,
+        source: &str,
+        event_type: &str,
+        start: Option<String>,
+        end: Option<String>,
+    ) -> Result<Vec<SummaryRow>, Self::Error> {
+        let store = PgFilteredSummary {
+            pool: self.0.clone(),
+            start,
+            end,
+        };
+        store.read(source, event_type).await
+    }
+}

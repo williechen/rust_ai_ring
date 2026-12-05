@@ -25,7 +25,17 @@ function boot(search, failSelection = false) {
       event: { listen: async () => () => {} }
     }
   };
-  vm.runInNewContext(script, { window, location, URLSearchParams });
+  // 這組案例驗證 IPC 順序，首幀顯示由原生 GUI 回歸涵蓋。
+  vm.runInNewContext(script, {
+    window,
+    location,
+    URLSearchParams,
+    document: { body: {} },
+    MutationObserver: class {
+      observe() {}
+    },
+    setTimeout: () => 0,
+  });
   return { window, calls };
 }
 

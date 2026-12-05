@@ -33,28 +33,20 @@ pub async fn require_room_member(
             if crate::mbr::mbr2002::api_router::profile::initial(&pool, &member).await? {
                 return Ok(Redirect::to("/account/password").into_response());
             }
-            // 登入成功也不能讓不存在的房間進入 SSR／WebSocket 畫面。
-            // 沿用正式 SQLite RoomRepository，而不是在 middleware 複製 SQL。
-            use crate::common::sql_mapper::room_message::RoomRepository;
+            use crate::rom::rom2001::api_service::details::{self, RoomEntryError};
             let id = canonical_room_id(request.uri().path()).ok_or(StatusCode::NOT_FOUND)?;
-            let repo =
+            let rooms =
                 crate::rom::rom2001::sql_service::rooms::SqliteRoomRepository::new(pool.clone());
-            let room = repo
-                .find_by_id(&id)
-                .await
-                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-            if !room.is_some_and(|room| room.id == id) {
-                return Err(StatusCode::NOT_FOUND);
+            let excluded =
+                crate::rom::rom2001::sql_service::room_access::is_excluded(&pool, &member, &id);
+            match details::authorize_room_entry(&rooms, &id, excluded).await {
+                Ok(()) => Ok(next.run(request).await),
+                Err(RoomEntryError::Missing) => Err(StatusCode::NOT_FOUND),
+                Err(RoomEntryError::Excluded) => {
+                    Ok((StatusCode::FORBIDDEN, "您已被此聊天室排除，無法進入。").into_response())
+                }
+                Err(RoomEntryError::Store) => Err(StatusCode::SERVICE_UNAVAILABLE),
             }
-            if crate::rom::rom2001::sql_service::room_access::is_excluded(&pool, &member, &id)
-                .await
-                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
-            {
-                return Ok(
-                    (StatusCode::FORBIDDEN, "您已被此聊天室排除，無法進入。").into_response()
-                );
-            }
-            Ok(next.run(request).await)
         }
         Err(StatusCode::UNAUTHORIZED) => {
             let id = canonical_room_id(request.uri().path()).ok_or(StatusCode::UNAUTHORIZED)?;

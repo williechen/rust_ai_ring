@@ -17,7 +17,8 @@
     const { invoke } = window.__TAURI__.core;
     const { listen } = window.__TAURI__.event;
 
-    const windowPetId = new URLSearchParams(location.search).get("pet_id");
+    const windowQuery = new URLSearchParams(location.search);
+    const windowPetId = windowQuery.get("pet_id");
 
     const currentPetId = async () => {
       const id = windowPetId || (await invoke("active_pet"))?.id;
@@ -50,7 +51,7 @@
     window.findSavedPet = (id) => invoke("find_saved_pet", { id });
 
     window.chatWithPet = (petId,message) => {
-      return invoke("chat_with_pet", { petId,message });
+        return invoke("chat_with_pet", { petId,message });
     };
 
     window.petIdleStatus=id=>invoke("pet_idle_status",{id});
@@ -58,7 +59,7 @@
     window.clearPetIdleChoice=id=>invoke("set_pet_idle_choice",{id,choice:"none"});
 
     window.isPetWindow = () => {
-      return new URLSearchParams(window.location.search).get("view") === "pet";
+        return windowQuery.get("view") === "pet";
     };
 
     if (window.isPetWindow()) {
