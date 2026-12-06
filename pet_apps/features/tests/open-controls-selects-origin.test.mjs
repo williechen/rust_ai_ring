@@ -223,15 +223,28 @@ test("兩次呈現都失敗時回報控制台一次", async () => {
 test("控制台可以從失敗提示回籠對應寵物", async () => {
     const app = boot("");
     const id = "fb247b1b-0766-4ac3-8d2f-c547244fcb34";
-    app.event("pet-life-present-failed", id);
-    app.event("pet-life-present-failed", id);
+    app.event("pet-life-present-failed", { id, instance: "instance-a", name: "烏龜" });
+    app.event("pet-life-present-failed", { id, instance: "instance-a", name: "烏龜" });
     assert.equal(app.appended.length, 1, "控制台只保留同一隻寵物的一則提示");
     const [notice] = app.appended;
     const button = notice.children.find((node) => node.textContent === "回籠失敗的寵物");
     assert.ok(button);
     await button.click();
     assert.equal(app.appended.length, 0);
-    assert.equal(app.calls[0][0], "cage_saved_pet");
+    assert.equal(app.calls[0][0], "recover_pet_life_window");
+    assert.equal(app.calls[0][1].instance, "instance-a");
+    assert.ok(notice.children.some((node) => node.textContent.includes("烏龜")));
     assert.equal(app.calls[0][1].id, id);
     assert.deepEqual(app.dispatched, ["pet-life-recovered"]);
+});
+
+test("原回籠通知撤下同一生活窗的失敗提示", () => {
+    const app = boot("");
+    const id = "fb247b1b-0766-4ac3-8d2f-c547244fcb34";
+    app.event("pet-life-present-failed", { id, instance: "instance-a", name: "烏龜" });
+    assert.equal(app.appended.length, 1);
+    app.event("pet-life-closed", { id, instance: "outdated" });
+    assert.equal(app.appended.length, 1, "上一個視窗的關閉事件不撤下新提示");
+    app.event("pet-life-closed", { id, instance: "instance-a" });
+    assert.equal(app.appended.length, 0, "已關窗時立即撤下該寵物的失敗提示");
 });

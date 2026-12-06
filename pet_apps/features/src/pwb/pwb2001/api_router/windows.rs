@@ -2,51 +2,17 @@ use crate::pcm::pcm2001::api_router::store::PetStore;
 use crate::pcm::pcm2001::api_router::store::SavedPet;
 use crate::pml::pml2001::api_service::implementation::persist_then_apply;
 use crate::pwb::pwb2001::api_service::position::centered_position;
+use crate::pwb::pwb2001::api_service::runtime::{Runtime, RuntimeWindow};
 #[cfg(test)]
 use tauri::{PhysicalRect, PhysicalSize};
 
 use crate::common::domain::PetCommand;
-use crate::common::domain::PetMachine;
 use crate::common::domain::PetSnapshot;
-use std::collections::HashMap;
-use std::sync::Mutex;
 use tauri::Emitter;
 use tauri::Manager;
 #[cfg(test)]
 use tauri::PhysicalPosition;
 use tauri::State;
-
-#[derive(Default)]
-pub struct Runtime {
-    machines: Mutex<HashMap<String, PetMachine>>,
-}
-
-impl Runtime {
-    pub fn snapshot(&self, id: &str) -> Result<PetSnapshot, String> {
-        self.machines
-            .lock()
-            .map_err(|_| "寵物狀態無法使用")?
-            .get(id)
-            .map(crate::common::domain::PetMachine::snapshot)
-            .ok_or_else(|| "寵物尚未出籠".into())
-    }
-    pub fn dispatch(&self, id: &str, command: PetCommand) -> Result<PetSnapshot, String> {
-        let mut pets = self.machines.lock().map_err(|_| "寵物狀態無法使用")?;
-        let pet = pets.get_mut(id).ok_or("寵物尚未出籠")?;
-        pet.dispatch(command).map_err(|e| e.to_string())?;
-        Ok(pet.snapshot())
-    }
-    pub fn remove(&self, id: &str) {
-        crate::pml::pml2001::api_service::implementation::idle_sessions::remove(id);
-        // 視窗生命週期清理由執行期管理，不論來源是回籠指令或原生銷毀事件。
-        if let Ok(name) = label(id) {
-            crate::pml::pml2001::api_service::implementation::roam::stop_for_pet(&name);
-        }
-        if let Ok(mut pets) = self.machines.lock() {
-            pets.remove(id);
-        }
-    }
-}
 
 pub(crate) fn label(id: &str) -> Result<String, String> {
     let id = uuid::Uuid::parse_str(id).map_err(|_| "寵物ID格式錯誤")?;
@@ -72,11 +38,14 @@ pub fn open(app: &tauri::AppHandle, pet: &SavedPet) -> Result<(), String> {
         return Ok(());
     }
     let count = machines.len();
-    machines.insert(pet.id.clone(), crate::common::domain::PetMachine::default());
+    let instance = uuid::Uuid::new_v4();
+    machines.insert(pet.id.clone(), RuntimeWindow::new(instance));
     let result = tauri::WebviewWindowBuilder::new(
         app,
         &name,
-        tauri::WebviewUrl::App(format!("index.html?view=pet&pet_id={}", pet.id).into()),
+        tauri::WebviewUrl::App(
+            format!("index.html?view=pet&pet_id={}&instance={instance}", pet.id).into(),
+        ),
     )
     .title(&pet.name)
     .inner_size(200.0, 200.0)
@@ -93,10 +62,20 @@ pub fn open(app: &tauri::AppHandle, pet: &SavedPet) -> Result<(), String> {
     .always_on_top(true)
     .shadow(false)
     .build();
-    if let Err(e) = result {
-        machines.remove(&pet.id);
-        return Err(e.to_string());
-    }
+    let window = match result {
+        Ok(window) => window,
+        Err(error) => {
+            machines.remove(&pet.id);
+            return Err(error.to_string());
+        }
+    };
+    drop(machines);
+    let (window_app, id) = (app.clone(), pet.id.clone());
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            finish_close(&window_app, &id, instance);
+        }
+    });
     // 僅真正建立新生活窗後啟動；既有窗 show/focus 早退不重複 spawn。
     crate::config::native::roam::start_idle(app.clone(), &pet.id);
     crate::config::native::roam::spawn_for_pet(app.clone(), name);
@@ -125,16 +104,46 @@ pub fn present_pet_life_window(window: tauri::WebviewWindow) -> Result<(), Strin
     window.show().map_err(|error| error.to_string())
 }
 
+/// 由目前生活窗回報失敗，通知控制台顯示相同視窗的回籠操作。
 #[tauri::command]
-pub fn report_pet_life_window_failure(window: tauri::WebviewWindow) -> Result<(), String> {
+pub async fn report_pet_life_window_failure(
+    window: tauri::WebviewWindow,
+    instance: uuid::Uuid,
+) -> Result<(), String> {
     let id = pet_id_from_window_label(window.label()).ok_or("僅生活窗可回報顯示失敗")?;
+    let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
     let app = window.app_handle();
     let control = app.get_webview_window("main").ok_or("控制台不存在")?;
+    app.state::<Runtime>().report_failure(&id, instance)?;
     control.show().map_err(|error| error.to_string())?;
-    app.emit_to("main", "pet-life-present-failed", id)
-        .map_err(|error| error.to_string())?;
+    let name = window.title().unwrap_or_else(|_| "寵物".into());
+    app.emit_to(
+        "main",
+        "pet-life-present-failed",
+        serde_json::json!({ "id": id, "instance": instance, "name": name }),
+    )
+    .map_err(|error| error.to_string())?;
     let _ = control.set_focus();
     Ok(())
+}
+
+/// 從控制台回籠曾顯示失敗的那次開窗，過期提示無法影響新視窗。
+#[tauri::command]
+pub async fn recover_pet_life_window(
+    id: String,
+    instance: uuid::Uuid,
+    window: tauri::WebviewWindow,
+    store: State<'_, PetStore>,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("僅控制台可回籠顯示失敗的生活窗".into());
+    }
+    let app = window.app_handle();
+    crate::pml::pml2001::api_service::life_window::close_life_window(&*store, &id, || {
+        app.state::<Runtime>().require_recovery(&id, instance)?;
+        close_window(app, &id)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -189,11 +198,28 @@ pub async fn cage_with_store(
 }
 
 fn close_window(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
+    let instance = app.state::<Runtime>().instance(id);
     if let Some(window) = app.get_webview_window(&label(id)?) {
         window.destroy().map_err(|e| e.to_string())?;
     }
-    app.state::<Runtime>().remove(id);
+    if let Some(instance) = instance {
+        finish_close(app, id, instance);
+    } else {
+        app.state::<Runtime>().remove(id);
+    }
     Ok(())
+}
+
+fn finish_close(app: &tauri::AppHandle, id: &str, instance: uuid::Uuid) {
+    if app.state::<Runtime>().remove_instance(id, instance) {
+        if let Err(error) = app.emit_to(
+            "main",
+            "pet-life-closed",
+            serde_json::json!({ "id": id, "instance": instance }),
+        ) {
+            eprintln!("無法更新控制台的生活窗狀態：{error}");
+        }
+    }
 }
 
 #[tauri::command]
@@ -265,7 +291,7 @@ mod tests {
                 .machines
                 .lock()
                 .unwrap()
-                .insert(id.into(), crate::common::domain::PetMachine::default());
+                .insert(id.into(), RuntimeWindow::new(uuid::Uuid::new_v4()));
         }
         let before_two = runtime.snapshot("two").unwrap();
         let before_three = runtime.snapshot("three").unwrap();

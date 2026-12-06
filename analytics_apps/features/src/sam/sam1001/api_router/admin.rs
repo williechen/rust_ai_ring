@@ -349,7 +349,7 @@ async fn dashboard(
 
     let (status, output) = match rows(&state,&source,&kind).await {
         Ok(rows) => {
-            let total=crate::evi::evi1001::api_router::ingestion::summary_total(&rows).map(|v| v.to_string()).unwrap_or_else(|| "聚合值異常".into());
+            let total=crate::rpt::rpt1001::api_service::implementation::checked_count_total(rows.iter().map(|row| row.total)).map(|v| v.to_string()).unwrap_or_else(|| "聚合值異常".into());
             let empty=rows.is_empty();
             (StatusCode::OK, view! {
                 <section>

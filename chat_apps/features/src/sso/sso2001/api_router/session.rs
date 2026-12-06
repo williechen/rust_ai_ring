@@ -54,10 +54,10 @@ pub(crate) async fn renew_member_cookie(
     headers: &HeaderMap,
 ) -> Result<String, StatusCode> {
     let raw = session_cookie(headers)?;
-    let renewed =
-        crate::sso::sso2001::sql_service::member_session::renew(pool, &token_digest(&raw))
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let store = crate::sso::sso2001::sql_service::member_session::SqliteMemberSessions(pool);
+    let renewed = crate::sso::sso2001::api_service::member_session::renew_member(&store, &raw)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     if !renewed {
         return Err(StatusCode::UNAUTHORIZED);
     }

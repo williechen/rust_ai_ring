@@ -871,7 +871,7 @@ pub(crate) mod roam {
             let lb = crate::pwb::pwb2001::api_router::windows::label(&b).unwrap();
             let aa = register_task(&la).unwrap();
             let bb = register_task(&lb).unwrap();
-            let runtime = crate::pwb::pwb2001::api_router::windows::Runtime::default();
+            let runtime = crate::pwb::pwb2001::api_service::runtime::Runtime::default();
             runtime.remove(&a);
             assert!(!aa.load(Ordering::Acquire));
             assert!(bb.load(Ordering::Acquire));

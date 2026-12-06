@@ -25,6 +25,17 @@ impl PageWindow {
     }
 }
 
+/// 統計經授權的報表筆數，將負數及加總溢位回報為無效資料。
+pub(crate) fn checked_count_total(totals: impl IntoIterator<Item = i64>) -> Option<i64> {
+    totals.into_iter().try_fold(0_i64, |sum, total| {
+        if total < 0 {
+            None
+        } else {
+            sum.checked_add(total)
+        }
+    })
+}
+
 fn csv_cell(value: &str) -> String {
     // 試算表可能把前置運算符號解讀為公式。
     let safe = if value

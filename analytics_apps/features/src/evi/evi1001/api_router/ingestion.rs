@@ -111,16 +111,6 @@ pub async fn ingest(
     }
 }
 
-pub(crate) fn summary_total(rows: &[EventSummary]) -> Option<i64> {
-    rows.iter().try_fold(0_i64, |sum, row| {
-        if row.total < 0 {
-            None
-        } else {
-            sum.checked_add(row.total)
-        }
-    })
-}
-
 pub fn build_app(state: IngestState) -> Router {
     crate::sso::sso1001::api_router::login::build(state)
 }
@@ -597,7 +587,6 @@ mod source_kind_summary_tests {
 #[cfg(test)]
 mod total_tests {
 
-    use crate::evi::evi1001::api_router::ingestion::summary_total;
     use crate::evi::evi1001::sql_service::storage::EventSummary;
 
     #[test]
@@ -614,7 +603,12 @@ mod total_tests {
                 total: 3,
             },
         ];
-        assert_eq!(summary_total(&rows), Some(5));
+        assert_eq!(
+            crate::rpt::rpt1001::api_service::implementation::checked_count_total(
+                rows.iter().map(|row| row.total)
+            ),
+            Some(5)
+        );
     }
 
     #[cfg(test)]

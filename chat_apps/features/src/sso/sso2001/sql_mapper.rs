@@ -8,4 +8,10 @@ pub(crate) trait MemberSessionStore {
         &self,
         digest: &str,
     ) -> impl Future<Output = Result<Option<String>, Self::Error>> + Send;
+
+    fn renew(
+        &self,
+        digest: &str,
+        idle_seconds: i64,
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send;
 }

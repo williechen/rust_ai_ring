@@ -83,7 +83,7 @@
                     } catch (error) {
                         console.error("生活窗顯示重試失敗", error);
                         try {
-                            await invoke("report_pet_life_window_failure");
+                            await invoke("report_pet_life_window_failure", { instance: windowQuery.get("instance") });
                         } catch (reportError) {
                             console.error("控制台接收生活窗失敗通知時發生錯誤", reportError);
                         }
@@ -167,24 +167,37 @@
                 }, 8000);
             } else {
                 const recoveryNotices = new Map();
-                listen("pet-life-present-failed", ({ payload: id }) => {
-                    if (typeof id !== "string" || recoveryNotices.has(id)) return;
+                const dismissRecovery = (id, instance) => {
+                    const current = recoveryNotices.get(id);
+                    if (current?.instance !== instance) return;
+                    current.notice.remove();
+                    recoveryNotices.delete(id);
+                };
+
+                listen("pet-life-closed", ({ payload: { id, instance } }) => {
+                    dismissRecovery(id, instance);
+                }).catch((error) => console.error("無法監聽生活窗關閉狀態", error));
+
+                listen("pet-life-present-failed", ({ payload: { id, instance, name } }) => {
+                    if (typeof id !== "string" || typeof instance !== "string") return;
+                    const previous = recoveryNotices.get(id);
+                    if (previous?.instance === instance) return;
+                    if (previous) dismissRecovery(id, previous.instance);
 
                     const notice = document.createElement("div");
                     notice.className = "pet-life-recovery-notice";
                     notice.setAttribute("role", "alert");
 
                     const message = document.createElement("p");
-                    message.textContent = "這隻寵物的生活窗無法顯示，請先回籠再試。";
+                    message.textContent = `「${name}」的生活窗無法顯示，請先回籠再試。`;
                     const cage = document.createElement("button");
                     cage.type = "button";
                     cage.textContent = "回籠失敗的寵物";
                     cage.addEventListener("click", async () => {
                         cage.disabled = true;
                         try {
-                            await window.cageSavedPetById(id);
-                            notice.remove();
-                            recoveryNotices.delete(id);
+                            await invoke("recover_pet_life_window", { id, instance });
+                            dismissRecovery(id, instance);
                             window.dispatchEvent(new Event("pet-life-recovered"));
                         } catch (error) {
                             message.textContent = "暫時無法回籠，請重試。";
@@ -193,7 +206,7 @@
                         }
                     });
                     notice.append(message, cage);
-                    recoveryNotices.set(id, notice);
+                    recoveryNotices.set(id, { instance, notice });
                     document.body.append(notice);
                 }).catch((error) => console.error("無法監聽生活窗顯示狀態", error));
             }

@@ -213,7 +213,7 @@ pub(crate) async fn delete_pet(
         return Err("請先在互動將寵物回籠，再刪除".into());
     }
     store.delete_closed_profile(&id, &expected_name).await?;
-    app.state::<crate::pwb::pwb2001::api_router::windows::Runtime>()
+    app.state::<crate::pwb::pwb2001::api_service::runtime::Runtime>()
         .remove(&id);
     Ok(())
 }
@@ -372,18 +372,12 @@ pub fn application(db: sqlx::SqlitePool) {
                             }
                         });
                     }
-                    tauri::WindowEvent::Destroyed => {
-                        window
-                            .app_handle()
-                            .state::<crate::pwb::pwb2001::api_router::windows::Runtime>()
-                            .remove(&id);
-                    }
                     _ => {}
                 }
             }
         })
         .manage(Mutex::new(crate::common::domain::PetMachine::default()))
-        .manage(crate::pwb::pwb2001::api_router::windows::Runtime::default())
+        .manage(crate::pwb::pwb2001::api_service::runtime::Runtime::default())
         .manage(StartupRestoreFailures::default())
         .manage(crate::pcm::pcm2003::api_router::chat::AiState::new(
             Arc::new(MockChatModel),
@@ -583,6 +577,7 @@ pub fn application(db: sqlx::SqlitePool) {
                     crate::pwb::pwb2001::api_router::windows::open_saved_pet,
                     crate::pwb::pwb2001::api_router::windows::present_pet_life_window,
                     crate::pwb::pwb2001::api_router::windows::report_pet_life_window_failure,
+                    crate::pwb::pwb2001::api_router::windows::recover_pet_life_window,
                     crate::pwb::pwb2001::api_router::windows::get_saved_pet_state,
                     crate::pwb::pwb2001::api_router::windows::send_saved_pet_command,
                     crate::pwb::pwb2001::api_router::windows::cage_saved_pet,
@@ -755,7 +750,7 @@ pub(crate) mod roam {
 
         fn state(&self, id: &str) -> Result<PetState, String> {
             self.0
-                .state::<windows::Runtime>()
+                .state::<crate::pwb::pwb2001::api_service::runtime::Runtime>()
                 .snapshot(id)
                 .map(|s| s.state)
         }
@@ -780,7 +775,7 @@ pub(crate) mod roam {
         };
         let store = desktop
             .0
-            .state::<crate::pcm::pcm2001::api_router::store::PetStore>()
+            .state::<crate::pwb::pwb2001::api_service::runtime::Runtime>()
             .inner()
             .clone();
         let id = id.to_owned();
@@ -798,7 +793,7 @@ pub(crate) mod roam {
 
         fn state(&self, id: &str) -> Option<PetState> {
             self.0
-                .state::<windows::Runtime>()
+                .state::<crate::pwb::pwb2001::api_service::runtime::Runtime>()
                 .snapshot(id)
                 .ok()
                 .map(|s| s.state)

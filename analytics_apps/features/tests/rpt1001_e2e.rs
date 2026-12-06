@@ -474,6 +474,18 @@ async fn rpt1001_e2e_004_invalid_text_is_correctable_without_scope_loss_or_cooki
         "單日報表保留來源與模糊文字",
         "const p=new URL(location.href).searchParams;return p.get('source')==='desktop_pet'&&p.get('event_type')==='SLEEP'&&p.get('start')==='2026-11-27'&&p.get('end')==='2026-11-28'&&p.get('page')==='1'&&p.get('page_size')==='25'&&document.body.textContent.includes('1 筆已提交事件');",
     );
+    b.go("http://127.0.0.1:3100/dashboard?source=desktop_pet&event_type=SLEEP&start=2026-11-24&end=2026-11-26");
+    b.click(".daily-report details summary");
+    b.click(zero_toggle);
+    b.until(
+        "啟用只顯示有事件的日期後說明本範圍零筆",
+        "return document.querySelector('.daily-no-events')?.checkVisibility()===true;",
+    );
+    b.click(zero_toggle);
+    b.until(
+        "重新顯示零值列且隱藏提示",
+        "return document.querySelector('.daily-no-events')?.checkVisibility()===false&&document.querySelector('.daily-report details tbody tr')?.checkVisibility()===true;",
+    );
     b.go("http://127.0.0.1:3100/dashboard?source=desktop_pet&event_type=SL%00EEP&page_size=25&start=2026-11-20");
     b.until(
         "NUL提供可修正草稿",

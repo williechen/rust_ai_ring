@@ -107,3 +107,11 @@ a { color:var(--analytics-accent); }
 .daily-report #report-hide-zero-days:checked ~ table .daily-empty-date {
     display: none;
 }
+
+.daily-report .daily-no-events {
+    display: none;
+}
+
+.daily-report #report-hide-zero-days:checked ~ .daily-no-events {
+    display: block;
+}

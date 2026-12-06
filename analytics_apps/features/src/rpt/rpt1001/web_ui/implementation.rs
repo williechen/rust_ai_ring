@@ -125,7 +125,8 @@ pub(crate) fn DailyChart(report: DailyChartView, can_export: bool) -> impl IntoV
         .unwrap_or(0)
         .max(1);
 
-    let unknowable = report.unknown_dates > 0 && report.points.iter().all(|row| row.count == 0);
+    let has_daily_events = report.points.iter().any(|row| row.count > 0);
+    let unknowable = report.unknown_dates > 0 && !has_daily_events;
 
     let caption = format!(
         "{} 至 {}（迄日不含）· UTC · 依事件發生日期",
@@ -174,6 +175,11 @@ pub(crate) fn DailyChart(report: DailyChartView, can_export: bool) -> impl IntoV
                 <summary>"每日數據明細"</summary>
                 <input id="report-hide-zero-days" type="checkbox" />
                 <label for="report-hide-zero-days">"只顯示有事件的日期"</label>
+                {(!has_daily_events).then(|| view! {
+                    <p class="daily-no-events">
+                        {if unknowable { "目前沒有可按日期統計的事件。" } else { "此日期範圍沒有事件。" }}
+                    </p>
+                })}
                 <table>
                     <thead>
                         <tr>

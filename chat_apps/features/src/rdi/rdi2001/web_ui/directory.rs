@@ -325,6 +325,15 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
                                 }
                             }>"重試"</button>
                         <Show when=move || has_snapshot.get()>
+                            <p class="directory-snapshot-query">
+                                {move || submitted.with(|value| {
+                                    if value.is_empty() {
+                                        "目前顯示上次成功的結果（無文字條件）".to_owned()
+                                    } else {
+                                        format!("目前顯示上次成功查詢「{value}」的結果")
+                                    }
+                                })}
+                            </p>
                             <button class="directory-secondary directory-restore-query"
                                 type="button"
                                 on:click=move |_| {

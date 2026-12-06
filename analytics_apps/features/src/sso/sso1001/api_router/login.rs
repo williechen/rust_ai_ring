@@ -519,7 +519,9 @@ async fn dashboard(
             .collect::<Vec<_>>(),
         Err(_) => return unavailable(),
     };
-    let Some(total) = crate::evi::evi1001::api_router::ingestion::summary_total(&rows) else {
+    let Some(total) = crate::rpt::rpt1001::api_service::implementation::checked_count_total(
+        rows.iter().map(|row| row.total),
+    ) else {
         return unavailable();
     };
 

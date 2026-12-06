@@ -160,6 +160,10 @@ async fn rdi2001_e2e_001_search_enter_respects_ime_modifiers_and_category(pool: 
         "房間查詢失敗顯示還原入口",
         "return !!document.querySelector('.directory-restore-query');",
     );
+    b.until(
+        "失敗期間顯示快照的成功查詢文字",
+        "return document.querySelector('.directory-snapshot-query')?.textContent.includes('Rust乙')&&document.querySelector('#directory-query').value==='無法完成的查詢';",
+    );
     b.click(".directory-restore-query");
     b.until("還原上次成功查詢且不送出新請求", "return window.failedRoomRequests===1&&!document.querySelector('.directory-error')&&document.querySelector('#directory-query').value==='Rust乙'&&document.querySelector('.room-card h3')?.textContent.includes('Rust乙')&&document.querySelector('[data-category=rdi_keyboard]')?.getAttribute('aria-pressed')==='true';");
     b.act_once("window.fetch=window.originalFetch;", json!([]));
