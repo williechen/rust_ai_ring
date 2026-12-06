@@ -496,32 +496,31 @@ async fn dashboard(
             return unavailable();
         }
     };
-    let rows = crate::rpt::rpt1001::api_service::implementation::read(
-        &crate::rpt::rpt1001::sql_service::summary::PgFilteredSummary {
-            pool: state.pool.clone(),
-            start: daily.requested_start.clone(),
-            end: daily.requested_end.clone(),
-        },
-        source,
-        kind,
-    )
-    .await;
-    let rows = match rows {
-        Ok(v) => v
-            .into_iter()
-            .map(
-                |r| crate::evi::evi1001::sql_service::storage::EventSummary {
-                    source_app: r.source_app,
-                    event_type: r.event_type,
-                    total: r.total,
-                },
-            )
-            .collect::<Vec<_>>(),
-        Err(_) => return unavailable(),
+    let Ok(Some((rows, total))) =
+        crate::rpt::rpt1001::api_service::implementation::read_dashboard_summary(
+            &crate::rpt::rpt1001::sql_service::summary::PgFilteredSummary {
+                pool: state.pool.clone(),
+                start: daily.requested_start.clone(),
+                end: daily.requested_end.clone(),
+            },
+            source,
+            kind,
+        )
+        .await
+    else {
+        return unavailable();
     };
-    let Some(total) = crate::rpt::rpt1001::api_service::implementation::checked_count_total(
-        rows.iter().map(|row| row.total),
-    ) else {
+    let rows = rows
+        .into_iter()
+        .map(
+            |row| crate::evi::evi1001::sql_service::storage::EventSummary {
+                source_app: row.source_app,
+                event_type: row.event_type,
+                total: row.total,
+            },
+        )
+        .collect::<Vec<_>>();
+    {
         return unavailable();
     };
 

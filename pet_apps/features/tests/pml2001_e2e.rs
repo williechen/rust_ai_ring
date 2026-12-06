@@ -56,6 +56,24 @@ async fn pml2001_e2e_001_idle_eligibility_five_minutes_then_random_five_to_fifte
     );
     b.click(".pet-workspace .control-primary");
     b.until("出籠","return document.querySelector('.pet-workspace .pet-status-chip').textContent.includes('已出籠');");
+    b.act_once(
+        r#"const label=arguments[0];
+        window.testLifeVisible=false;
+        const observe=async ()=>{
+            const windows=await window.__TAURI__.window.getAllWindows();
+            const life=windows.find(candidate=>candidate.label===label);
+            if (life && await life.isVisible()) window.testLifeVisible=true;
+            else setTimeout(observe,50);
+        };
+        observe();"#,
+        json!([format!("pet-{}", a.id.replace('-', ""))]),
+    );
+    b.until("生活窗原生可見", "return window.testLifeVisible===true;");
+    b.act_once("const button=[...document.querySelectorAll('.pet-workspace button')].find(n=>n.textContent.trim()==='找回生活窗'); button.click();", json!([]));
+    b.until(
+        "找回生活窗的 IPC 回報後，控制台顯示操作確認",
+        "return document.querySelector('.pet-find-feedback')?.textContent.includes('已請系統顯示生活窗');",
+    );
     let invoke = |cmd: &str, args: serde_json::Value| {
         let key = format!("nativeResult_{}", uuid::Uuid::new_v4());
         b.act_once("const key=arguments[2];window[key]={pending:true};window.__TAURI__.core.invoke(arguments[0],arguments[1]).then(v=>window[key]={ok:v},e=>window[key]={error:String(e)});",json!([cmd,args,key]));

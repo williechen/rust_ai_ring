@@ -458,11 +458,15 @@ async fn rpt1001_e2e_004_invalid_text_is_correctable_without_scope_loss_or_cooki
         "切換後只顯示有事件的日期",
         "const rows=[...document.querySelectorAll('.daily-report details tbody tr')]; const shown=rows.filter(row=>getComputedStyle(row).display!=='none'); return rows.length>1&&shown.length===1&&!!shown[0].querySelector('[data-report-day=\"2026-11-27\"]');",
     );
+    b.until(
+        "切換後說明實際隱藏的零事件日期筆數",
+        "const rows=document.querySelectorAll('.daily-report details .daily-empty-date'); const note=document.querySelector('.daily-hidden-date-count'); return rows.length>0&&note?.checkVisibility()&&note.textContent.includes(String(rows.length));",
+    );
     assert_eq!(b.read("return location.href;", json!([])), url);
     b.click(zero_toggle);
     b.until(
         "關閉切換後恢復零事件日期",
-        "return [...document.querySelectorAll('.daily-report details tbody tr')].filter(row=>getComputedStyle(row).display!=='none').length>1;",
+        "return [...document.querySelectorAll('.daily-report details tbody tr')].filter(row=>getComputedStyle(row).display!=='none').length>1&&document.querySelector('.daily-hidden-date-count')?.checkVisibility()===false;",
     );
     let table_day = ".daily-report details tbody a[data-report-day='2026-11-27']";
     b.until(

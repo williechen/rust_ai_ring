@@ -150,6 +150,8 @@ pub(crate) fn ActivityWorkspace(
     let status = ArcRwSignal::new(None::<crate::common::web::bridge::ActivityStatus>);
     let error = ArcRwSignal::new(None::<String>);
 
+    let find_confirmed = RwSignal::new(false);
+
     let action = Callback::new({
         let (status, error) = (status.clone(), error.clone());
         move |choice: ActivityAction| {
@@ -158,27 +160,35 @@ pub(crate) fn ActivityWorkspace(
             }
             set_busy.set(true);
             error.set(None);
+            if choice != Refresh {
+                find_confirmed.set(false);
+            }
             let id = id.clone();
             let (status, error) = (status.clone(), error.clone());
             spawn_local(async move {
                 let result = crate::pml::pml2001::web_service::control::activity(&id, choice).await;
                 match result {
-                    Ok(outcome) => match outcome.status {
-                        Ok(next) => {
-                            status.set(Some(next));
+                    Ok(outcome) => {
+                        if choice == Find && outcome.command_confirmed {
+                            find_confirmed.set(true);
                         }
-                        Err(message) => {
-                            status.set(None);
-                            let prefix = if outcome.command_confirmed {
-                                "操作已回報成功，狀態讀取失敗"
-                            } else {
-                                "狀態讀取失敗"
-                            };
-                            error.set(Some(format!(
-                                "{prefix}：{message}；請按更新活動確認，勿重送。"
-                            )));
+                        match outcome.status {
+                            Ok(next) => {
+                                status.set(Some(next));
+                            }
+                            Err(message) => {
+                                status.set(None);
+                                let prefix = if outcome.command_confirmed {
+                                    "操作已回報成功，狀態讀取失敗"
+                                } else {
+                                    "狀態讀取失敗"
+                                };
+                                error.set(Some(format!(
+                                    "{prefix}：{message}；請按更新活動確認，勿重送。"
+                                )));
+                            }
                         }
-                    },
+                    }
                     Err(message) => {
                         status.set(None);
                         error.set(Some(format!(
@@ -246,6 +256,9 @@ pub(crate) fn ActivityWorkspace(
                     disabled=ready.clone()
                     on:click=move |_| action.run(Find)
                 >"找回生活窗"</button>
+            </div>
+            <div class="pet-find-feedback" role="status">
+                {move || if find_confirmed.get() { "已請系統顯示生活窗" } else { "" }}
             </div>
             <crate::pml::pml2001::web_ui::implementation::NaturalActivity id=natural_id/>
             {move || error.get().map(|message| view! { <p class="control-error" role="alert">{message}</p> })}

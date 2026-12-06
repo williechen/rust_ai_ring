@@ -36,6 +36,16 @@ pub(crate) fn checked_count_total(totals: impl IntoIterator<Item = i64>) -> Opti
     })
 }
 
+/// 讀取報表列與頁面總數。來源回報負數或總數溢位時沒有可顯示的彙總。
+pub(crate) async fn read_dashboard_summary<S: SummaryStore>(
+    store: &S,
+    source: &str,
+    kind: &str,
+) -> Result<Option<(Vec<SummaryRow>, i64)>, S::Error> {
+    let rows = read(store, source, kind).await?;
+    Ok(checked_count_total(rows.iter().map(|row| row.total)).map(|total| (rows, total)))
+}
+
 fn csv_cell(value: &str) -> String {
     // 試算表可能把前置運算符號解讀為公式。
     let safe = if value

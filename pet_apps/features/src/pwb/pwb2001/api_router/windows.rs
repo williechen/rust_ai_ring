@@ -1,7 +1,9 @@
 use crate::pcm::pcm2001::api_router::store::PetStore;
 use crate::pcm::pcm2001::api_router::store::SavedPet;
 use crate::pml::pml2001::api_service::implementation::persist_then_apply;
+#[cfg(test)]
 use crate::pwb::pwb2001::api_service::position::centered_position;
+use crate::pwb::pwb2001::api_service::recovery::{RecoveryWindow, recover};
 use crate::pwb::pwb2001::api_service::runtime::{Runtime, RuntimeWindow};
 #[cfg(test)]
 use tauri::{PhysicalRect, PhysicalSize};
@@ -252,19 +254,43 @@ fn focus_life_window(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
     if !window.is_visible().map_err(|error| error.to_string())? {
         return Err("生活窗尚在載入，請稍後再試，或回籠後重試".into());
     }
-    let monitor = app
-        .primary_monitor()
-        .map_err(|e| e.to_string())?
-        .ok_or("找不到主螢幕")?;
-    let size = window.outer_size().map_err(|e| e.to_string())?;
-    let position = centered_position(monitor.work_area(), size);
     crate::pml::pml2001::api_service::implementation::roam::stop_for_pet(&name);
-    let result = window
-        .set_position(position)
-        .and_then(|_| window.show())
-        .and_then(|_| window.set_focus());
+    let result = recover(&LifeWindowRecovery(&window));
     crate::config::native::roam::spawn_for_pet(app.clone(), name);
     result.map_err(|e| format!("找回寵物失敗：{e}"))
+}
+
+struct LifeWindowRecovery<'a>(&'a tauri::WebviewWindow);
+
+impl RecoveryWindow for LifeWindowRecovery<'_> {
+    fn primary_work_area(&self) -> Result<Option<tauri::PhysicalRect<i32, u32>>, String> {
+        self.0
+            .primary_monitor()
+            .map(|monitor| monitor.map(|monitor| monitor.work_area().clone()))
+            .map_err(|error| error.to_string())
+    }
+
+    fn outer_size(&self) -> Result<tauri::PhysicalSize<u32>, String> {
+        self.0.outer_size().map_err(|error| error.to_string())
+    }
+
+    fn set_position(&self, position: tauri::PhysicalPosition<i32>) -> Result<(), String> {
+        self.0
+            .set_position(position)
+            .map_err(|error| error.to_string())
+    }
+
+    fn unminimize(&self) -> Result<(), String> {
+        self.0.unminimize().map_err(|error| error.to_string())
+    }
+
+    fn show(&self) -> Result<(), String> {
+        self.0.show().map_err(|error| error.to_string())
+    }
+
+    fn focus(&self) -> Result<(), String> {
+        self.0.set_focus().map_err(|error| error.to_string())
+    }
 }
 
 #[cfg(test)]

@@ -326,13 +326,23 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
                             }>"重試"</button>
                         <Show when=move || has_snapshot.get()>
                             <p class="directory-snapshot-query">
-                                {move || submitted.with(|value| {
-                                    if value.is_empty() {
-                                        "目前顯示上次成功的結果（無文字條件）".to_owned()
-                                    } else {
-                                        format!("目前顯示上次成功查詢「{value}」的結果")
-                                    }
-                                })}
+                                {move || {
+                                    let selected = category.get();
+                                    let label = selected.as_ref().map_or_else(
+                                        || "全部分類".to_owned(),
+                                        |code| known_labels.with(|items| {
+                                            items.iter().find(|item| item.code == *code)
+                                                .map_or_else(|| code.clone(), |item| item.label.clone())
+                                        }),
+                                    );
+                                    submitted.with(|value| {
+                                        if value.is_empty() {
+                                            format!("目前顯示上次成功的結果（無文字條件，分類：{label}）")
+                                        } else {
+                                            format!("目前顯示上次成功查詢「{value}」的結果（分類：{label}）")
+                                        }
+                                    })
+                                }}
                             </p>
                             <button class="directory-secondary directory-restore-query"
                                 type="button"

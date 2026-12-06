@@ -108,10 +108,12 @@ a { color:var(--analytics-accent); }
     display: none;
 }
 
+.daily-report .daily-hidden-date-count,
 .daily-report .daily-no-events {
     display: none;
 }
 
+.daily-report #report-hide-zero-days:checked ~ .daily-hidden-date-count,
 .daily-report #report-hide-zero-days:checked ~ .daily-no-events {
     display: block;
 }
