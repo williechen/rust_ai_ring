@@ -94,7 +94,7 @@ async fn signup(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let member_id = uuid::Uuid::new_v4().to_string();
-    sqlx::query(
+    let inserted = sqlx::query(
         r#"INSERT INTO mbr_user (id
             ,user_acnt
             ,user_pd
@@ -107,16 +107,28 @@ async fn signup(
         ) VALUES (?1,?2,?3,?4,?5,'active',FALSE,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"#,
     )
     .bind(&member_id)
-    .bind(username)
+    .bind(&username)
     .bind(password_hash)
-    .bind(email)
-    .bind(display)
+    .bind(&email)
+    .bind(&display)
     .execute(&mut *tx)
-    .await
-    .map_err(|e| match e {
-        sqlx::Error::Database(ref db) if db.is_unique_violation() => StatusCode::CONFLICT,
-        _ => StatusCode::INTERNAL_SERVER_ERROR,
-    })?;
+    .await;
+    if let Err(error) = inserted {
+        if !matches!(&error, sqlx::Error::Database(db) if db.is_unique_violation()) {
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+        }
+        tx.rollback()
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let html =
+            crate::mbr::mbr2002::web_ui::pages::render_signup_conflict(username, email, display);
+        return Ok((
+            StatusCode::CONFLICT,
+            [("cache-control", "no-store")],
+            Html(html),
+        )
+            .into_response());
+    }
 
     sqlx::query("INSERT INTO mbr_user_role(user_id,role_id,created_at) VALUES(?1,'member-default',CURRENT_TIMESTAMP)")
         .bind(&member_id).execute(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;

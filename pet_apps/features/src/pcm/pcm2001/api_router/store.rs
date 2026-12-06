@@ -88,33 +88,7 @@ impl PetStore {
             .await
             .map_err(|_| "無法開始選取".to_owned())?;
 
-        let row: (String, String, String) = sqlx::query_as(
-            r#"SELECT id
-                ,name
-                ,species 
-            FROM pet_profile 
-            WHERE id=?1 
-                AND owner_id='local-owner'"#,
-        )
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| "無法查詢寵物".to_owned())?
-        .ok_or_else(|| "找不到可選的寵物".to_owned())?;
-
-        sqlx::query(
-            r#"INSERT INTO local_pet_selection(
-                    slot
-                    ,pet_id
-                ) VALUES(1,?1) 
-                ON CONFLICT(slot) 
-                DO UPDATE 
-                    SET pet_id=excluded.pet_id"#,
-        )
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| "無法儲存選取".to_owned())?;
+        let row = crate::pcm::pcm2001::sql_service::selection::read_and_record(&mut tx, id).await?;
 
         if legacy_activate {
             crate::pml::pml2001::sql_service::activity::set_caged_in(&mut tx, id, false).await?;

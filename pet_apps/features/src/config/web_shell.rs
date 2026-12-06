@@ -289,6 +289,7 @@ fn App() -> impl IntoView {
         }
     });
 
+    let new_pet_input = NodeRef::<leptos::html::Input>::new();
     let (startup_view, set_startup_view) = signal(false);
 
     view! {
@@ -380,13 +381,23 @@ fn App() -> impl IntoView {
                         view! { <crate::pml::pml2001::web_ui::implementation::ActivityWorkspace id busy=pets_busy set_busy=set_pets_busy page /> }
                     }} />
                 <Show when=move || management_pet_id.with(Option::is_none)>
-                    <p class="control-empty">
-                    {move || if saved_pets.with(Vec::is_empty) {
-                        "請先從管理區新增寵物。"
-                    } else {
-                        "請先選擇一隻寵物，查看目前活動。"
-                    }}
-                    </p>
+                    <Show when=move || saved_pets.with(Vec::is_empty)
+                        fallback=|| view! { <p class="control-empty">"請先選擇一隻寵物，查看目前活動。"</p> }>
+                        <div class="control-empty">
+                            <p>"建立第一隻寵物後，即可選取並出籠。"</p>
+                            <button id="pet-empty-create" type="button" disabled=pets_busy
+                                on:click=move |_| {
+                                    request_navigation.run(SettingsDestination::Page(ControlPage::Management));
+                                    leptos::leptos_dom::helpers::request_animation_frame(move || {
+                                        if page.get_untracked() == ControlPage::Management {
+                                            if let Some(input) = new_pet_input.get_untracked() {
+                                                let _ = input.focus();
+                                            }
+                                        }
+                                    });
+                                }>"前往新增寵物"</button>
+                        </div>
+                    </Show>
                 </Show>
 
                 <Show when=move || !startup_failures.get().is_empty() fallback=|| ()>
@@ -582,7 +593,7 @@ fn App() -> impl IntoView {
                         });
                 }>
                 <label>"寵物名稱"
-                    <input prop:value=move || new_pet_name.get()
+                    <input id="new-pet-name" node_ref=new_pet_input prop:value=move || new_pet_name.get()
                         on:keydown=move |event: leptos::ev::KeyboardEvent| {
                             if crate::common::web::keyboard::reserved_enter(&event.key(),event.is_composing(),event.key_code(),event.shift_key(),event.ctrl_key(),event.alt_key(),event.meta_key()) { event.prevent_default(); }
                         }

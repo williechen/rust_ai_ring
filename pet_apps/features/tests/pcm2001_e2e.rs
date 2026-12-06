@@ -34,7 +34,16 @@ async fn pcm2001_e2e_001_creation_preserves_next_name_draft_and_commits_once(
         "控制台就緒",
         "return !!document.querySelector('#pet-management-tab');",
     );
-    b.click("#pet-management-tab");
+    b.until("初次使用可從互動區開啟建立表單",
+        "return !document.querySelector('#pet-interaction').hidden && !!document.querySelector('#pet-empty-create');");
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM pet_profile")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(total, 0);
+    b.click("#pet-empty-create");
+    b.until("管理區已開啟且焦點在新增名稱",
+        "return !document.querySelector('#pet-management').hidden && document.activeElement===document.querySelector('#new-pet-name');");
     b.until(
         "管理區就緒",
         "return !document.querySelector('#pet-management').hidden;",

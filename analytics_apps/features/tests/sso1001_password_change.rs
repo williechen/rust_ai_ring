@@ -448,3 +448,59 @@ async fn duplicate_migration_stops_and_revocation_failure_rolls_back(pool: sqlx:
         );
     }
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn sso1001_integration_011_expired_password_form_allows_fresh_login_without_a_session(
+    pool: sqlx::PgPool,
+) {
+    analytics_features::sso::sso1001::api_router::bootstrap::initialize(
+        &pool,
+        "lesson-only-password".into(),
+    )
+    .await
+    .unwrap();
+    let login = send(
+        app(pool.clone()),
+        "/login",
+        Some("username=admin&password=lesson-only-password"),
+        None,
+    )
+    .await;
+    assert_eq!(login.status(), StatusCode::SEE_OTHER);
+    let c = cookie(&login);
+    sqlx::query("UPDATE uac_login_session SET expires_at=EXTRACT(EPOCH FROM NOW())::BIGINT - 1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for old_session in [Some(c.as_str()), None] {
+        let denied = send(app(pool.clone()), "/change-password", None, old_session).await;
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+        assert!(!denied.headers().contains_key(header::SET_COOKIE));
+        let denied = String::from_utf8(
+            axum::body::to_bytes(denied.into_body(), 16000)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(
+            denied.contains(r#"href="/login""#),
+            "改密有效憑證消失時須能回到登入：{denied}"
+        );
+        assert!(!denied.contains(r#"name="csrf""#));
+        assert!(!denied.contains(r#"action="/change-password""#));
+    }
+    assert_eq!(
+        send(app(pool.clone()), "/login", None, None).await.status(),
+        StatusCode::OK
+    );
+    let relogin = send(
+        app(pool),
+        "/login",
+        Some("username=admin&password=lesson-only-password"),
+        None,
+    )
+    .await;
+    assert_eq!(relogin.status(), StatusCode::SEE_OTHER);
+    assert_eq!(relogin.headers()[header::LOCATION], "/change-password");
+}

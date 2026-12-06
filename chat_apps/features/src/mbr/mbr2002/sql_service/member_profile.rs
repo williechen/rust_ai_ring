@@ -22,3 +22,53 @@ pub async fn requires_password_change(
         .fetch_one(pool)
         .await
 }
+
+const PERMISSION: &str = r#"SELECT EXISTS(
+    SELECT 1
+    FROM mbr_perm p
+    JOIN mbr_user u
+        ON u.id=?1
+    WHERE p.id=?2
+        AND p.perm_status='active'
+        AND u.user_status='active'
+        AND NOT EXISTS(
+            SELECT 1
+            FROM mbr_user_perm x
+            WHERE x.user_id=u.id
+                AND x.perm_id=p.id
+                AND x.perm_filter='deny'
+        )
+        AND (
+            EXISTS(
+                SELECT 1
+                FROM mbr_user_perm x
+                WHERE x.user_id=u.id
+                    AND x.perm_id=p.id
+                    AND x.perm_filter='allow'
+            )
+            OR EXISTS(
+                SELECT 1
+                FROM mbr_user_role ur
+                JOIN mbr_role r
+                    ON r.id=ur.role_id
+                JOIN mbr_role_perm rp
+                    ON rp.role_id=r.id
+                    AND rp.perm_id=p.id
+                WHERE ur.user_id=u.id
+                    AND r.role_status='active'
+            )
+        )
+    )"#;
+
+/// 依目前執行器查詢會員操作權限，支援在既有變更交易內重驗。
+pub(crate) async fn is_allowed<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    user: &str,
+    action: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(PERMISSION)
+        .bind(user)
+        .bind(action)
+        .fetch_one(executor)
+        .await
+}

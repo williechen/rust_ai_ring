@@ -55,8 +55,51 @@ async fn signup_completes_without_automatic_login_or_navigation() {
     assert!(html.contains(r#"href="/""#));
     assert!(!html.to_lowercase().contains(r#"http-equiv="refresh""#));
     assert!(!html.contains("<script"));
-    let duplicate=app.oneshot(Request::post("/signup").header("origin","http://127.0.0.1:3000").header("content-type","application/x-www-form-urlencoded").body(Body::from("username=DAY24&email=other%40example.test&display_name=Learner&password=lesson-only-password")).unwrap()).await.unwrap();
+    let duplicate=app.clone().oneshot(Request::post("/signup").header("origin","http://127.0.0.1:3000").header("content-type","application/x-www-form-urlencoded").body(Body::from("username=DAY24&email=other%40example.test&display_name=Learner&password=lesson-only-password")).unwrap()).await.unwrap();
     assert_eq!(duplicate.status(), StatusCode::CONFLICT);
+    let cache = duplicate.headers().get("cache-control").cloned();
+    assert!(!duplicate.headers().contains_key("set-cookie"));
+    let html = String::from_utf8(
+        to_bytes(duplicate.into_body(), 1_000_000)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(
+        html.contains(r#"action="/signup""#),
+        "衝突後須可在同一表單重新送出"
+    );
+    assert_eq!(
+        cache
+            .and_then(|v| v.to_str().ok().map(str::to_owned))
+            .as_deref(),
+        Some("no-store")
+    );
+    assert!(html.contains("帳號或 Email 已被使用"));
+    assert!(html.contains(r#"value="other@example.test""#));
+    assert!(!html.contains("lesson-only-password"), "不得回填原密碼");
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM mbr_user WHERE user_acnt COLLATE NOCASE='day24'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(count, 1);
+    let corrected = app.oneshot(
+        Request::post("/signup")
+            .header("origin", "http://127.0.0.1:3000")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from("username=learner_retry&email=other%40example.test&display_name=Learner&password=lesson-only-password"))
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(corrected.status(), StatusCode::SEE_OTHER);
+    assert_eq!(corrected.headers()["location"], "/signup/complete");
+    let retry_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM mbr_user WHERE user_acnt='learner_retry'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(retry_count, 1);
 }
 
 #[tokio::test]

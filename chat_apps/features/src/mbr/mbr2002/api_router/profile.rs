@@ -22,43 +22,6 @@ pub const ROOM: &str = "member-room-create";
 pub const PROFILE: &str = "member-profile-update";
 pub const PASSWORD: &str = "member-password-update";
 
-const PERMISSION: &str = r#"SELECT EXISTS(
-    SELECT 1 
-    FROM mbr_perm p 
-    JOIN mbr_user u 
-        ON u.id=?1
-    WHERE p.id=?2 
-        AND p.perm_status='active' 
-        AND u.user_status='active'
-        AND NOT EXISTS(
-            SELECT 1 
-            FROM mbr_user_perm x 
-            WHERE x.user_id=u.id 
-                AND x.perm_id=p.id 
-                AND x.perm_filter='deny'
-        )
-        AND (
-            EXISTS(
-                SELECT 1 
-                FROM mbr_user_perm x 
-                WHERE x.user_id=u.id 
-                    AND x.perm_id=p.id 
-                    AND x.perm_filter='allow'
-            )
-            OR EXISTS(
-                SELECT 1 
-                FROM mbr_user_role ur 
-                JOIN mbr_role r 
-                    ON r.id=ur.role_id
-                JOIN mbr_role_perm rp 
-                    ON rp.role_id=r.id 
-                    AND rp.perm_id=p.id
-                WHERE ur.user_id=u.id 
-                    AND r.role_status='active'
-            )
-        )
-    )"#;
-
 fn db_error(e: sqlx::Error) -> StatusCode {
     match e {
         sqlx::Error::Database(d) if d.is_unique_violation() => StatusCode::CONFLICT,
@@ -84,10 +47,7 @@ fn verify_csrf(headers: &HeaderMap, operation: &str, value: &str) -> Result<(), 
 }
 
 pub async fn allowed(pool: &SqlitePool, user: &str, action: &str) -> Result<bool, StatusCode> {
-    sqlx::query_scalar(PERMISSION)
-        .bind(user)
-        .bind(action)
-        .fetch_one(pool)
+    crate::mbr::mbr2002::sql_service::member_profile::is_allowed(pool, user, action)
         .await
         .map_err(db_error)
 }
@@ -120,12 +80,10 @@ async fn transaction_user(
 ) -> Result<(String, String), StatusCode> {
     let row:Option<(String,String,bool)>=sqlx::query_as("SELECT u.id,u.user_pd,u.is_init_pd FROM mbr_user u JOIN mbr_session s ON s.mbr_user_id=u.id WHERE s.token_hash=?1 AND s.expires_at>unixepoch() AND u.user_status='active'").bind(token_digest(&raw(headers)?)).fetch_optional(&mut **tx).await.map_err(db_error)?;
     let (id, hash, initial) = row.ok_or(StatusCode::UNAUTHORIZED)?;
-    let permit: bool = sqlx::query_scalar(PERMISSION)
-        .bind(&id)
-        .bind(action)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(db_error)?;
+    let permit =
+        crate::mbr::mbr2002::sql_service::member_profile::is_allowed(&mut **tx, &id, action)
+            .await
+            .map_err(db_error)?;
     if !permit || (initial && action != PASSWORD) {
         return Err(StatusCode::FORBIDDEN);
     }

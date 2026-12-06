@@ -86,6 +86,13 @@ pub(crate) async fn require(
             ))
             .into_response();
         }
+        Err(StatusCode::UNAUTHORIZED)
+            if page == "/change-password" && request.method() == Method::GET =>
+        {
+            let html =
+                crate::sso::sso1001::web_ui::implementation::render_password_login_required();
+            return (StatusCode::UNAUTHORIZED, axum::response::Html(html)).into_response();
+        }
         Err(e) => return e.into_response(),
     };
     if restricted && page != "/change-password" {

@@ -9,6 +9,14 @@ pub struct IngestTokens {
 }
 
 impl IngestTokens {
+    /// 建立兩個各自獨立的接收憑證，設定有誤時只回傳通用錯誤。
+    pub fn new(chat: String, pet: String) -> Result<Self, &'static str> {
+        if chat.is_empty() || pet.is_empty() || chat == pet || chat.len() > 512 || pet.len() > 512 {
+            return Err("來源憑證設定不合法");
+        }
+        Ok(Self { chat, pet })
+    }
+
     pub(crate) fn authorized(&self, source: &str, header: &str) -> bool {
         let token = match source {
             "web_chat" => &self.chat,
