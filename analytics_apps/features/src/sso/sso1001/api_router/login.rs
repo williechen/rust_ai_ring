@@ -520,9 +520,6 @@ async fn dashboard(
             },
         )
         .collect::<Vec<_>>();
-    {
-        return unavailable();
-    };
 
     // 導覽連結依同一 Session 的即時來源權限決定，不能依畫面隱藏替代後端 ACL。
     let allow_chat = match require_source_session(&state, &headers, "web_chat").await {

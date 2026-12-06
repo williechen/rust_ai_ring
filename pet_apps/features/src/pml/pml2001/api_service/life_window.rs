@@ -199,6 +199,8 @@ mod lifecycle_lock_tests {
         let first = lifecycle_guard().await;
         assert!(LIFECYCLE.try_lock().is_err());
         drop(first);
-        assert!(LIFECYCLE.try_lock().is_ok());
+        let _second = tokio::time::timeout(std::time::Duration::from_secs(5), lifecycle_guard())
+            .await
+            .expect("釋放第一個操作後，下一個操作應可取得生命週期鎖");
     }
 }
