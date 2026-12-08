@@ -39,6 +39,7 @@ pub fn Navigation(pages: Vec<NavigationPage>) -> impl IntoView {
                     {pages.into_iter().map(|(id, page)| {
                         let href = match page.path.as_str() {
                             "/dashboard" | "/accounts/new" | "/change-password" => Some(page.path.clone()),
+                            crate::sdm::sdm1001::PAGE_PATH => Some(page.path.clone()),
                             _ => None,
                         };
                         view! {

@@ -1,0 +1,81 @@
+use super::web_dto::SourcePage;
+use crate::common::web::management::ManagementShell;
+use crate::sam::sam1001::web_ui::navigation::NavigationPage;
+use leptos::prelude::*;
+
+pub(super) fn render_catalog(
+    data: SourcePage,
+    pages: Vec<NavigationPage>,
+    logout_csrf: String,
+) -> String {
+    let rows_empty = data.rows.is_empty();
+    let rows = data
+        .rows
+        .into_iter()
+        .map(|row| {
+            view! {
+                <tr id=row.anchor>
+                    <td>{row.name}</td><td><code>{row.code}</code></td>
+                    <td>{row.registrant}</td><td>"已登錄／未配對"</td>
+                </tr>
+            }
+        })
+        .collect_view();
+    let page = view! {
+        <html lang="zh-Hant">
+            <head>
+                <meta charset="utf-8"/>
+                <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                <title>"來源清單與登錄"</title>
+                <style data-project-style="analytics">{include_str!("../../../assets/server/css/dashboard.css")}</style>
+                <style>{".source-table{overflow:auto;max-width:100%}.source-table table{width:100%;border-collapse:collapse}.source-table th,.source-table td{padding:.5rem;text-align:start;border-bottom:1px solid #dbe1eb;overflow-wrap:anywhere}.source-table tr:target{background:#efedff}.source-register label{display:block;margin:.7rem 0}.source-register input{display:block;width:min(100%,22rem)}"}</style>
+            </head>
+            <body>
+                <ManagementShell pages logout_csrf>
+                    <h2>"來源清單與登錄"</h2>
+                    {data.notice.map(|msg| view!{<p role="alert" id="source-registration-error">{msg}</p>})}
+                    <section aria-labelledby="source-list-heading">
+                        <h3 id="source-list-heading">"已登錄來源"</h3>
+                        {rows_empty.then(||view! {<p id="sources-empty">"目前沒有可見的登錄來源。"</p>})}
+                        <div class="source-table" role="region" aria-label="已登錄來源" tabindex="0">
+                            <table id="source-registry">
+                                <thead><tr><th scope="col">"名稱"</th><th scope="col">"代碼"</th><th scope="col">"登錄人"</th><th scope="col">"狀態"</th></tr></thead>
+                                <tbody>{rows}</tbody>
+                            </table>
+                        </div>
+                    </section>
+                    {data.register.map(|form| view! {
+                        <section aria-labelledby="source-register-heading">
+                            <h3 id="source-register-heading">"登錄來源"</h3>
+                            <p id="source-code-hint">"來源代碼區分大小寫，同一登錄人不能重複。登錄不會發放金鑰或開通上報。"</p>
+                            <form class="source-register" id="register-source" method="post" action=super::PAGE_PATH>
+                                <input type="hidden" name="csrf" value=form.csrf/>
+                                <label>"名稱"<input name="display_name" required maxlength="100" value=form.entered_name/></label>
+                                <label>"代碼"<input name="source_code" required maxlength="64" autocomplete="off" aria-describedby="source-code-hint" value=form.entered_code/></label>
+                                <button type="submit">"登錄"</button>
+                            </form>
+                        </section>
+                    })}
+                </ManagementShell>
+            </body>
+        </html>
+    };
+    format!("<!doctype html>{}", page.to_html())
+}
+
+pub(super) fn render_notice(
+    title: &'static str,
+    message: &'static str,
+    action: &'static str,
+) -> String {
+    format!(
+        "<!doctype html>{}",
+        view! {
+            <html lang="zh-Hant">
+                <head><meta charset="utf-8"/><title>{title}</title></head>
+                <body><main><h1>{title}</h1><p>{message}</p><a href=action>"返回"</a></main></body>
+            </html>
+        }
+        .to_html()
+    )
+}

@@ -200,7 +200,24 @@ async fn upgrade_from_exact_f6_migrations_preserves_checksums_and_deny(pool: sql
     let viewer_update:i64=sqlx::query_scalar("SELECT count(*) FROM uac_role_acl WHERE role_id='analytics-viewer' AND acl_id='analytics-password-update'").fetch_one(&pool).await.unwrap();
     assert_eq!(viewer_update, 0);
     let definitions:(i64,i64)=sqlx::query_as("SELECT count(*) FILTER(WHERE acl_category='page'),count(*) FILTER(WHERE acl_category='action') FROM uac_acl").fetch_one(&pool).await.unwrap();
-    assert_eq!(definitions, (12, 48));
+    // 保留原來 12 個頁面與 48 個動作，再單獨確認新來源樹只有一頁、三項授權。
+    assert_eq!(definitions, (13, 51));
+    let original:(i64,i64)=sqlx::query_as(
+        "SELECT count(*) FILTER(WHERE acl_category='page'),count(*) FILTER(WHERE acl_category='action') FROM uac_acl WHERE id <> 'analytics-source-registry' AND acl_parent_id IS DISTINCT FROM 'analytics-source-registry'"
+    ).fetch_one(&pool).await.unwrap();
+    assert_eq!(original, (12, 48));
+    let source_grants:Vec<(String,String)>=sqlx::query_as(
+        "SELECT a.acl_category,a.acl_path FROM uac_role_acl g JOIN uac_acl a ON a.id=g.acl_id WHERE g.role_id='analytics-admin' AND (a.id='analytics-source-registry' OR a.acl_parent_id='analytics-source-registry') ORDER BY a.acl_category,a.acl_path"
+    ).fetch_all(&pool).await.unwrap();
+    assert_eq!(
+        source_grants,
+        vec![
+            ("action".into(), "create".into()),
+            ("action".into(), "read".into()),
+            ("action".into(), "read-all".into()),
+            ("page".into(), "/sources".into()),
+        ]
+    );
     let grants:i64=sqlx::query_scalar("SELECT count(*) FROM uac_role_acl WHERE role_id='analytics-admin' AND (acl_id IN('analytics-roles','analytics-acls') OR acl_id IN(SELECT id FROM uac_acl WHERE acl_parent_id IN('analytics-roles','analytics-acls')))").fetch_one(&pool).await.unwrap();
     assert_eq!(grants, 10);
     std::fs::remove_dir_all(dir).unwrap();

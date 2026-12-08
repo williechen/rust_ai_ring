@@ -41,6 +41,7 @@ impl Crud {
 // 由伺服器將實際協定操作對應至權限，呼叫者不能自行指定權限名稱。
 fn operation(route: &str, method: &Method) -> Option<Crud> {
     match (route, method) {
+        (crate::sdm::sdm1001::PAGE_PATH, &Method::POST) => Some(Crud::Create),
         ("/accounts", &Method::POST) => Some(Crud::Create),
         ("/accounts/{id}/sources", &Method::POST) => Some(Crud::Update),
         ("/accounts/{id}/disable", &Method::POST) => Some(Crud::Delete),
@@ -69,6 +70,7 @@ pub(crate) async fn require(
         }
         "/change-password" => "/change-password",
         "/settings/session" => "/settings/session",
+        crate::sdm::sdm1001::PAGE_PATH => crate::sdm::sdm1001::PAGE_PATH,
         "/api/v1/events/{source}/summary"
         | "/api/v1/events/{source}/summary/{event_type}"
         | "/api/v1/events/{source}/export.csv" => route,
