@@ -156,6 +156,7 @@ fn AuthNavigation(
     view! {
         <nav aria-label="主要導覽">
             <a href="/" rel="external">"聊天室"</a>
+            <a href="/admin/login" rel="external">"系統管理"</a>
             <a class="site-session" href=move || session_entry_display(state.get()).0 rel="external">
                 {move || session_entry_display(state.get()).1}
             </a>

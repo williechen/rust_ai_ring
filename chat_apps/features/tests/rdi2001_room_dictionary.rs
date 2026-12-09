@@ -162,7 +162,15 @@ async fn insert_room(pool: &SqlitePool, id: &str, category: &str) -> Result<(), 
 
 #[sqlx::test(migrations = false)]
 async fn upgrades_old_labels_and_rolls_back_unknown_values(pool: SqlitePool) {
-    let all = sqlx::migrate!("./migrations");
+    // 本案例保護原種類遷移的精確一步；後續功能另驗整庫升級。
+    let migrations = sqlx::migrate!("./migrations");
+    let all = Migrator::with_migrations(
+        migrations
+            .iter()
+            .filter(|m| m.version <= 20261109070000)
+            .cloned()
+            .collect(),
+    );
     let old = Migrator::with_migrations(
         all.iter()
             .filter(|m| m.version <= 20261105060000)

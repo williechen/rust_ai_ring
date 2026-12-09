@@ -22,6 +22,30 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
 
     crate::common::database::migrate(&db).await?;
 
+    #[cfg(feature = "ssr")]
+    let admin_routes = {
+        let admin_policy = crate::common::admin_web::AdminPolicy::load()?;
+        let bootstrap = crate::sso::sso1001::sql_service::SqliteAdminAuth(db.clone());
+        if crate::sso::sso1001::api_service::initialize(&bootstrap).await?
+            == crate::sso::sso1001::sql_mapper::BootstrapOutcome::Incompatible
+        {
+            return Err("既有管理庫缺少唯一管理員；不自動重設".into());
+        }
+        crate::sso::sso1001::api_router::routes(db.clone(), admin_policy.clone())
+            .merge(crate::sso::sso1002::api_router::routes(
+                db.clone(),
+                admin_policy.clone(),
+            ))
+            .merge(crate::mbr::mbr1001::api_router::routes(
+                db.clone(),
+                admin_policy,
+            ))
+            .layer(axum::extract::DefaultBodyLimit::max(8192))
+            .layer(axum::middleware::from_fn(
+                crate::common::admin_web::private_response,
+            ))
+    };
+
     let room_repository =
         Arc::new(crate::rom::rom2001::sql_service::rooms::SqliteRoomRepository::new(db.clone()));
     let message_repository = Arc::new(
@@ -96,8 +120,11 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(state)
         .merge(signup_routes)
         .merge(signin_routes)
-        .merge(logout_routes)
-        .fallback(crate::rdi::rdi2001::api_router::missing::missing_page);
+        .merge(logout_routes);
+
+    #[cfg(feature = "ssr")]
+    let app = app.merge(admin_routes);
+    let app = app.fallback(crate::rdi::rdi2001::api_router::missing::missing_page);
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
 
