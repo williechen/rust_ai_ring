@@ -7,7 +7,7 @@ use tauri::Emitter;
 use tauri::Manager;
 use tauri::State;
 
-struct WindowNotification<'a>(&'a tauri::AppHandle);
+pub(super) struct WindowNotification<'a>(pub(super) &'a tauri::AppHandle);
 impl ProfileNotification for WindowNotification<'_> {
     fn notify(&self, id: &str, p: &PetProfile) -> Result<(), String> {
         let label = crate::pwb::pwb2001::api_router::windows::label(id)?;

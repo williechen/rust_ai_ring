@@ -545,6 +545,10 @@ pub fn application(db: sqlx::SqlitePool) {
             let normal: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> =
                 Box::new(tauri::generate_handler![
                     crate::pcm::pcm2002::api_router::settings::load_pet_settings,
+                    crate::pcm::pcm2002::api_router::appearance::load_idle_settings,
+                    crate::pcm::pcm2002::api_router::appearance::preview_idle_appearance,
+                    crate::pcm::pcm2002::api_router::appearance::save_idle_appearance,
+                    crate::pcm::pcm2002::api_router::appearance::get_idle_appearance,
                     crate::pcm::pcm2002::api_router::settings::save_pet_settings,
                     crate::pcm::pcm2002::api_router::settings::save_pet_settings_checked,
                     crate::pcm::pcm2002::api_router::settings::resync_pet_settings,

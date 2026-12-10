@@ -511,3 +511,48 @@ pub async fn delete_pet(id: &str, expected_name: &str) -> Result<(), String> {
         .map_err(js_error)?;
     Ok(())
 }
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace=window,js_name=loadIdleSettings)]
+    fn load_idle_settings_js(id: &str) -> Promise;
+    #[wasm_bindgen(js_namespace=window,js_name=previewIdleAppearance)]
+    fn preview_idle_appearance_js(id: &str, input: JsValue) -> Promise;
+    #[wasm_bindgen(js_namespace=window,js_name=saveIdleAppearance)]
+    fn save_idle_appearance_js(change: JsValue) -> Promise;
+    #[wasm_bindgen(js_namespace=window,js_name=getIdleAppearance)]
+    fn get_idle_appearance_js() -> Promise;
+}
+
+pub async fn load_idle_settings(
+    id: &str,
+) -> Result<crate::pcm::pcm2002::api_dto::appearance::IdleSettings, String> {
+    let value = JsFuture::from(load_idle_settings_js(id))
+        .await
+        .map_err(js_error)?;
+    serde_wasm_bindgen::from_value(value).map_err(|_| "外觀設定格式錯誤".into())
+}
+pub async fn preview_idle_appearance(
+    id: &str,
+    input: JsValue,
+) -> Result<Option<crate::pcm::pcm2002::web_dto::IdleDraft>, String> {
+    let value = JsFuture::from(preview_idle_appearance_js(id, input))
+        .await
+        .map_err(js_error)?;
+    serde_wasm_bindgen::from_value(value).map_err(|_| "外觀預覽格式錯誤".into())
+}
+pub async fn save_idle_appearance(
+    change: &crate::pcm::pcm2002::api_dto::appearance::ChangeIdle,
+) -> Result<crate::pcm::pcm2002::api_dto::appearance::IdleSaved, String> {
+    let change = serde_wasm_bindgen::to_value(change).map_err(|_| "外觀儲存格式錯誤")?;
+    let value = JsFuture::from(save_idle_appearance_js(change))
+        .await
+        .map_err(js_error)?;
+    serde_wasm_bindgen::from_value(value).map_err(|_| "外觀儲存回應格式錯誤".into())
+}
+pub async fn get_idle_appearance() -> Result<Option<String>, String> {
+    let value = JsFuture::from(get_idle_appearance_js())
+        .await
+        .map_err(js_error)?;
+    serde_wasm_bindgen::from_value(value).map_err(|_| "待機外觀讀取格式錯誤".into())
+}

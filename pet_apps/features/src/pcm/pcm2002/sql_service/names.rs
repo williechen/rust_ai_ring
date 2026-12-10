@@ -155,6 +155,7 @@ impl PetNames for SqlitePetNames {
         let row: Option<(String, String, String)> = sqlx::query_as(
             r#"UPDATE pet_profile 
             SET name=?1
+                ,profile_revision=profile_revision+1
                 ,updated_at=CURRENT_TIMESTAMP
             WHERE id=?2 
                 AND owner_id='local-owner' 

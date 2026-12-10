@@ -49,6 +49,13 @@ async fn ledger(pool: &SqlitePool) -> Vec<(i64, Vec<u8>)> {
 #[tokio::test]
 async fn orphan_rolls_back_and_recovers_without_rewriting_old_data() {
     let (pool, all) = fixture(false).await;
+    // 此案例驗證字典單一升級；後續版本由各功能自己的升級測試驗證。
+    let all = Migrator::with_migrations(
+        all.iter()
+            .filter(|m| m.version <= 20261109073000)
+            .cloned()
+            .collect(),
+    );
     apply(
         &pool,
         "INSERT INTO codemap(id,category,code,value) VALUES('unrelated','species','roll','其他類別');

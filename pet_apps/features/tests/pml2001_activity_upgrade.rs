@@ -18,6 +18,7 @@ async fn old_database() -> (SqlitePool, Migrator) {
         .await
         .unwrap();
     let all = sqlx::migrate!("./migrations");
+    let all = through(&all, 20261109073000);
     through(&all, 20261018114025).run(&pool).await.unwrap();
     sqlx::query("INSERT INTO pet_owner(id,name) VALUES('local-owner','Owner')")
         .execute(&pool)
@@ -291,6 +292,7 @@ async fn activities(pool: &SqlitePool) -> Vec<(String, String, i64, i64, String,
 #[tokio::test]
 async fn dictionary_conversion_is_atomic_and_rejects_future_display_names() {
     let (pool, all) = old_database().await;
+    let all = through(&all, 20261109073000);
     through(&all, 20261108070000).run(&pool).await.unwrap();
     let before: Vec<(i64, Vec<u8>)> =
         sqlx::query_as("SELECT version,checksum FROM _sqlx_migrations ORDER BY version")

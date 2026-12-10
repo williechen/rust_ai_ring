@@ -72,6 +72,15 @@ pub fn PetSettingsEditor(
         RwSignal::new(crate::pcm::pcm2002::web_dto::implementation::SettingsDraft::default());
     let loaded = RwSignal::new(None::<String>);
 
+    #[cfg(target_arch = "wasm32")]
+    let idle = RwSignal::new(None::<crate::pcm::pcm2002::web_dto::IdleDraft>);
+    #[cfg(target_arch = "wasm32")]
+    let revision = RwSignal::new(0u32);
+    #[cfg(target_arch = "wasm32")]
+    let (available, set_available) = signal(false);
+    #[cfg(target_arch = "wasm32")]
+    let (custom, set_custom) = signal(false);
+
     let status = RwSignal::new("請先在管理區選擇寵物".to_string());
     let request = RwSignal::new(crate::pcm::pcm2002::api_dto::request::SettingsRequest::default());
     let reload = RwSignal::new(0u64);
@@ -82,6 +91,12 @@ pub fn PetSettingsEditor(
         let version = request.try_update(|r| r.begin(id.clone())).unwrap();
 
         loaded.set(None);
+        #[cfg(target_arch = "wasm32")]
+        {
+            idle.set(None);
+            set_available.set(false);
+            set_custom.set(false);
+        }
         confirm_reload.set(false);
         draft.set(crate::pcm::pcm2002::web_dto::implementation::SettingsDraft::default());
 
@@ -90,14 +105,27 @@ pub fn PetSettingsEditor(
             status.set("正在讀取設定…".into());
 
             spawn_local(async move {
-                let result = crate::common::web::bridge::load_pet_settings(&id).await;
+                #[cfg(target_arch = "wasm32")]
+                let result = bridge::load_idle_settings(&id)
+                    .await
+                    .map(|v| (v.profile, v.revision, v.available, v.custom_idle));
+                #[cfg(not(target_arch = "wasm32"))]
+                let result = bridge::load_pet_settings(&id)
+                    .await
+                    .map(|p| (p, 0u32, false, false));
                 if !request
                     .with_untracked(|r| r.accepts(version, &selected_id.get_untracked(), &id))
                 {
                     return;
                 }
                 match result {
-                    Ok(p) => {
+                    Ok((p, _revision, _available, _custom)) => {
+                        #[cfg(target_arch = "wasm32")]
+                        {
+                            revision.set(_revision);
+                            set_available.set(_available);
+                            set_custom.set(_custom);
+                        }
                         let incoming: Draft = p.into();
                         saved.set(incoming.clone());
                         draft.set(incoming);
@@ -114,17 +142,50 @@ pub fn PetSettingsEditor(
         }
     });
     Effect::new(move |_| {
-        dirty.set(loaded.get().is_some() && draft.get() != saved.get());
+        #[cfg(target_arch = "wasm32")]
+        let has_image = idle.with(Option::is_some);
+        #[cfg(not(target_arch = "wasm32"))]
+        let has_image = false;
+        dirty.set(loaded.get().is_some() && (draft.get() != saved.get() || has_image));
     });
     Effect::new(move |_| {
         let _ = discard_request.get();
         draft.set(saved.get_untracked());
+        #[cfg(target_arch = "wasm32")]
+        idle.set(None);
         confirm_reload.set(false);
     });
     Effect::new(move |_| {
         if navigation_pending.get() {
             confirm_reload.set(false);
         }
+    });
+    #[cfg(target_arch = "wasm32")]
+    let on_pick = Callback::new(move |event: leptos::ev::Event| {
+        let (Some(id), Some(input)) = (loaded.get_untracked(), event.target()) else {
+            return;
+        };
+        if busy.get_untracked() || selected_id.get_untracked().as_ref() != Some(&id) {
+            return;
+        }
+        let generation = request.with_untracked(|r| r.generation());
+        busy.set(true);
+        spawn_local(async move {
+            let result = bridge::preview_idle_appearance(&id, input.into()).await;
+            if !request.with_untracked(|r| r.accepts(generation, &selected_id.get_untracked(), &id))
+            {
+                return;
+            }
+            match result {
+                Ok(Some(value)) => {
+                    idle.set(Some(value));
+                    status.set("預覽已驗證；尚未儲存設定。".into());
+                }
+                Ok(None) => {}
+                Err(e) => status.set(format!("圖片未變更：{e}")),
+            }
+            busy.set(false);
+        });
     });
     let save = Callback::new(move |_: ()| {
         if busy.get_untracked() || confirm_reload.get_untracked() {
@@ -139,16 +200,59 @@ pub fn PetSettingsEditor(
         let version = request.with_untracked(|r| r.generation());
         let p = draft.get_untracked().profile();
         let expected = saved.get_untracked().profile();
+        #[cfg(target_arch = "wasm32")]
+        let asset = idle.get_untracked();
+        #[cfg(target_arch = "wasm32")]
+        let base_revision = revision.get_untracked();
         busy.set(true);
         status.set("正在儲存設定…".into());
         spawn_local(async move {
-            let result =
-                crate::common::web::bridge::save_pet_settings_checked(&id, &p, &expected).await;
+            #[cfg(target_arch = "wasm32")]
+            let result = if let Some(asset) = asset {
+                let outcome = bridge::save_idle_appearance(
+                    &crate::pcm::pcm2002::api_dto::appearance::ChangeIdle {
+                        id: id.clone(),
+                        expected,
+                        profile: p,
+                        revision: base_revision,
+                        operation_id: asset.operation_id,
+                        candidate: asset.candidate,
+                    },
+                )
+                .await;
+                outcome.map(|outcome| {
+                    (
+                        crate::pcm::pcm2002::api_service::implementation::SettingsSaved {
+                            profile: outcome.settings.profile,
+                            sync_warning: outcome.sync_warning,
+                        },
+                        Some(outcome.settings.revision),
+                    )
+                })
+            } else {
+                bridge::save_pet_settings_checked(&id, &p, &expected)
+                    .await
+                    .map(|v| (v, base_revision.checked_add(1)))
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            let result = bridge::save_pet_settings_checked(&id, &p, &expected)
+                .await
+                .map(|v| (v, None::<u32>));
             if !request.with_untracked(|r| r.accepts(version, &selected_id.get_untracked(), &id)) {
                 return;
             }
             match result {
-                Ok(outcome) => {
+                Ok((outcome, _revision)) => {
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        if let Some(value) = _revision {
+                            revision.set(value);
+                        }
+                        if idle.with_untracked(Option::is_some) {
+                            set_custom.set(true);
+                            idle.set(None);
+                        }
+                    }
                     let p = outcome.profile;
                     let warning = outcome.sync_warning;
                     let committed: Draft = p.clone().into();
@@ -202,13 +306,17 @@ pub fn PetSettingsEditor(
             save.run(());
         }
     });
+    #[cfg(target_arch = "wasm32")]
+    let idle_editor = view! { <crate::pcm::pcm2002::web_ui::appearance::IdleAppearance pending=idle available custom on_pick/> };
+    #[cfg(not(target_arch = "wasm32"))]
+    let idle_editor = ();
     view! {
         <style>".pet-settings-form label{display:flex;flex-direction:column;gap:4px;margin:10px 0}.pet-settings-form textarea{min-height:72px;resize:vertical}.pet-settings-form fieldset{min-width:0}.pet-settings-form input,.pet-settings-form textarea{max-width:100%;box-sizing:border-box}"</style>
         <p class="control-context-note">"喜好、個性和興趣可用換行或逗號分隔。"</p>
         <p role="status">{move||status.get()}</p>
         <button type="button"
             disabled=move||busy.get()||navigation_pending.get()||selected_id.get().is_none()
-            on:click=move|_|{if draft.get_untracked() != saved.get_untracked() && loaded.get_untracked().is_some() {
+            on:click=move|_|{if dirty.get_untracked() && loaded.get_untracked().is_some() {
                confirm_reload.set(true);
             } else {
                 reload.update(|n|*n+=1);
@@ -229,16 +337,15 @@ pub fn PetSettingsEditor(
             <fieldset
                 disabled=move||busy.get()||confirm_reload.get()||navigation_pending.get()||loaded.get().is_none()>
                 <SettingsFields draft />
-                <details>
-                    <summary>"外觀覆寫（選用）"</summary>
-                    <p>"目前尚未接通外觀儲存。"</p>
-                </details>
+                {idle_editor}
                 <div class="settings-actions"
                     role="group"
                     aria-label="設定變更">
                     <button type="button"
                         on:click=move |_| {
                             draft.set(saved.get_untracked());
+        #[cfg(target_arch = "wasm32")]
+        idle.set(None);
                             status.set("已取消未儲存變更".into());
                         }
                     >"取消變更"</button>

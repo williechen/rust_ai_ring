@@ -101,6 +101,59 @@ pub fn PetStatus(
             .map(|s| s.revision.to_string())
             .unwrap_or_else(|| "-".into())
     };
+    #[cfg(target_arch = "wasm32")]
+    let (idle_source, idle_error) = {
+        let source = RwSignal::new(None::<String>);
+        let error = RwSignal::new(None::<String>);
+        let ready = RwSignal::new(false);
+        let loaded = RwSignal::new(false);
+        let refresh = RwSignal::new(0u64);
+        if bridge::is_pet_window() {
+            spawn_local(async move {
+                let _ = bridge::listen_pet_profile(move |_| refresh.update(|n| *n += 1)).await;
+                ready.set(true);
+            });
+        }
+        Effect::new(move |_| {
+            if !ready.get() {
+                return;
+            }
+            let request = refresh.get();
+            spawn_local(async move {
+                let result = bridge::get_idle_appearance().await;
+                if request != refresh.get_untracked() {
+                    return;
+                }
+                loaded.set(true);
+                match result {
+                    Ok(uri) => {
+                        source.set(uri);
+                        error.set(None);
+                    }
+                    Err(message) => error.set(Some(message)),
+                }
+            });
+        });
+        (
+            move || {
+                if pose().unwrap_or(PetPose::Idle) == PetPose::Idle {
+                    if let Some(uri) = source.get() {
+                        return Some(uri);
+                    }
+                    if error.with(Option::is_some) || (bridge::is_pet_window() && !loaded.get()) {
+                        return None;
+                    }
+                }
+                Some(frame_uri(pose().unwrap_or(PetPose::Idle)).into())
+            },
+            move || error.get(),
+        )
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let (idle_source, idle_error) = (
+        move || Some(frame_uri(pose().unwrap_or(PetPose::Idle)).to_owned()),
+        || None::<String>,
+    );
     view! {
         <section class="pet-status">
             <div class="pet-face"
@@ -116,9 +169,10 @@ pub fn PetStatus(
                 <img class=move || pose().map(PetPose::css_class)
                           .unwrap_or("pose-idle")
                     alt="寵物動畫"
-                    src=move || frame_uri(pose().unwrap_or(PetPose::Idle))
+                    (PetPose::Idle))
                 />
             </div>
+            <p class="pet-appearance-error" role="alert">{idle_error}</p>
             <strong>{label}</strong>
             <small>"revision "{revision}</small>
         </section>

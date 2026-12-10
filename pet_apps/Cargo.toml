@@ -12,7 +12,15 @@ argon2 = "0.6"
 async-trait = "0.1"
 axum = { version = "0.8", features = ["ws"] }
 
+base64 = "0.23"
+
 dotenv = "0.15"
+
+image = { version = "0.25.9", default-features = false, features = [
+    "png",
+    "jpeg",
+    "webp",
+] }
 
 leptos = "0.8"
 leptos_axum = "0.8"

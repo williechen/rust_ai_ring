@@ -282,6 +282,25 @@
                 return invoke("list_pets");
             };
 
+            window.loadIdleSettings = (id) => invoke("load_idle_settings", { id });
+            window.previewIdleAppearance = async (id, input) => {
+                const file = input.files?.[0];
+                input.value = "";
+                if (!file) return null;
+                if (!file.size || file.size > 10 * 1024 * 1024) throw "請選擇 10 MiB 以下的圖片";
+                const uri = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(reader.result);
+                    reader.onerror = () => reject("無法讀取選取的圖片");
+                    reader.readAsDataURL(file);
+                });
+                const candidate = uri.slice(uri.indexOf(",") + 1);
+                const preview = await invoke("preview_idle_appearance", { id, candidate });
+                return { candidate, preview, operation_id: crypto.randomUUID() };
+            };
+            window.saveIdleAppearance = (change) => invoke("save_idle_appearance", { change });
+            window.getIdleAppearance = () => invoke("get_idle_appearance", { instance: windowQuery.get("instance") });
+
             window.loadPetSettings = (id) => invoke("load_pet_settings", { id });
 
             window.resyncPetSettings = (id) => invoke("resync_pet_settings", { id });

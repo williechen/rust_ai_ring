@@ -139,7 +139,7 @@ mod conflict_tests {
     }
 }
 
-async fn read_profile(
+pub(super) async fn read_profile(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     id: &str,
 ) -> Result<SettingsProfile, String> {
@@ -174,12 +174,12 @@ async fn read_profile(
     Ok(p)
 }
 
-async fn write_profile(
+pub(super) async fn write_profile(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     id: &str,
     p: &SettingsProfile,
 ) -> Result<(), String> {
-    let changed=sqlx::query("UPDATE pet_profile SET name=?1,species=?2,updated_at=CURRENT_TIMESTAMP WHERE id=?3 AND owner_id='local-owner'").bind(&p.name).bind(&p.species).bind(id).execute(&mut **tx).await.map_err(|_|"無法儲存寵物基本設定")?;
+    let changed=sqlx::query("UPDATE pet_profile SET name=?1,species=?2,profile_revision=profile_revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=?3 AND owner_id='local-owner'").bind(&p.name).bind(&p.species).bind(id).execute(&mut **tx).await.map_err(|_|"無法儲存寵物基本設定")?;
     if changed.rows_affected() != 1 {
         return Err("找不到本機主人的寵物".into());
     }

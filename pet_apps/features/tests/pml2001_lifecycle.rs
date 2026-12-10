@@ -10,6 +10,13 @@ async fn flags(pool: &sqlx::SqlitePool, id: &str) -> Vec<(String, Option<i64>)> 
 
 #[sqlx::test(migrations = "./migrations")]
 async fn creation_has_two_inactive_activities_and_no_new_columns(pool: sqlx::SqlitePool) {
+    let profile_columns = || {
+        sqlx::query_scalar::<_, String>(
+            "SELECT name FROM pragma_table_info('pet_profile') ORDER BY cid",
+        )
+        .fetch_all(&pool)
+    };
+    let before = profile_columns().await.unwrap();
     let store = PetStore { pool: pool.clone() };
     let p = store.create("A").await.unwrap();
     assert_eq!(
@@ -18,13 +25,22 @@ async fn creation_has_two_inactive_activities_and_no_new_columns(pool: sqlx::Sql
     );
     assert!(store.read_caged(&p.id).await.unwrap());
     assert!(store.activity_status(&p.id).await.unwrap().default_caged);
+    assert_eq!(profile_columns().await.unwrap(), before);
+    // 生命週期不加欄位；PCM2002 的前向版本欄是獨立責任。
     assert_eq!(
-        sqlx::query("PRAGMA table_info(pet_profile)")
-            .fetch_all(&pool)
-            .await
-            .unwrap()
-            .len(),
+        before
+            .iter()
+            .filter(|name| name.as_str() != "profile_revision")
+            .count(),
         11
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT profile_revision FROM pet_profile WHERE id=?")
+            .bind(&p.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
     );
     assert_eq!(
         sqlx::query("PRAGMA table_info(pet_activity)")

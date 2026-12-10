@@ -327,3 +327,8 @@ body {
 .pet-life-recovery-notice p {
     margin: 0 0 8px;
 }
+
+.pet-life .pet-appearance-error:not(:empty) {
+  position:absolute; bottom:28px; z-index:2; width:100%; margin:0;
+  padding:4px; color:#741600; background:#fff4e9; text-align:center;
+}
