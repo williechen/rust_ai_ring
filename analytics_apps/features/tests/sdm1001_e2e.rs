@@ -45,7 +45,6 @@ async fn registrations(pool: &PgPool) -> Vec<(String, String, String)> {
     .unwrap()
 }
 
-
 #[sqlx::test(migrations = "./migrations")]
 async fn sdm1001_e2e_001_register_from_dashboard_and_read_back_after_restart(pool: PgPool) {
     let restart_postgres = required("RING_ANALYTICS_POSTGRES_RESTART");
@@ -144,7 +143,7 @@ async fn sdm1001_e2e_001_register_from_dashboard_and_read_back_after_restart(poo
             .fetch_one(&pool)
             .await
             .unwrap();
- 
+
     drop(server);
     pool.close().await;
     let status = Command::new(restart_postgres)
