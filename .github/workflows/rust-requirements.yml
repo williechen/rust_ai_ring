@@ -290,12 +290,27 @@ jobs:
 
           '
       - name: Rust requirement E2E
-        run: 'set -o pipefail
-
-          xvfb-run -a cargo test --locked -p analytics-features --features postgres-integration,e2e-tests --tests
-          -- --test-threads=1 --nocapture 2>&1 | tee "$RING_ARTIFACTS/rust-e2e.log"
-
-          '
+        env:
+          RING_ANALYTICS_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -o pipefail
+          export RING_ANALYTICS_POSTGRES_RESTART="$RUNNER_TEMP/restart-analytics-postgres"
+          cat > "$RING_ANALYTICS_POSTGRES_RESTART" <<'SCRIPT'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          docker restart --timeout 10 "$RING_ANALYTICS_POSTGRES_CONTAINER"
+          for attempt in {1..30}; do
+            if docker exec "$RING_ANALYTICS_POSTGRES_CONTAINER" pg_isready -h 127.0.0.1 -U ring_test -d ring_requirements; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+          SCRIPT
+          chmod 700 "$RING_ANALYTICS_POSTGRES_RESTART"
+          xvfb-run -a cargo test --locked -p analytics-features --features postgres-integration,e2e-tests --tests \
+            -- --test-threads=1 --nocapture 2>&1 | tee "$RING_ARTIFACTS/rust-e2e.log"
+         
       - uses: actions/upload-artifact@v4
         if: always()
         with:

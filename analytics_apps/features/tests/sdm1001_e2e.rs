@@ -1,11 +1,11 @@
-// A16 / A02-A05. Requires PostgreSQL fixture, real analytics-server and Chromium WebDriver.
-// Run serially (the server binds 127.0.0.1:3100). No product database.
+//! A16／A02-A05 來源登錄測試。須序列執行，並提供正式伺服器執行檔、Chromium WebDriver
+//! 及可安全重啟的獨立 PostgreSQL 測試服務。
 #![cfg(all(feature = "postgres-integration", feature = "e2e-tests"))]
 
 use ring_test::{Browser, Process, required, wait};
 use serde_json::json;
-use sqlx::ConnectOptions;
-use std::{net::TcpStream, path::PathBuf};
+use sqlx::{ConnectOptions, PgPool};
+use std::{net::TcpStream, path::PathBuf, process::Command};
 
 const ORIGIN: &str = "http://127.0.0.1:3100";
 const PASSWORD: &str = "Synthetic-Source104-safe";
@@ -31,12 +31,28 @@ fn spawn(database: &str, log: &std::path::Path) -> Process {
     server
 }
 
+/// 讀回已登錄來源及其成功稽核的識別碼，用於確認服務重啟後仍是原有資料。
+async fn registrations(pool: &PgPool) -> Vec<(String, String, String)> {
+    sqlx::query_as(
+        "SELECT s.source_code, s.source_id::text, a.id
+         FROM service_source s
+         JOIN analytics_account_audit a ON a.target_id = s.source_id::text AND a.actor_id = s.owner_id
+         WHERE a.action = 'register_source' AND a.result = 'registered'
+         ORDER BY s.source_code, a.id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+
 #[sqlx::test(migrations = "./migrations")]
-async fn src1001_e2e_001_register_from_dashboard_and_read_back_after_restart(pool: sqlx::PgPool) {
-    let artifacts = PathBuf::from(required("RING_ARTIFACTS")).join("src1001_e2e_001");
+async fn sdm1001_e2e_001_register_from_dashboard_and_read_back_after_restart(pool: PgPool) {
+    let restart_postgres = required("RING_ANALYTICS_POSTGRES_RESTART");
+    let artifacts = PathBuf::from(required("RING_ARTIFACTS")).join("sdm1001_e2e_001");
     let database = pool.connect_options().to_url_lossy().to_string();
     let server = spawn(&database, &artifacts.join("server.log"));
-    let browser = Browser::start("src1001_e2e_001", None);
+    let browser = Browser::start("sdm1001_e2e_001", None);
     let login = |password: &str| {
         browser.fill("form[action='/login'] [name=username]", "admin");
         browser.fill("form[action='/login'] [name=password]", password);
@@ -52,7 +68,7 @@ async fn src1001_e2e_001_register_from_dashboard_and_read_back_after_restart(poo
         ("current_password", "admin"),
         ("new_password", PASSWORD),
         ("confirm_password", PASSWORD),
-        ("email", "src1001@example.test"),
+        ("email", "sdm1001@example.test"),
     ] {
         browser.fill(
             &format!("form[action='/change-password'] [name={name}]"),
@@ -118,16 +134,43 @@ async fn src1001_e2e_001_register_from_dashboard_and_read_back_after_restart(poo
         ),
         json!("ABC")
     );
-    let audited: i64=sqlx::query_scalar(
-        "SELECT count(*) FROM service_source s JOIN analytics_account_audit a ON a.target_id=s.source_id::text AND a.actor_id=s.owner_id WHERE a.action='register_source' AND a.result='registered'",
-    ).fetch_one(&pool).await.unwrap();
-    assert_eq!(audited, 2);
-
+    let saved = registrations(&pool).await;
+    assert_eq!(
+        saved.iter().map(|row| row.0.as_str()).collect::<Vec<_>>(),
+        ["ABC", "abc"]
+    );
+    let postgres_started_before: String =
+        sqlx::query_scalar("SELECT pg_postmaster_start_time()::text")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+ 
     drop(server);
+    pool.close().await;
+    let status = Command::new(restart_postgres)
+        .status()
+        .expect("執行 PostgreSQL 測試服務的重啟指令");
+    assert!(status.success(), "PostgreSQL 測試服務重啟失敗：{status}");
+    let reopened = PgPool::connect(&database).await.unwrap();
+    let postgres_started_after: String =
+        sqlx::query_scalar("SELECT pg_postmaster_start_time()::text")
+            .fetch_one(&reopened)
+            .await
+            .unwrap();
+    assert_ne!(
+        postgres_started_before, postgres_started_after,
+        "PostgreSQL 須啟動新的主程序"
+    );
+    assert_eq!(registrations(&reopened).await, saved);
+    reopened.close().await;
+    println!(
+        "SDM1001-E2E-001：PostgreSQL 啟動時間 {postgres_started_before} → {postgres_started_after}，兩筆來源及原成功稽核均可讀回"
+    );
+
     let _server = spawn(&database, &artifacts.join("server-restarted.log"));
     browser.go(&format!("{ORIGIN}/sources"));
     browser.until(
-        "同一個 PostgreSQL 重新啟動 server 後仍讀到兩筆",
+        "PostgreSQL 與 Analytics 重新啟動後仍讀到兩筆",
         "return document.querySelectorAll('#source-registry tbody tr').length===2;",
     );
     assert_eq!(browser.read("return document.querySelectorAll('#source-registry tbody tr')[0].cells[1].textContent+','+document.querySelectorAll('#source-registry tbody tr')[1].cells[1].textContent;",json!([])),json!("ABC,abc"));
