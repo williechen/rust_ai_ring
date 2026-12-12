@@ -34,8 +34,10 @@ web-sys = { features = ["Window"], version = "0.3" }
 
 [target."cfg(not(target_arch = \"wasm32\"))".dependencies]
 ai-core = { path = "../../crates/ai_core" }
+base64.workspace=true
 
 dotenv.workspace = true
+image.workspace=true
 
 leptos = { version = "0.8", features = ["ssr"] }
 libc.workspace = true

@@ -169,7 +169,7 @@ pub fn PetStatus(
                 <img class=move || pose().map(PetPose::css_class)
                           .unwrap_or("pose-idle")
                     alt="寵物動畫"
-                    (PetPose::Idle))
+                    src=idle_source
                 />
             </div>
             <p class="pet-appearance-error" role="alert">{idle_error}</p>

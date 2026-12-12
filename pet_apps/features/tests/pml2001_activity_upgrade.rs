@@ -222,7 +222,11 @@ async fn already_upgraded_database_merges_generated_duplicates_and_reopens() {
             .await
             .unwrap();
     assert_eq!(&current[..prior.len()], prior);
-    assert_eq!(current.len(), 8);
+    let expected: Vec<_> = all
+        .iter()
+        .map(|migration| (migration.version, migration.checksum.to_vec()))
+        .collect();
+    assert_eq!(current, expected);
     let labels: Vec<(String, String)> = sqlx::query_as(
         "SELECT code,value FROM codemap WHERE category='activity' ORDER BY code,value",
     )

@@ -56,7 +56,11 @@ async fn migration_keeps_old_ledger_and_protocol_values_without_storing_display_
             .await
             .unwrap();
     assert_eq!(&current[..old.len()], old);
-    assert_eq!(current.len(), old.len() + 2);
+    let expected: Vec<_> = all
+        .iter()
+        .map(|migration| (migration.version, migration.checksum.to_vec()))
+        .collect();
+    assert_eq!(current, expected);
     let occurrence: Option<String> =
         sqlx::query_scalar("SELECT occurred_at::text FROM product_events WHERE event_id=$1")
             .bind(&id)
