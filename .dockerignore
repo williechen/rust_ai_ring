@@ -1,0 +1,9 @@
+.git
+**/target
+**/dist
+**/.env
+**/.env.*
+**/*.sqlite
+**/*.sqlite-*
+work
+outputs

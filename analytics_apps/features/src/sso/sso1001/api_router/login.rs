@@ -794,6 +794,7 @@ pub fn build(state: IngestState) -> Router {
             post(crate::usr::usr1001::api_router::accounts::update_sources),
         )
         .merge(crate::sdm::sdm1001::api_router::routes(state.pool.clone()))
+        .merge(crate::acl::acl1001::web_router::routes())
         .route("/login", get(login_page).post(login))
         .route("/logout", post(logout))
         .route("/change-password", get(change_page).post(change_password))

@@ -36,6 +36,40 @@ async fn fixture(pool: &sqlx::PgPool) -> (axum::Router, String, String) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn acl1001_integration_002_role_page_follows_session_and_current_read_grant(
+    pool: sqlx::PgPool,
+) {
+    let (app, cookie, id) = fixture(&pool).await;
+    sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE uac_login_session SET restricted=FALSE WHERE user_id=$1")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        send(app.clone(), "/roles/index", None, None).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let visible = send(app.clone(), "/roles/index", None, Some(&cookie)).await;
+    assert_eq!(visible.status(), StatusCode::OK);
+    let html = body_text(visible).await;
+    assert!(html.contains("system_admin"));
+    assert!(html.contains("href=\"/roles/index\""));
+    sqlx::query("DELETE FROM uac_role_acl WHERE role_id='analytics-admin' AND acl_id='analytics-roles-read'")
+        .execute(&pool).await.unwrap();
+    assert_eq!(
+        send(app, "/roles/index", None, Some(&cookie))
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn page_drives_category_and_actions_do_not_grant_pages(pool: sqlx::PgPool) {
     let (app, cookie, id) = fixture(&pool).await;
     sqlx::query("DELETE FROM uac_user_role WHERE user_id=$1")

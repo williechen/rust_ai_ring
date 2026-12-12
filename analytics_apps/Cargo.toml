@@ -28,6 +28,7 @@ sha2 = "0.11"
 
 sqlx = { version = "0.9", features = ["runtime-tokio", "macros", "postgres"] }
 
+telemetry = { path = "../../crates/telemetry" }
 thiserror = "2.0"
 tokio = { version = "1.54", features = ["full"] }
 tracing = "0.1"

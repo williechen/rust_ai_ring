@@ -70,6 +70,7 @@ pub(crate) async fn require(
         }
         "/change-password" => "/change-password",
         "/settings/session" => "/settings/session",
+        "/roles/index" => "/roles/index",
         crate::sdm::sdm1001::PAGE_PATH => crate::sdm::sdm1001::PAGE_PATH,
         "/api/v1/events/{source}/summary"
         | "/api/v1/events/{source}/summary/{event_type}"
