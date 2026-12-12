@@ -1,0 +1,54 @@
+name: rust-ai-ring-p1
+
+services:
+    chat:
+        build:
+            context: ../..
+            dockerfile: deploy/docker/chat.Dockerfile
+        environment:
+            CHAT_DATABASE_URL: sqlite:///var/lib/rust-ai-ring/chat/chat.sqlite?mode=rwc
+            CHAT_ADMIN_ORIGIN: ${CHAT_ADMIN_ORIGIN:?set CHAT_ADMIN_ORIGIN}
+            RUST_LOG: ${CHAT_RUST_LOG:-info}
+        volumes:
+            - chat-data:/var/lib/rust-ai-ring/chat
+        ports:
+            - 127.0.0.1:3000:3000
+        read_only: true
+        tmpfs:
+            - /tmp
+
+    postgres:
+        image: postgres:17-bookworm
+        environment:
+            POSTGRES_DB: analytics
+            POSTGRES_USER: analytics
+            POSTGRES_PASSWORD: ${ANALYTICS_DB_PASSWORD:?set ANALYTICS_DB_PASSWORD}
+        volumes:
+            - analytics-pg:/var/lib/postgresql/data
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U analytics -d analytics"]
+            interval: 5s
+            timeout: 3s
+            retries: 12
+
+    analytics:
+        build:
+            context: ../..
+            dockerfile: deploy/docker/analytics.Dockerfile
+        depends_on:
+            postgres:
+                condition: service_healthy
+        environment:
+            ANALYTICS_DATABASE_URL: ${ANALYTICS_DATABASE_URL:?set ANALYTICS_DATABASE_URL}
+            ANALYTICS_CHAT_TOKEN: ${ANALYTICS_CHAT_TOKEN:?set ANALYTICS_CHAT_TOKEN}
+            ANALYTICS_PET_TOKEN: ${ANALYTICS_PET_TOKEN:?set ANALYTICS_PET_TOKEN}
+            RUST_LOG: ${ANALYTICS_RUST_LOG:-info}
+        ports:
+            - 127.0.0.1:3100:3100
+        read_only: true
+        tmpfs:
+            - /tmp
+
+volumes:
+    chat-data:
+    analytics-pg:

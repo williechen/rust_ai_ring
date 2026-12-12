@@ -241,6 +241,8 @@
 
             window.renameAuthorizedEntry = (path, from, to) => invoke("rename_authorized_entry", { path, from, to });
 
+            window.copyAuthorizedFile = (path, from, to) => invoke("copy_authorized_file", { path, from, to });
+
             window.createAuthorizedDirectory = (path, name) => invoke("create_authorized_directory", { path, name });
 
             window.compareAuthorizedDirectory = (path) => invoke("compare_authorized_directory", { path });
