@@ -25,6 +25,7 @@ serde_json.workspace = true
 sha2.workspace = true
 shared = { path = "../../crates/shared" }
 
+telemetry = { path = "../../crates/telemetry" }
 thiserror.workspace = true
 
 uuid.workspace = true
