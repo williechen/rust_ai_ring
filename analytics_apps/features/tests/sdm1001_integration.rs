@@ -101,8 +101,8 @@ async fn totals(pool: &PgPool) -> (i64, i64) {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn sdm1001_integration_001_scopes_sessions_page_read_create_and_all_independently(
-     pool: PgPool,
- ) {
+    pool: PgPool,
+) {
     let app = support::app(pool.clone(), "fixture-chat", "fixture-pet");
     let (admin_id, admin) = setup(&pool, &app).await;
     let (user_id, user) = second_user(&pool, &app, &admin).await;
@@ -224,9 +224,9 @@ async fn sdm1001_integration_001_scopes_sessions_page_read_create_and_all_indepe
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn async fn sdm1001_integration_002_failed_audit_rolls_back_and_registration_never_authorizes_ingestion(
-     pool: PgPool,
- ) {
+async fn sdm1001_integration_002_failed_audit_rolls_back_and_registration_never_authorizes_ingestion(
+    pool: PgPool,
+) {
     let app = support::app(pool.clone(), "fixture-chat", "fixture-pet");
     let (_, admin) = setup(&pool, &app).await;
     let t = form(&app, &admin).await;
