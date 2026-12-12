@@ -92,6 +92,8 @@ impl SqliteAdminAuth {
                     .bind(key).execute(&mut *tx).await?;
             }
         }
+        sqlx::query("INSERT INTO uac_role_acl(role_id,acl_id,created_at) SELECT 'chat-admin',id,CURRENT_TIMESTAMP FROM uac_acl WHERE id IN ('chat-admin-roles','chat-admin-roles-read')")
+            .execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(BootstrapOutcome::Created)
     }
@@ -135,7 +137,7 @@ mod tests {
                 .fetch_one(&pool)
                 .await
                 .unwrap(),
-            4
+            6
         );
 
         sqlx::query("DELETE FROM uac_role_acl WHERE acl_id='chat-admin-members-read'")
@@ -178,7 +180,7 @@ mod tests {
                 .await
                 .is_err()
         );
-        let count: i64 = sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM uac_user) + (SELECT COUNT(*) FROM uac_role) + (SELECT COUNT(*) FROM uac_acl) + (SELECT COUNT(*) FROM uac_user_role)")
+        let count: i64 = sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM uac_user) + (SELECT COUNT(*) FROM uac_role) + (SELECT COUNT(*) FROM uac_user_role) + (SELECT COUNT(*) FROM uac_role_acl)")
             .fetch_one(&pool).await.unwrap();
         assert_eq!(count, 0);
     }

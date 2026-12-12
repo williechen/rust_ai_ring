@@ -38,7 +38,11 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
             ))
             .merge(crate::mbr::mbr1001::api_router::routes(
                 db.clone(),
-                admin_policy,
+                admin_policy.clone(),
+            ))
+            .merge(crate::sam::sam1001::api_router::routes(
+                db.clone(),
+                admin_policy.clone(),
             ))
             .layer(axum::extract::DefaultBodyLimit::max(8192))
             .layer(axum::middleware::from_fn(
@@ -126,9 +130,15 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
     let app = app.merge(admin_routes);
     let app = app.fallback(crate::rdi::rdi2001::api_router::missing::missing_page);
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
+    let bind_addr = match std::env::var("CHAT_BIND_ADDR") {
+        Ok(value) => value,
+        Err(std::env::VarError::NotPresent) => "127.0.0.1:3000".to_owned(),
+        Err(error) => return Err(Box::new(error)),
+    };
+    let bind_addr: std::net::SocketAddr = bind_addr.parse()?;
+    let listener = tokio::net::TcpListener::bind(bind_addr).await?;
 
-    println!("Server running on http://127.0.0.1:3000");
+    println!("Server running on http://{bind_addr}");
 
     axum::serve(listener, app).await?;
 

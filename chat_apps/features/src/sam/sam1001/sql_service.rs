@@ -1,0 +1,80 @@
+use super::sql_mapper::{RoleCatalog, Roles};
+use crate::common::admin_access;
+use async_trait::async_trait;
+
+pub(super) struct SqliteRoles(pub(super) sqlx::SqlitePool);
+
+#[async_trait]
+impl RoleCatalog for SqliteRoles {
+    async fn authorized_list(&self, digest: &str, idle: i64) -> Result<Roles, sqlx::Error> {
+        list_roles(&self.0, digest, idle).await
+    }
+}
+
+pub(super) async fn list_roles(
+    pool: &sqlx::SqlitePool,
+    digest: &str,
+    idle: i64,
+) -> Result<Roles, sqlx::Error> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let Some(identity) = admin_access::identity(&mut tx, digest).await? else {
+        return Ok(Roles::SignedOut);
+    };
+    if identity.restricted {
+        return Ok(Roles::PasswordRequired);
+    }
+    if !admin_access::allows(&mut tx, &identity.id, "/admin/roles", "read").await? {
+        return Ok(Roles::Forbidden);
+    }
+    let rows = sqlx::query_as::<_, (String, String, i64)>(
+        "SELECT r.role_name,r.role_status,COUNT(ur.user_id) FROM uac_role r LEFT JOIN uac_user_role ur ON ur.role_id=r.id GROUP BY r.id ORDER BY r.role_name,r.id"
+    ).fetch_all(&mut *tx).await?;
+    let seconds = admin_access::renew(&mut tx, digest, idle).await?;
+    tx.commit().await?;
+    Ok(Roles::Visible(rows, seconds))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sso::sso1001::{api_service, sql_service::SqliteAdminAuth};
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn sam1001_integration_001_roles_require_current_grant_and_show_real_memberships(
+        pool: sqlx::SqlitePool,
+    ) {
+        api_service::initialize(&SqliteAdminAuth(pool.clone()))
+            .await
+            .unwrap();
+        let id: String = sqlx::query_scalar("SELECT id FROM uac_user WHERE user_acnt='admin'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let raw = "c".repeat(64);
+        let hash = shared::auth::token_digest(&raw);
+        sqlx::query("UPDATE uac_user SET is_init_pd=0 WHERE id=?")
+            .bind(&id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO uac_login_session(id,user_id,token_hash,restricted,expires_at) VALUES('role-session',?,?,0,unixepoch()+1800)")
+            .bind(&id).bind(&hash).execute(&pool).await.unwrap();
+        let Roles::Visible(rows, _) = list_roles(&pool, &hash, 1800).await.unwrap() else {
+            panic!("管理員應可讀取角色");
+        };
+        assert!(
+            rows.iter()
+                .any(|(name, status, count)| name == "管理員" && status == "active" && *count == 1)
+        );
+        sqlx::query("DELETE FROM uac_role_acl WHERE role_id='chat-admin' AND acl_id='chat-admin-roles-read'")
+            .execute(&pool).await.unwrap();
+        assert!(matches!(
+            list_roles(&pool, &hash, 1800).await.unwrap(),
+            Roles::Forbidden
+        ));
+        assert!(matches!(
+            list_roles(&pool, "0", 1800).await.unwrap(),
+            Roles::SignedOut
+        ));
+    }
+}
