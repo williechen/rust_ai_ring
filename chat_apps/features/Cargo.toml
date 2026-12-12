@@ -72,5 +72,5 @@ tower = { version = "0.5", features = ["util"] }
 
 [[bin]]
 name = "chat-server"
-path = "src/bin/chat-server.rs"
+path = "src/bin/chat_server.rs"
 required-features = ["ssr"]
