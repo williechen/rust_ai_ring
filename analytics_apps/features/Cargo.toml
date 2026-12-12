@@ -32,6 +32,7 @@ rpassword = "7.5"
 
 sqlx.workspace = true
 
+telemetry = { path = "../../crates/telemetry" }
 tokio.workspace = true
 
 [dev-dependencies]

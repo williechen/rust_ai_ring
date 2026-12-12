@@ -116,6 +116,70 @@ pub(crate) fn create_directory(_: &AuthorizedRoot, _: &[String], _: &str) -> Res
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) fn copy_file(
+    root: &AuthorizedRoot,
+    path: &[String],
+    from: &str,
+    to: &str,
+) -> Result<(), String> {
+    use std::ffi::CString;
+    use std::io::Write;
+    use std::os::fd::{AsRawFd, FromRawFd};
+
+    let valid = |name: &str| {
+        !name.is_empty()
+            && name.trim() == name
+            && name != "."
+            && name != ".."
+            && name.len() <= 255
+            && !name.contains(['/', '\\', '\0'])
+    };
+    if !valid(from) || !valid(to) || from == to {
+        return Err("請指定不同且有效的檔案名稱".into());
+    }
+    let parent = open_relative(root, path, true)?;
+    let mut source_path = path.to_vec();
+    source_path.push(from.to_owned());
+    let mut source = open_relative(root, &source_path, false)?;
+    if !source.metadata().map_err(|_| "無法讀取來源檔案")?.is_file() {
+        return Err("只能複製一般檔案".into());
+    }
+    let name = CString::new(to).map_err(|_| "目的名稱無效")?;
+    let fd = unsafe {
+        libc::openat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            0o600,
+        )
+    };
+    if fd < 0 {
+        return Err(
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::AlreadyExists {
+                "已有同名項目，請使用其他名稱".into()
+            } else {
+                "無法建立目的檔案".into()
+            },
+        );
+    }
+    let mut destination = unsafe { std::fs::File::from_raw_fd(fd) };
+    let result = std::io::copy(&mut source, &mut destination)
+        .and_then(|_| destination.flush())
+        .and_then(|_| destination.sync_all());
+    if result.is_err() {
+        drop(destination);
+        unsafe { libc::unlinkat(parent.as_raw_fd(), name.as_ptr(), 0) };
+        return Err("複製失敗，未保留不完整檔案".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn copy_file(_: &AuthorizedRoot, _: &[String], _: &str, _: &str) -> Result<(), String> {
+    Err("這個平台目前無法安全複製授權檔案".into())
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn rename_entry(
     root: &AuthorizedRoot,
     path: &[String],
@@ -368,6 +432,27 @@ mod tests {
     use crate::fil::fil2001::api_router::browser::*;
     use std::fs;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn fil2001_integration_001_copy_keeps_source_and_refuses_links_or_overwrite() {
+        let path = std::env::temp_dir().join(format!("pet-copy-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("來源"), b"original contents").unwrap();
+        fs::write(path.join("已存在"), b"untouched").unwrap();
+        symlink("/etc/passwd", path.join("連結")).unwrap();
+        let root = crate::fil::fil2001::api_router::organizer::AuthorizedRoot::new(&path).unwrap();
+        assert!(copy_file(&root, &[], "連結", "連結副本").is_err());
+        assert!(copy_file(&root, &[], "來源", "已存在").is_err());
+        assert!(copy_file(&root, &["連結".into()], "來源", "外部").is_err());
+        assert!(copy_file(&root, &[], "來源", "../越界").is_err());
+        copy_file(&root, &[], "來源", "副本").unwrap();
+        assert_eq!(
+            fs::read(path.join("來源")).unwrap(),
+            fs::read(path.join("副本")).unwrap()
+        );
+        assert_eq!(fs::read(path.join("已存在")).unwrap(), b"untouched");
+        fs::remove_dir_all(path).unwrap();
+    }
 
     #[test]
     fn directory_creation_is_atomic_and_keeps_the_authorized_boundary() {

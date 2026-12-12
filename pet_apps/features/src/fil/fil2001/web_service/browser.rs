@@ -85,6 +85,8 @@ pub(crate) fn FileBrowser(
     let creating = RwSignal::new(false);
     let rename_from = RwSignal::new(None::<(Path, String)>);
     let rename_to = RwSignal::new(String::new());
+    let copy_from = RwSignal::new(None::<(Path, String)>);
+    let copy_to = RwSignal::new(String::new());
     let created = RwSignal::new(None::<String>);
     let failed_target = RwSignal::new(None::<(Path, Navigation)>);
 
@@ -94,6 +96,7 @@ pub(crate) fn FileBrowser(
         }
 
         rename_from.set(None);
+        copy_from.set(None);
         folder_form.set(false);
         loading.set(true);
         attempted.set(true);
@@ -214,6 +217,53 @@ pub(crate) fn FileBrowser(
                     }
                 }
             >"重新命名"</button>
+            <button type="button"
+                disabled=move || loading.get() || creating.get() || selected.with(BTreeSet::len)!=1
+                    || !state.with(|view| view.loaded)
+                on:click=move |_| {
+                    let name = selected.with_untracked(|names| names.iter().next().cloned());
+                    if let Some(name) = name {
+                        if state.with_untracked(|view| view.entries.iter().any(|entry| entry.name == name && !entry.is_directory)) {
+                            rename_from.set(None); folder_form.set(false); error.set(None);
+                            copy_to.set(format!("{name} 副本"));
+                            copy_from.set(Some((state.with_untracked(|view| view.path().clone()), name)));
+                        } else {
+                            error.set(Some("只能複製一般檔案".into()));
+                        }
+                    }
+                }
+            >"複製檔案"</button>
+            <Show when=move || copy_from.with(Option::is_some)>
+                <fieldset class="file-new-directory" disabled=move || creating.get()>
+                    <legend>"複製檔案確認"</legend>
+                    <p>{move || copy_from.with(|item| item.as_ref().map(|(path,name)|format!("來源：授權根目錄/{}/{name}",path.join("/"))))}</p>
+                    <label>"副本名稱"
+                        <input name="copy-file-name" prop:value=move || copy_to.get()
+                            on:input=move |event| copy_to.set(event_target_value(&event))/>
+                    </label>
+                    <button type="button" disabled=move || copy_to.with(|name| name.trim().is_empty())
+                        on:click=move |_| {
+                            if creating.get_untracked() { return; }
+                            let Some((path, from)) = copy_from.get_untracked() else { return; };
+                            let to = copy_to.get_untracked();
+                            creating.set(true); created.set(None); error.set(None);
+                            spawn_local(async move {
+                                let result = bridge::copy_authorized_file(&path, &from, &to).await;
+                                creating.set(false);
+                                match result {
+                                    Ok(()) => {
+                                        copy_from.set(None);
+                                        created.set(Some(format!("已複製檔案：{from} → {to}")));
+                                        navigate.run((path, Navigation::Open));
+                                    }
+                                    Err(message) => error.set(Some(message)),
+                                }
+                            });
+                        }
+                    >"確認複製"</button>
+                    <button type="button" on:click=move |_| copy_from.set(None)>"取消複製"</button>
+                </fieldset>
+            </Show>
             <Show when=move || rename_from.with(Option::is_some)>
                 <fieldset class="file-new-directory"
                     disabled=move || creating.get()>
