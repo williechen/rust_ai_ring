@@ -1,4 +1,4 @@
-use super::sql_mapper::{RoleCatalog, Roles};
+use super::sql_mapper::{CreateRole, RoleCatalog, Roles};
 use crate::common::admin_access;
 use async_trait::async_trait;
 
@@ -8,6 +8,9 @@ pub(super) struct SqliteRoles(pub(super) sqlx::SqlitePool);
 impl RoleCatalog for SqliteRoles {
     async fn authorized_list(&self, digest: &str, idle: i64) -> Result<Roles, sqlx::Error> {
         list_roles(&self.0, digest, idle).await
+    }
+    async fn authorized_create(&self, digest: &str, name: &str) -> Result<CreateRole, sqlx::Error> {
+        create_role(&self.0, digest, name).await
     }
 }
 
@@ -29,9 +32,42 @@ pub(super) async fn list_roles(
     let rows = sqlx::query_as::<_, (String, String, i64)>(
         "SELECT r.role_name,r.role_status,COUNT(ur.user_id) FROM uac_role r LEFT JOIN uac_user_role ur ON ur.role_id=r.id GROUP BY r.id ORDER BY r.role_name,r.id"
     ).fetch_all(&mut *tx).await?;
+    let can_create = admin_access::allows(&mut tx, &identity.id, "/admin/roles", "create").await?;
     let seconds = admin_access::renew(&mut tx, digest, idle).await?;
     tx.commit().await?;
-    Ok(Roles::Visible(rows, seconds))
+    Ok(Roles::Visible(rows, seconds, can_create))
+}
+
+pub(super) async fn create_role(
+    pool: &sqlx::SqlitePool,
+    digest: &str,
+    name: &str,
+) -> Result<CreateRole, sqlx::Error> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let Some(identity) = admin_access::identity(&mut tx, digest).await? else {
+        return Ok(CreateRole::SignedOut);
+    };
+    if identity.restricted
+        || !admin_access::allows(&mut tx, &identity.id, "/admin/roles", "create").await?
+    {
+        return Ok(CreateRole::Forbidden);
+    }
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
+        return Ok(CreateRole::Invalid);
+    }
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM uac_role WHERE lower(role_name)=lower(?))")
+            .bind(name)
+            .fetch_one(&mut *tx)
+            .await?;
+    if exists {
+        return Ok(CreateRole::Duplicate);
+    }
+    sqlx::query("INSERT INTO uac_role(id,role_name,role_status,created_at,updated_at) VALUES(?,?,'active',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)")
+        .bind(uuid::Uuid::new_v4().to_string()).bind(name).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(CreateRole::Created)
 }
 
 #[cfg(test)]
@@ -59,7 +95,7 @@ mod tests {
             .unwrap();
         sqlx::query("INSERT INTO uac_login_session(id,user_id,token_hash,restricted,expires_at) VALUES('role-session',?,?,0,unixepoch()+1800)")
             .bind(&id).bind(&hash).execute(&pool).await.unwrap();
-        let Roles::Visible(rows, _) = list_roles(&pool, &hash, 1800).await.unwrap() else {
+        let Roles::Visible(rows, _, _) = list_roles(&pool, &hash, 1800).await.unwrap() else {
             panic!("管理員應可讀取角色");
         };
         assert!(

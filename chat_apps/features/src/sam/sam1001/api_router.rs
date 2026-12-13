@@ -1,10 +1,18 @@
 use crate::common::admin_web::{self, AdminPolicy};
 use axum::{
-    Router,
+    Form, Router,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::Response,
 };
+
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+pub(super) struct CreateForm {
+    name: String,
+    csrf: String,
+}
 
 #[derive(Clone)]
 pub(super) struct RoleState(AdminPolicy, sqlx::SqlitePool);
@@ -33,12 +41,52 @@ pub(super) async fn list(
         Ok(super::sql_mapper::Roles::Forbidden) => {
             admin_web::notice(StatusCode::FORBIDDEN, "無權讀取管理角色")
         }
-        Ok(super::sql_mapper::Roles::Visible(rows, seconds)) => {
-            let mut response = super::web_ui::roles(&raw, rows);
+        Ok(super::sql_mapper::Roles::Visible(rows, seconds, can_create)) => {
+            let mut response = super::web_ui::roles(&raw, rows, can_create);
             policy.set_cookie(&mut response, &raw, seconds);
             response
         }
         Err(_) => admin_web::notice(StatusCode::SERVICE_UNAVAILABLE, "無法讀取管理角色"),
+    }
+}
+
+pub(super) async fn create(
+    State(RoleState(policy, pool)): State<RoleState>,
+    headers: HeaderMap,
+    Form(form): Form<CreateForm>,
+) -> Response {
+    if !policy.trusted_origin(&headers) {
+        return admin_web::notice(StatusCode::FORBIDDEN, "無法確認建立要求來源");
+    }
+    let Some(raw) = admin_web::token(&headers) else {
+        return admin_web::redirect("/admin/login");
+    };
+    if !admin_web::csrf_valid(&admin_web::csrf("create-role", &raw), &form.csrf) {
+        return admin_web::notice(StatusCode::FORBIDDEN, "無法確認建立要求");
+    }
+    let digest = shared::auth::token_digest(&raw);
+    match super::api_service::create_role(
+        &super::sql_service::SqliteRoles(pool),
+        &digest,
+        &form.name,
+    )
+    .await
+    {
+        Ok(super::sql_mapper::CreateRole::Created) => {
+            telemetry::business_event("chat", "admin_role_create", "created");
+            admin_web::redirect("/admin/roles")
+        }
+        Ok(super::sql_mapper::CreateRole::Duplicate) => {
+            admin_web::notice(StatusCode::CONFLICT, "角色名稱已存在")
+        }
+        Ok(super::sql_mapper::CreateRole::Invalid) => {
+            admin_web::notice(StatusCode::BAD_REQUEST, "角色名稱無效")
+        }
+        Ok(super::sql_mapper::CreateRole::SignedOut) => admin_web::redirect("/admin/login"),
+        Ok(super::sql_mapper::CreateRole::Forbidden) => {
+            admin_web::notice(StatusCode::FORBIDDEN, "無權建立管理角色")
+        }
+        Err(_) => admin_web::notice(StatusCode::SERVICE_UNAVAILABLE, "未能建立管理角色"),
     }
 }
 
@@ -108,6 +156,71 @@ mod tests {
             .execute(&pool).await.unwrap();
         assert_eq!(
             app.oneshot(request()).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn sam1001_integration_003_admin_creates_role_from_role_page(pool: sqlx::SqlitePool) {
+        api_service::initialize(&SqliteAdminAuth(pool.clone()))
+            .await
+            .unwrap();
+        let id: String = sqlx::query_scalar("SELECT id FROM uac_user WHERE user_acnt='admin'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE uac_user SET is_init_pd=0 WHERE id=?")
+            .bind(&id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let raw = "f".repeat(64);
+        sqlx::query("INSERT INTO uac_login_session(id,user_id,token_hash,restricted,expires_at) VALUES('role-create-session',?,?,0,unixepoch()+1800)")
+            .bind(&id).bind(shared::auth::token_digest(&raw)).execute(&pool).await.unwrap();
+        let app = routes(pool.clone(), AdminPolicy::load().unwrap());
+        let form = format!(
+            "name=%E7%B7%A8%E8%BC%AF%E8%80%85&csrf={}",
+            admin_web::csrf("create-role", &raw)
+        );
+        let request = || {
+            Request::post("/admin/roles")
+                .header("cookie", format!("chat_admin_session={raw}"))
+                .header("origin", "http://127.0.0.1:3000")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(form.clone()))
+                .unwrap()
+        };
+        assert_eq!(
+            app.clone().oneshot(request()).await.unwrap().status(),
+            StatusCode::SEE_OTHER
+        );
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM uac_role WHERE role_name='編輯者'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(
+            app.clone().oneshot(request()).await.unwrap().status(),
+            StatusCode::CONFLICT
+        );
+        sqlx::query("DELETE FROM uac_role_acl WHERE role_id='chat-admin' AND acl_id='chat-admin-roles-create'")
+            .execute(&pool).await.unwrap();
+        assert_eq!(
+            app.oneshot(
+                Request::post("/admin/roles")
+                    .header("cookie", format!("chat_admin_session={raw}"))
+                    .header("origin", "http://127.0.0.1:3000")
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(format!(
+                        "name=%E5%AF%A9%E6%A0%B8%E8%80%85&csrf={}",
+                        admin_web::csrf("create-role", &raw)
+                    )))
+                    .unwrap()
+            )
+            .await
+            .unwrap()
+            .status(),
             StatusCode::FORBIDDEN
         );
     }

@@ -83,7 +83,7 @@ impl SqliteAdminAuth {
                 Some("chat-admin-password"),
             ),
         ] {
-            sqlx::query("INSERT INTO uac_acl(id,acl_name,acl_path,acl_category,acl_parent_id,acl_status,created_at,updated_at) VALUES(?,?,?,?,?,'active',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)")
+            sqlx::query("INSERT INTO uac_role_acl(role_id,acl_id,created_at) SELECT 'chat-admin',id,CURRENT_TIMESTAMP FROM uac_acl WHERE id IN ('chat-admin-roles','chat-admin-roles-read','chat-admin-roles-create')")
                 .bind(key).bind(name).bind(path).bind(category).bind(parent)
                 .execute(&mut *tx).await?;
             // category 是容器，不藉由種子在子節點默認授權。
@@ -137,7 +137,7 @@ mod tests {
                 .fetch_one(&pool)
                 .await
                 .unwrap(),
-            6
+            7
         );
 
         sqlx::query("DELETE FROM uac_role_acl WHERE acl_id='chat-admin-members-read'")
