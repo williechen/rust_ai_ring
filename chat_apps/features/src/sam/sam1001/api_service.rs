@@ -1,4 +1,4 @@
-use super::sql_mapper::{CreateRole, RoleCatalog, Roles};
+use super::sql_mapper::{CreateRole, RenameRole, RoleCatalog, Roles};
 
 pub(super) async fn list_roles(
     dao: &impl RoleCatalog,
@@ -14,4 +14,13 @@ pub(super) async fn create_role(
     name: &str,
 ) -> Result<CreateRole, sqlx::Error> {
     dao.authorized_create(digest, name).await
+}
+
+pub(super) async fn rename_role(
+    dao: &impl RoleCatalog,
+    digest: &str,
+    from: &str,
+    name: &str,
+) -> Result<RenameRole, sqlx::Error> {
+    dao.authorized_rename(digest, from, name).await
 }

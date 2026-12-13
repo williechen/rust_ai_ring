@@ -520,6 +520,20 @@ pub async fn move_authorized_file(
     Ok(())
 }
 
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace=window, js_name=trashAuthorizedFile)]
+    fn trash_authorized_file_js(path: JsValue, name: &str) -> Promise;
+}
+
+pub async fn trash_authorized_file(path: &[String], name: &str) -> Result<String, String> {
+    let path = serde_wasm_bindgen::to_value(path).map_err(|_| "目錄路徑格式錯誤")?;
+    let value = JsFuture::from(trash_authorized_file_js(path, name))
+        .await
+        .map_err(js_error)?;
+    value.as_string().ok_or_else(|| "垃圾桶收據格式錯誤".into())
+}
+
 pub struct CreationBridge;
 
 impl crate::pcm::pcm2001::api_service::implementation::PetCreation for CreationBridge {

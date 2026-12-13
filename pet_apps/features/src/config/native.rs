@@ -197,6 +197,26 @@ pub(crate) async fn move_authorized_file(
 }
 
 #[tauri::command]
+pub(crate) async fn trash_authorized_file(
+    path: Vec<String>,
+    name: String,
+) -> Result<String, String> {
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        crate::fil::fil2001::api_router::browser::trash_file(
+            &authorized_browser_root()?,
+            &path,
+            &name,
+        )
+    })
+    .await
+    .map_err(|_| "垃圾桶工作中斷")?;
+    if result.is_ok() {
+        telemetry::business_event("pet", "authorized_file_trash", "trashed");
+    }
+    result
+}
+
+#[tauri::command]
 pub(crate) async fn compare_authorized_directory(
     path: Vec<String>,
 ) -> Result<crate::fil::fil2001::api_router::browser::DirectoryComparison, String> {
@@ -604,6 +624,7 @@ pub fn application(db: sqlx::SqlitePool) {
                     rename_authorized_entry,
                     copy_authorized_file,
                     move_authorized_file,
+                    trash_authorized_file,
                     compare_authorized_directory,
                     scan_file_preview,
                     scan_duplicate_preview,

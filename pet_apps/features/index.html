@@ -245,6 +245,8 @@
 
             window.moveAuthorizedFile = (fromPath, from, toPath, to) => invoke("move_authorized_file", { fromPath, from, toPath, to });
 
+            window.trashAuthorizedFile = (path, name) => invoke("trash_authorized_file", { path, name });
+
             window.createAuthorizedDirectory = (path, name) => invoke("create_authorized_directory", { path, name });
 
             window.compareAuthorizedDirectory = (path) => invoke("compare_authorized_directory", { path });

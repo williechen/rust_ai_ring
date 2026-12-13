@@ -5,7 +5,9 @@ pub(super) fn roles(
     rows: Vec<(String, String, i64)>,
     pages: Vec<NavigationPage>,
     can_create: bool,
+    can_update: bool,
     csrf: String,
+    rename_csrf: String,
 ) -> String {
     let html = view! {
         <html lang="zh-Hant">
@@ -32,13 +34,22 @@ pub(super) fn roles(
                                 <th scope="col">"角色"</th>
                                 <th scope="col">"狀態"</th>
                                 <th scope="col">"人數"</th>
+                                <th scope="col">"操作"</th>
                             </tr>
                         </thead>
                         <tbody>{rows.into_iter().map(|(name,status,count)| view! {
                             <tr>
-                                <td>{name}</td>
+                                <td>{name.clone()}</td>
                                 <td>{status}</td>
                                 <td>{count}</td>
+                                <td>{(can_update && name != "system_admin").then(|| view! {
+                                    <form method="post" action="/roles/rename">
+                                        <input type="hidden" name="from" value=name.clone()/>
+                                        <label>"新名稱"<input name="name" maxlength="80" required/></label>
+                                        <input type="hidden" name="csrf" value=rename_csrf.clone()/>
+                                        <button type="submit">"重新命名"</button>
+                                    </form>
+                                })}</td>
                             </tr>
                         }).collect_view()}</tbody>
                     </table>

@@ -89,6 +89,7 @@ pub(crate) fn FileBrowser(
     let copy_to = RwSignal::new(String::new());
     let move_from = RwSignal::new(None::<(Path, String)>);
     let move_destination = RwSignal::new(String::new());
+    let trash_from = RwSignal::new(None::<(Path, String)>);
     let created = RwSignal::new(None::<String>);
     let failed_target = RwSignal::new(None::<(Path, Navigation)>);
 
@@ -100,6 +101,7 @@ pub(crate) fn FileBrowser(
         rename_from.set(None);
         copy_from.set(None);
         move_from.set(None);
+        trash_from.set(None);
         folder_form.set(false);
         loading.set(true);
         attempted.set(true);
@@ -250,6 +252,39 @@ pub(crate) fn FileBrowser(
                     }
                 }
             >"移動檔案"</button>
+            <button type="button"
+                disabled=move || loading.get() || creating.get() || selected.with(BTreeSet::len)!=1
+                    || !state.with(|view| view.loaded)
+                on:click=move |_| {
+                    let name=selected.with_untracked(|names|names.iter().next().cloned());
+                    if let Some(name)=name {
+                        if state.with_untracked(|view|view.entries.iter().any(|entry|entry.name==name && !entry.is_directory)) {
+                            copy_from.set(None);rename_from.set(None);move_from.set(None);error.set(None);
+                            trash_from.set(Some((state.with_untracked(|view|view.path().clone()),name)));
+                        } else {error.set(Some("只能將一般檔案移入垃圾桶".into()));}
+                    }
+                }
+            >"移入垃圾桶"</button>
+            <Show when=move || trash_from.with(Option::is_some)>
+                <fieldset class="file-new-directory" disabled=move || creating.get()>
+                    <legend>"移入垃圾桶確認"</legend>
+                    <p>{move || trash_from.with(|item|item.as_ref().map(|(path,name)|format!("檔案：授權根目錄/{}/{name}",path.join("/"))))}</p>
+                    <button type="button" on:click=move |_| {
+                        if creating.get_untracked() {return;}
+                        let Some((path,name))=trash_from.get_untracked() else {return;};
+                        creating.set(true);created.set(None);error.set(None);
+                        spawn_local(async move {
+                            let result=bridge::trash_authorized_file(&path,&name).await;
+                            creating.set(false);
+                            match result {
+                                Ok(receipt)=>{trash_from.set(None);created.set(Some(format!("已移入垃圾桶：{name}（收據 {receipt}）")));navigate.run((path,Navigation::Open));}
+                                Err(message)=>error.set(Some(message)),
+                            }
+                        });
+                    }>"確認移入"</button>
+                    <button type="button" on:click=move |_|trash_from.set(None)>"取消"</button>
+                </fieldset>
+            </Show>
             <Show when=move || move_from.with(Option::is_some)>
                 <fieldset class="file-new-directory" disabled=move || creating.get()>
                     <legend>"移動檔案確認"</legend>

@@ -17,6 +17,52 @@ pub(crate) struct CreateForm {
     csrf: String,
 }
 
+#[derive(Deserialize)]
+pub(crate) struct RenameForm {
+    from: String,
+    name: String,
+    csrf: String,
+}
+
+pub(crate) async fn rename(
+    State(state): State<IngestState>,
+    headers: HeaderMap,
+    Form(form): Form<RenameForm>,
+) -> Response {
+    let (_, raw, _) = match session(&state, &headers).await {
+        Ok(value) => value,
+        Err(status) => return status.into_response(),
+    };
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    if origins.next().and_then(|value| value.to_str().ok()) != Some(ORIGIN)
+        || origins.next().is_some()
+        || form.csrf != digest(&format!("rename-role:{raw}"))
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    use super::super::sql_service::roles::RenameRole;
+    match super::super::sql_service::roles::rename(
+        &state.pool,
+        &digest(&raw),
+        &form.from,
+        &form.name,
+    )
+    .await
+    {
+        Ok(RenameRole::Renamed) => {
+            telemetry::business_event("analytics", "admin_role_rename", "renamed");
+            axum::response::Redirect::to("/roles/index").into_response()
+        }
+        Ok(RenameRole::Duplicate) => StatusCode::CONFLICT.into_response(),
+        Ok(RenameRole::Invalid) => StatusCode::BAD_REQUEST.into_response(),
+        Ok(RenameRole::Missing) => StatusCode::NOT_FOUND.into_response(),
+        Ok(RenameRole::Unauthorized) => StatusCode::UNAUTHORIZED.into_response(),
+        Ok(RenameRole::Denied) => StatusCode::FORBIDDEN.into_response(),
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
+
+
 pub(crate) async fn create(
     State(state): State<IngestState>,
     headers: HeaderMap,
@@ -84,12 +130,18 @@ pub(crate) async fn list(State(state): State<IngestState>, headers: HeaderMap) -
         Ok(value) => value,
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
+    let can_update = match acl::allowed(&state, &raw, "/roles/index", Crud::Update).await {
+        Ok(value) => value,
+        Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    };
     renewed(
         Html(super::super::web_ui::roles(
             rows,
             pages,
             can_create,
+            can_update,
             digest(&format!("create-role:{raw}")),
+            digest(&format!("rename-role:{raw}")),
         )),
         &raw,
         seconds,

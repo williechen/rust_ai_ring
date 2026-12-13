@@ -38,6 +38,89 @@ pub(crate) enum CreateRole {
     Denied,
 }
 
+pub(crate) enum RenameRole {
+    Renamed,
+    Duplicate,
+    Invalid,
+    Missing,
+    Unauthorized,
+    Denied,
+}
+
+pub(crate) async fn rename(
+    pool: &sqlx::PgPool,
+    hash: &str,
+    from: &str,
+    name: &str,
+) -> Result<RenameRole, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let identity: Option<(String, String, String, bool)> = sqlx::query_as(
+        "SELECT u.id,u.user_pd,s.credential_fingerprint,s.restricted OR u.is_init_pd
+         FROM uac_login_session s JOIN uac_user u ON u.id=s.user_id
+         WHERE s.token_hash=$1 AND s.expires_at>floor(extract(epoch FROM now()))::bigint
+         AND u.user_status='active' FOR SHARE OF u,s",
+    )
+    .bind(hash)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((actor, password, fingerprint, restricted)) = identity else {
+        return Ok(RenameRole::Unauthorized);
+    };
+    if shared::auth::token_digest(&password) != fingerprint {
+        return Ok(RenameRole::Unauthorized);
+    }
+    if restricted {
+        return Ok(RenameRole::Denied);
+    }
+    let allowed: bool = sqlx::query_scalar(super::permissions::PERMISSION_SQL)
+        .bind(hash)
+        .bind("/roles/index")
+        .bind("update")
+        .fetch_one(&mut *tx)
+        .await?;
+    if !allowed {
+        return Ok(RenameRole::Denied);
+    }
+    let name = name.trim();
+    if name.is_empty()
+        || name.chars().count() > 80
+        || name.chars().any(char::is_control)
+        || from.is_empty()
+    {
+        return Ok(RenameRole::Invalid);
+    }
+    let role: Option<String> =
+        sqlx::query_scalar("SELECT id FROM uac_role WHERE role_name=$1 FOR UPDATE")
+            .bind(from)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(role) = role else {
+        return Ok(RenameRole::Missing);
+    };
+    if role == "analytics-admin" {
+        return Ok(RenameRole::Denied);
+    }
+    let duplicate: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM uac_role WHERE lower(role_name)=lower($1) AND id<>$2)",
+    )
+    .bind(name)
+    .bind(&role)
+    .fetch_one(&mut *tx)
+    .await?;
+    if duplicate {
+        return Ok(RenameRole::Duplicate);
+    }
+    sqlx::query("UPDATE uac_role SET role_name=$1,updated_at=now() WHERE id=$2")
+        .bind(name)
+        .bind(&role)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO analytics_account_audit(id,actor_id,target_id,action,result) VALUES($1,$2,$3,'rename_role','renamed')")
+        .bind(uuid::Uuid::new_v4().to_string()).bind(actor).bind(role).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(RenameRole::Renamed)
+}
+
 pub(crate) async fn create(
     pool: &sqlx::PgPool,
     hash: &str,

@@ -1,4 +1,4 @@
-use super::sql_mapper::{CreateRole, RoleCatalog, Roles};
+use super::sql_mapper::{CreateRole, RenameRole, RoleCatalog, Roles};
 use crate::common::admin_access;
 use async_trait::async_trait;
 
@@ -11,6 +11,14 @@ impl RoleCatalog for SqliteRoles {
     }
     async fn authorized_create(&self, digest: &str, name: &str) -> Result<CreateRole, sqlx::Error> {
         create_role(&self.0, digest, name).await
+    }
+    async fn authorized_rename(
+        &self,
+        digest: &str,
+        from: &str,
+        name: &str,
+    ) -> Result<RenameRole, sqlx::Error> {
+        rename_role(&self.0, digest, from, name).await
     }
 }
 
@@ -33,9 +41,62 @@ pub(super) async fn list_roles(
         "SELECT r.role_name,r.role_status,COUNT(ur.user_id) FROM uac_role r LEFT JOIN uac_user_role ur ON ur.role_id=r.id GROUP BY r.id ORDER BY r.role_name,r.id"
     ).fetch_all(&mut *tx).await?;
     let can_create = admin_access::allows(&mut tx, &identity.id, "/admin/roles", "create").await?;
+    let can_update = admin_access::allows(&mut tx, &identity.id, "/admin/roles", "update").await?;
     let seconds = admin_access::renew(&mut tx, digest, idle).await?;
     tx.commit().await?;
-    Ok(Roles::Visible(rows, seconds, can_create))
+    Ok(Roles::Visible(rows, seconds, can_create, can_update))
+}
+
+pub(super) async fn rename_role(
+    pool: &sqlx::SqlitePool,
+    digest: &str,
+    from: &str,
+    name: &str,
+) -> Result<RenameRole, sqlx::Error> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let Some(identity) = admin_access::identity(&mut tx, digest).await? else {
+        return Ok(RenameRole::SignedOut);
+    };
+    if identity.restricted
+        || !admin_access::allows(&mut tx, &identity.id, "/admin/roles", "update").await?
+    {
+        return Ok(RenameRole::Forbidden);
+    }
+    let name = name.trim();
+    if name.is_empty()
+        || name.chars().count() > 80
+        || name.chars().any(char::is_control)
+        || from.is_empty()
+    {
+        return Ok(RenameRole::Invalid);
+    }
+    let role: Option<String> = sqlx::query_scalar("SELECT id FROM uac_role WHERE role_name=?")
+        .bind(from)
+        .fetch_optional(&mut *tx)
+        .await?;
+    let Some(role) = role else {
+        return Ok(RenameRole::Missing);
+    };
+    if role == "chat-admin" {
+        return Ok(RenameRole::Forbidden);
+    }
+    let duplicate: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM uac_role WHERE lower(role_name)=lower(?) AND id<>?)",
+    )
+    .bind(name)
+    .bind(&role)
+    .fetch_one(&mut *tx)
+    .await?;
+    if duplicate {
+        return Ok(RenameRole::Duplicate);
+    }
+    sqlx::query("UPDATE uac_role SET role_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+        .bind(name)
+        .bind(&role)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(RenameRole::Renamed)
 }
 
 pub(super) async fn create_role(
@@ -95,7 +156,7 @@ mod tests {
             .unwrap();
         sqlx::query("INSERT INTO uac_login_session(id,user_id,token_hash,restricted,expires_at) VALUES('role-session',?,?,0,unixepoch()+1800)")
             .bind(&id).bind(&hash).execute(&pool).await.unwrap();
-        let Roles::Visible(rows, _, _) = list_roles(&pool, &hash, 1800).await.unwrap() else {
+       let Roles::Visible(rows, _, _, _) = list_roles(&pool, &hash, 1800).await.unwrap() else {
             panic!("管理員應可讀取角色");
         };
         assert!(

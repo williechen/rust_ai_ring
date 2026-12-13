@@ -92,7 +92,7 @@ impl SqliteAdminAuth {
                     .bind(key).execute(&mut *tx).await?;
             }
         }
-        sqlx::query("INSERT INTO uac_role_acl(role_id,acl_id,created_at) SELECT 'chat-admin',id,CURRENT_TIMESTAMP FROM uac_acl WHERE id IN ('chat-admin-roles','chat-admin-roles-read','chat-admin-roles-create')")
+        sqlx::query("INSERT INTO uac_role_acl(role_id,acl_id,created_at) SELECT 'chat-admin',id,CURRENT_TIMESTAMP FROM uac_acl WHERE id IN ('chat-admin-roles','chat-admin-roles-read','chat-admin-roles-create','chat-admin-roles-update')")
             .execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(BootstrapOutcome::Created)
@@ -137,7 +137,7 @@ mod tests {
                 .fetch_one(&pool)
                 .await
                 .unwrap(),
-            7
+            8
         );
 
         sqlx::query("DELETE FROM uac_role_acl WHERE acl_id='chat-admin-members-read'")

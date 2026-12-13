@@ -232,6 +232,78 @@ pub(crate) fn move_file(
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn trash_file(
+    root: &AuthorizedRoot,
+    path: &[String],
+    name: &str,
+) -> Result<String, String> {
+    use std::ffi::CString;
+    use std::io::Write;
+    use std::os::fd::{AsRawFd, FromRawFd};
+
+    if name.is_empty()
+        || name.trim() != name
+        || name == "."
+        || name == ".."
+        || name.len() > 255
+        || name.contains(['/', '\\', '\0'])
+        || path.iter().any(|part| part == ".pet-trash")
+    {
+        return Err("檔案名稱或來源目錄無效".into());
+    }
+    let mut source_path = path.to_vec();
+    source_path.push(name.to_owned());
+    let source = open_relative(root, &source_path, false)?;
+    if !source.metadata().map_err(|_| "無法讀取來源檔案")?.is_file() {
+        return Err("只能將一般檔案移入垃圾桶".into());
+    }
+    if create_directory(root, &[], ".pet-trash").is_err() {
+        open_relative(root, &[".pet-trash".into()], true)?;
+    }
+    let receipt = uuid::Uuid::new_v4().to_string();
+    create_directory(root, &[".pet-trash".into()], &receipt)?;
+    let bin = open_relative(root, &[".pet-trash".into(), receipt.clone()], true)?;
+    let metadata_name = CString::new("origin.json").unwrap();
+    let fd = unsafe {
+        libc::openat(
+            bin.as_raw_fd(),
+            metadata_name.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            0o600,
+        )
+    };
+    if fd < 0 {
+        return Err("無法建立垃圾桶收據".into());
+    }
+    let mut metadata = unsafe { std::fs::File::from_raw_fd(fd) };
+    let receipt_data = serde_json::to_vec(&serde_json::json!({"path": path, "name": name}))
+        .map_err(|_| "無法記錄檔案來源")?;
+    if metadata
+        .write_all(&receipt_data)
+        .and_then(|_| metadata.sync_all())
+        .is_err()
+    {
+        return Err("無法儲存垃圾桶收據".into());
+    }
+    drop(metadata);
+    let destination = vec![".pet-trash".into(), receipt.clone()];
+    if let Err(error) = move_file(root, path, name, &destination, "content") {
+        unsafe { libc::unlinkat(bin.as_raw_fd(), metadata_name.as_ptr(), 0) };
+        let trash = open_relative(root, &[".pet-trash".into()], true)?;
+        let receipt_name = CString::new(receipt.as_str()).unwrap();
+        unsafe { libc::unlinkat(trash.as_raw_fd(), receipt_name.as_ptr(), libc::AT_REMOVEDIR) };
+        return Err(error);
+    }
+    Ok(receipt)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn trash_file(_: &AuthorizedRoot, _: &[String], _: &str) -> Result<String, String> {
+    Err("這個平台目前無法安全使用授權檔案垃圾桶".into())
+}
+
+
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn move_file(
     _: &AuthorizedRoot,
@@ -328,6 +400,9 @@ pub(crate) fn browse(root: &AuthorizedRoot, path: &[String]) -> Result<Directory
             skipped += 1;
             continue;
         };
+        if path.is_empty() && name == ".pet-trash" {
+            continue;
+        }
         let Ok(metadata) = fs::symlink_metadata(entry.path()) else {
             skipped += 1;
             continue;
@@ -683,5 +758,30 @@ mod tests {
         assert!(compare(&granted, &["外部".into()]).is_err());
         assert_eq!(fs::read(root.join("乙.txt")).unwrap(), b"xyz");
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fil2001_integration_003_trash_file_preserves_content_and_origin() {
+        let path = std::env::temp_dir().join(format!("pet-trash-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(path.join("來源")).unwrap();
+        fs::write(path.join("來源/檔案.txt"), b"keep").unwrap();
+        symlink("/etc/passwd", path.join("來源/連結")).unwrap();
+        let root = crate::fil::fil2001::api_router::organizer::AuthorizedRoot::new(&path).unwrap();
+        assert!(trash_file(&root, &["來源".into()], "連結").is_err());
+        assert!(trash_file(&root, &["..".into()], "檔案.txt").is_err());
+        assert!(trash_file(&root, &["來源".into()], "../檔案.txt").is_err());
+        let receipt = trash_file(&root, &["來源".into()], "檔案.txt").unwrap();
+        assert!(!path.join("來源/檔案.txt").exists());
+        assert_eq!(
+            fs::read(path.join(".pet-trash").join(&receipt).join("content")).unwrap(),
+            b"keep"
+        );
+        let metadata =
+            fs::read_to_string(path.join(".pet-trash").join(&receipt).join("origin.json")).unwrap();
+        assert!(metadata.contains("來源"));
+        assert!(metadata.contains("檔案.txt"));
+        assert!(trash_file(&root, &["來源".into()], "檔案.txt").is_err());
+        fs::remove_dir_all(path).unwrap();
     }
 }

@@ -13,6 +13,13 @@ pub(super) struct CreateForm {
     name: String,
     csrf: String,
 }
+#[derive(Deserialize)]
+pub(super) struct RenameForm {
+    from: String,
+    name: String,
+    csrf: String,
+}
+
 
 #[derive(Clone)]
 pub(super) struct RoleState(AdminPolicy, sqlx::SqlitePool);
@@ -41,12 +48,56 @@ pub(super) async fn list(
         Ok(super::sql_mapper::Roles::Forbidden) => {
             admin_web::notice(StatusCode::FORBIDDEN, "無權讀取管理角色")
         }
-        Ok(super::sql_mapper::Roles::Visible(rows, seconds, can_create)) => {
-            let mut response = super::web_ui::roles(&raw, rows, can_create);
+        Ok(super::sql_mapper::Roles::Visible(rows, seconds, can_create, can_update)) => {
+            let mut response = super::web_ui::roles(&raw, rows, can_create, can_update);
             policy.set_cookie(&mut response, &raw, seconds);
             response
         }
         Err(_) => admin_web::notice(StatusCode::SERVICE_UNAVAILABLE, "無法讀取管理角色"),
+    }
+}
+
+pub(super) async fn rename(
+    State(RoleState(policy, pool)): State<RoleState>,
+    headers: HeaderMap,
+    Form(form): Form<RenameForm>,
+) -> Response {
+    if !policy.trusted_origin(&headers) {
+        return admin_web::notice(StatusCode::FORBIDDEN, "無法確認改名要求來源");
+    }
+    let Some(raw) = admin_web::token(&headers) else {
+        return admin_web::redirect("/admin/login");
+    };
+    if !admin_web::csrf_valid(&admin_web::csrf("rename-role", &raw), &form.csrf) {
+        return admin_web::notice(StatusCode::FORBIDDEN, "無法確認改名要求");
+    }
+    let digest = shared::auth::token_digest(&raw);
+    match super::api_service::rename_role(
+        &super::sql_service::SqliteRoles(pool),
+        &digest,
+        &form.from,
+        &form.name,
+    )
+    .await
+    {
+        Ok(super::sql_mapper::RenameRole::Renamed) => {
+            telemetry::business_event("chat", "admin_role_rename", "renamed");
+            admin_web::redirect("/admin/roles")
+        }
+        Ok(super::sql_mapper::RenameRole::Duplicate) => {
+            admin_web::notice(StatusCode::CONFLICT, "角色名稱已存在")
+        }
+        Ok(super::sql_mapper::RenameRole::Invalid) => {
+            admin_web::notice(StatusCode::BAD_REQUEST, "角色名稱無效")
+        }
+        Ok(super::sql_mapper::RenameRole::Missing) => {
+            admin_web::notice(StatusCode::NOT_FOUND, "找不到角色")
+        }
+        Ok(super::sql_mapper::RenameRole::SignedOut) => admin_web::redirect("/admin/login"),
+        Ok(super::sql_mapper::RenameRole::Forbidden) => {
+            admin_web::notice(StatusCode::FORBIDDEN, "無權修改管理角色")
+        }
+        Err(_) => admin_web::notice(StatusCode::SERVICE_UNAVAILABLE, "未能修改管理角色"),
     }
 }
 
@@ -223,5 +274,85 @@ mod tests {
             .status(),
             StatusCode::FORBIDDEN
         );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn sam1001_integration_004_admin_renames_custom_role_with_current_grant(
+        pool: sqlx::SqlitePool,
+    ) {
+        api_service::initialize(&SqliteAdminAuth(pool.clone()))
+            .await
+            .unwrap();
+        let id: String = sqlx::query_scalar("SELECT id FROM uac_user WHERE user_acnt='admin'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE uac_user SET is_init_pd=0 WHERE id=?")
+            .bind(&id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let raw = "a".repeat(64);
+        sqlx::query("INSERT INTO uac_login_session(id,user_id,token_hash,restricted,expires_at) VALUES('role-rename-session',?,?,0,unixepoch()+1800)")
+            .bind(&id).bind(shared::auth::token_digest(&raw)).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO uac_role(id,role_name,role_status,created_at,updated_at) VALUES('custom-role','原角色','active',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").execute(&pool).await.unwrap();
+        let app = routes(pool.clone(), AdminPolicy::load().unwrap());
+        sqlx::query("INSERT INTO uac_role(id,role_name,role_status,created_at,updated_at) VALUES('other-role','system-admin','active',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").execute(&pool).await.unwrap();
+        let send = |old: &str, new: &str| {
+            let body = format!(
+                "from={old}&name={new}&csrf={}",
+                admin_web::csrf("rename-role", &raw)
+            );
+            Request::post("/admin/roles/rename")
+                .header("cookie", format!("chat_admin_session={raw}"))
+                .header("origin", "http://127.0.0.1:3000")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(body))
+                .unwrap()
+        };
+        assert_eq!(
+            app.clone()
+                .oneshot(send("%E5%8E%9F%E8%A7%92%E8%89%B2", "new-role"))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::SEE_OTHER
+        );
+        let name: String =
+            sqlx::query_scalar("SELECT role_name FROM uac_role WHERE id='custom-role'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(name, "new-role");
+        assert_eq!(
+            app.clone()
+                .oneshot(send("new-role", "system-admin"))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(send("%E7%AE%A1%E7%90%86%E5%93%A1", "bad-admin"))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        sqlx::query("DELETE FROM uac_role_acl WHERE role_id='chat-admin' AND acl_id='chat-admin-roles-update'").execute(&pool).await.unwrap();
+        assert_eq!(
+            app.oneshot(send("new-role", "denied"))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        let name: String =
+            sqlx::query_scalar("SELECT role_name FROM uac_role WHERE id='custom-role'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(name, "new-role");
     }
 }
