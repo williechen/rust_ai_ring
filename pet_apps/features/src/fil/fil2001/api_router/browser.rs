@@ -303,7 +303,6 @@ pub(crate) fn trash_file(_: &AuthorizedRoot, _: &[String], _: &str) -> Result<St
     Err("這個平台目前無法安全使用授權檔案垃圾桶".into())
 }
 
-
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn move_file(
     _: &AuthorizedRoot,

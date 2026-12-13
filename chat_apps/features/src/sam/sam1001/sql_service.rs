@@ -156,7 +156,7 @@ mod tests {
             .unwrap();
         sqlx::query("INSERT INTO uac_login_session(id,user_id,token_hash,restricted,expires_at) VALUES('role-session',?,?,0,unixepoch()+1800)")
             .bind(&id).bind(&hash).execute(&pool).await.unwrap();
-       let Roles::Visible(rows, _, _, _) = list_roles(&pool, &hash, 1800).await.unwrap() else {
+        let Roles::Visible(rows, _, _, _) = list_roles(&pool, &hash, 1800).await.unwrap() else {
             panic!("管理員應可讀取角色");
         };
         assert!(

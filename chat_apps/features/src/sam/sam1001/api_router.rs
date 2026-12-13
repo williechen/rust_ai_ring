@@ -20,7 +20,6 @@ pub(super) struct RenameForm {
     csrf: String,
 }
 
-
 #[derive(Clone)]
 pub(super) struct RoleState(AdminPolicy, sqlx::SqlitePool);
 

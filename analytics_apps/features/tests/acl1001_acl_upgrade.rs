@@ -196,7 +196,6 @@ async fn acl1001_integration_004_admin_renames_custom_role_with_current_grant(po
     assert_eq!(name, "new-role");
 }
 
-
 #[sqlx::test(migrations = "./migrations")]
 async fn page_drives_category_and_actions_do_not_grant_pages(pool: sqlx::PgPool) {
     let (app, cookie, id) = fixture(&pool).await;

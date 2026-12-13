@@ -62,7 +62,6 @@ pub(crate) async fn rename(
     }
 }
 
-
 pub(crate) async fn create(
     State(state): State<IngestState>,
     headers: HeaderMap,
