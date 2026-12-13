@@ -30,6 +30,70 @@ pub(crate) async fn list(
     Ok(rows)
 }
 
+pub(crate) enum CreateRole {
+    Created,
+    Duplicate,
+    Invalid,
+    Unauthorized,
+    Denied,
+}
+
+pub(crate) async fn create(
+    pool: &sqlx::PgPool,
+    hash: &str,
+    name: &str,
+) -> Result<CreateRole, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let identity: Option<(String, String, String, bool)> = sqlx::query_as(
+        "SELECT u.id,u.user_pd,s.credential_fingerprint,s.restricted OR u.is_init_pd
+         FROM uac_login_session s JOIN uac_user u ON u.id=s.user_id
+         WHERE s.token_hash=$1 AND s.expires_at>floor(extract(epoch FROM now()))::bigint
+         AND u.user_status='active' FOR SHARE OF u,s",
+    )
+    .bind(hash)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((actor, password, fingerprint, restricted)) = identity else {
+        return Ok(CreateRole::Unauthorized);
+    };
+    if shared::auth::token_digest(&password) != fingerprint {
+        return Ok(CreateRole::Unauthorized);
+    }
+    if restricted {
+        return Ok(CreateRole::Denied);
+    }
+    let allowed: bool = sqlx::query_scalar(super::permissions::PERMISSION_SQL)
+        .bind(hash)
+        .bind("/roles/index")
+        .bind("create")
+        .fetch_one(&mut *tx)
+        .await?;
+    if !allowed {
+        return Ok(CreateRole::Denied);
+    }
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
+        return Ok(CreateRole::Invalid);
+    }
+    let role_id = uuid::Uuid::new_v4().to_string();
+    let result = sqlx::query(
+        "INSERT INTO uac_role(id,role_name,role_status,created_at,updated_at)
+         VALUES($1,$2,'active',now(),now()) ON CONFLICT DO NOTHING",
+    )
+    .bind(&role_id)
+    .bind(name)
+    .execute(&mut *tx)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Ok(CreateRole::Duplicate);
+    }
+    sqlx::query("INSERT INTO analytics_account_audit(id,actor_id,target_id,action,result) VALUES($1,$2,$3,'create_role','created')")
+        .bind(uuid::Uuid::new_v4().to_string()).bind(actor).bind(role_id)
+        .execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(CreateRole::Created)
+}
+
 #[cfg(all(test, feature = "postgres-integration"))]
 mod tests {
     use super::*;

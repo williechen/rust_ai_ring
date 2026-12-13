@@ -41,6 +41,7 @@ impl Crud {
 // 由伺服器將實際協定操作對應至權限，呼叫者不能自行指定權限名稱。
 fn operation(route: &str, method: &Method) -> Option<Crud> {
     match (route, method) {
+        ("/roles/index", &Method::POST) => Some(Crud::Create),
         (crate::sdm::sdm1001::PAGE_PATH, &Method::POST) => Some(Crud::Create),
         ("/accounts", &Method::POST) => Some(Crud::Create),
         ("/accounts/{id}/sources", &Method::POST) => Some(Crud::Update),

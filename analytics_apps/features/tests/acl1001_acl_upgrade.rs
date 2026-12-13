@@ -70,6 +70,59 @@ async fn acl1001_integration_002_role_page_follows_session_and_current_read_gran
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn acl1001_integration_003_admin_creates_role_from_role_page(pool: sqlx::PgPool) {
+    let (app, cookie, id) = fixture(&pool).await;
+    sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE uac_login_session SET restricted=FALSE WHERE user_id=$1")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let raw = cookie.strip_prefix("analytics_session=").unwrap();
+    let csrf = shared::auth::token_digest(&format!("create-role:{raw}"));
+    let form = format!("name=reviewer&csrf={csrf}");
+    assert_eq!(
+        send(app.clone(), "/roles/index", Some(&form), Some(&cookie))
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM uac_role WHERE role_name='reviewer'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(
+        send(app.clone(), "/roles/index", Some(&form), Some(&cookie))
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+    sqlx::query("DELETE FROM uac_role_acl WHERE role_id='analytics-admin' AND acl_id='analytics-roles-create'")
+        .execute(&pool).await.unwrap();
+    assert_eq!(
+        send(
+            app,
+            "/roles/index",
+            Some(&format!("name=denied&csrf={csrf}")),
+            Some(&cookie)
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM uac_role WHERE role_name='denied'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn page_drives_category_and_actions_do_not_grant_pages(pool: sqlx::PgPool) {
     let (app, cookie, id) = fixture(&pool).await;
     sqlx::query("DELETE FROM uac_user_role WHERE user_id=$1")
