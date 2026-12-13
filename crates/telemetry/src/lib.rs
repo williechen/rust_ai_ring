@@ -67,3 +67,13 @@ pub fn startup_failed(service_name: &'static str) {
         "程序啟動失敗"
     );
 }
+
+/// 固定業務事件不帶入帳號、角色名稱或檔案路徑。
+pub fn business_event(service_name: &'static str, event_name: &'static str, outcome: &'static str) {
+    tracing::info!(
+        "service.name" = service_name,
+        event_name,
+        outcome,
+        "業務操作結果"
+    );
+}

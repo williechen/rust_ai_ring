@@ -495,6 +495,31 @@ pub async fn copy_authorized_file(path: &[String], from: &str, to: &str) -> Resu
     Ok(())
 }
 
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace=window, js_name=moveAuthorizedFile)]
+    fn move_authorized_file_js(
+        from_path: JsValue,
+        from: &str,
+        to_path: JsValue,
+        to: &str,
+    ) -> Promise;
+}
+
+pub async fn move_authorized_file(
+    from_path: &[String],
+    from: &str,
+    to_path: &[String],
+    to: &str,
+) -> Result<(), String> {
+    let from_path = serde_wasm_bindgen::to_value(from_path).map_err(|_| "來源路徑格式錯誤")?;
+    let to_path = serde_wasm_bindgen::to_value(to_path).map_err(|_| "目的路徑格式錯誤")?;
+    JsFuture::from(move_authorized_file_js(from_path, from, to_path, to))
+        .await
+        .map_err(js_error)?;
+    Ok(())
+}
+
 pub struct CreationBridge;
 
 impl crate::pcm::pcm2001::api_service::implementation::PetCreation for CreationBridge {

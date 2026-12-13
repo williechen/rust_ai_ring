@@ -180,6 +180,70 @@ pub(crate) fn copy_file(_: &AuthorizedRoot, _: &[String], _: &str, _: &str) -> R
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) fn move_file(
+    root: &AuthorizedRoot,
+    from_path: &[String],
+    from: &str,
+    to_path: &[String],
+    to: &str,
+) -> Result<(), String> {
+    use std::ffi::CString;
+    use std::os::fd::AsRawFd;
+
+    let valid = |name: &str| {
+        !name.is_empty()
+            && name.trim() == name
+            && name != "."
+            && name != ".."
+            && name.len() <= 255
+            && !name.contains(['/', '\\', '\0'])
+    };
+    if !valid(from) || !valid(to) || from_path == to_path {
+        return Err("請指定授權根目錄內不同資料夾及有效檔名".into());
+    }
+    let source_parent = open_relative(root, from_path, true)?;
+    let destination_parent = open_relative(root, to_path, true)?;
+    let mut source_path = from_path.to_vec();
+    source_path.push(from.to_owned());
+    let source = open_relative(root, &source_path, false)?;
+    if !source.metadata().map_err(|_| "無法讀取來源檔案")?.is_file() {
+        return Err("只能移動一般檔案".into());
+    }
+    let original = CString::new(from).map_err(|_| "來源名稱無效")?;
+    let target = CString::new(to).map_err(|_| "目的名稱無效")?;
+    let result = unsafe {
+        libc::renameat2(
+            source_parent.as_raw_fd(),
+            original.as_ptr(),
+            destination_parent.as_raw_fd(),
+            target.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if result != 0 {
+        return Err(
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::AlreadyExists {
+                "已有同名項目，請使用其他名稱".into()
+            } else {
+                "移動失敗，請確認來源、目的目錄與磁碟權限".into()
+            },
+        );
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn move_file(
+    _: &AuthorizedRoot,
+    _: &[String],
+    _: &str,
+    _: &[String],
+    _: &str,
+) -> Result<(), String> {
+    Err("這個平台目前無法安全移動授權檔案".into())
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn rename_entry(
     root: &AuthorizedRoot,
     path: &[String],
@@ -451,6 +515,26 @@ mod tests {
             fs::read(path.join("副本")).unwrap()
         );
         assert_eq!(fs::read(path.join("已存在")).unwrap(), b"untouched");
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn fil2001_integration_002_move_across_authorized_folders_without_overwrite() {
+        let path = std::env::temp_dir().join(format!("pet-move-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(path.join("來源")).unwrap();
+        fs::create_dir_all(path.join("目的")).unwrap();
+        fs::write(path.join("來源/檔案"), b"original").unwrap();
+        fs::write(path.join("目的/已存在"), b"untouched").unwrap();
+        symlink("/tmp", path.join("連結")).unwrap();
+        let root = crate::fil::fil2001::api_router::organizer::AuthorizedRoot::new(&path).unwrap();
+        assert!(move_file(&root, &["來源".into()], "檔案", &["連結".into()], "外部").is_err());
+        assert!(move_file(&root, &["來源".into()], "檔案", &["目的".into()], "已存在").is_err());
+        assert!(move_file(&root, &["來源".into()], "檔案", &["目的".into()], "../越界").is_err());
+        assert_eq!(fs::read(path.join("來源/檔案")).unwrap(), b"original");
+        assert_eq!(fs::read(path.join("目的/已存在")).unwrap(), b"untouched");
+        move_file(&root, &["來源".into()], "檔案", &["目的".into()], "檔案").unwrap();
+        assert!(!path.join("來源/檔案").exists());
+        assert_eq!(fs::read(path.join("目的/檔案")).unwrap(), b"original");
         fs::remove_dir_all(path).unwrap();
     }
 

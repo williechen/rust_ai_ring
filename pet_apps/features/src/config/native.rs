@@ -173,6 +173,30 @@ pub(crate) async fn copy_authorized_file(
 }
 
 #[tauri::command]
+pub(crate) async fn move_authorized_file(
+    from_path: Vec<String>,
+    from: String,
+    to_path: Vec<String>,
+    to: String,
+) -> Result<(), String> {
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        crate::fil::fil2001::api_router::browser::move_file(
+            &authorized_browser_root()?,
+            &from_path,
+            &from,
+            &to_path,
+            &to,
+        )
+    })
+    .await
+    .map_err(|_| "移動檔案工作中斷")?;
+    if result.is_ok() {
+        telemetry::business_event("pet", "authorized_file_move", "moved");
+    }
+    result
+}
+
+#[tauri::command]
 pub(crate) async fn compare_authorized_directory(
     path: Vec<String>,
 ) -> Result<crate::fil::fil2001::api_router::browser::DirectoryComparison, String> {
@@ -579,6 +603,7 @@ pub fn application(db: sqlx::SqlitePool) {
                     create_authorized_directory,
                     rename_authorized_entry,
                     copy_authorized_file,
+                    move_authorized_file,
                     compare_authorized_directory,
                     scan_file_preview,
                     scan_duplicate_preview,

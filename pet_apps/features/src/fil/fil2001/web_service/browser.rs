@@ -87,6 +87,8 @@ pub(crate) fn FileBrowser(
     let rename_to = RwSignal::new(String::new());
     let copy_from = RwSignal::new(None::<(Path, String)>);
     let copy_to = RwSignal::new(String::new());
+    let move_from = RwSignal::new(None::<(Path, String)>);
+    let move_destination = RwSignal::new(String::new());
     let created = RwSignal::new(None::<String>);
     let failed_target = RwSignal::new(None::<(Path, Navigation)>);
 
@@ -97,6 +99,7 @@ pub(crate) fn FileBrowser(
 
         rename_from.set(None);
         copy_from.set(None);
+        move_from.set(None);
         folder_form.set(false);
         loading.set(true);
         attempted.set(true);
@@ -233,6 +236,51 @@ pub(crate) fn FileBrowser(
                     }
                 }
             >"複製檔案"</button>
+            <button type="button"
+                disabled=move || loading.get() || creating.get() || selected.with(BTreeSet::len)!=1
+                    || !state.with(|view| view.loaded)
+                on:click=move |_| {
+                    let name=selected.with_untracked(|names|names.iter().next().cloned());
+                    if let Some(name)=name {
+                        if state.with_untracked(|view|view.entries.iter().any(|entry|entry.name==name && !entry.is_directory)) {
+                            copy_from.set(None);rename_from.set(None);error.set(None);
+                            move_destination.set(String::new());
+                            move_from.set(Some((state.with_untracked(|view|view.path().clone()),name)));
+                        } else { error.set(Some("只能移動一般檔案".into())); }
+                    }
+                }
+            >"移動檔案"</button>
+            <Show when=move || move_from.with(Option::is_some)>
+                <fieldset class="file-new-directory" disabled=move || creating.get()>
+                    <legend>"移動檔案確認"</legend>
+                    <p>{move || move_from.with(|item|item.as_ref().map(|(path,name)|format!("來源：授權根目錄/{}/{name}",path.join("/"))))}</p>
+                    <label>"目的資料夾（從授權根目錄起，以 / 分隔）"
+                        <input name="move-destination" prop:value=move || move_destination.get()
+                            on:input=move |event|move_destination.set(event_target_value(&event))/>
+                    </label>
+                    <button type="button" disabled=move || move_destination.with(|path|path.trim().is_empty())
+                        on:click=move |_| {
+                            if creating.get_untracked() { return; }
+                            let Some((from_path,from))=move_from.get_untracked() else { return; };
+                            let raw=move_destination.get_untracked();
+                            let to_path: Vec<String>=raw.split('/').map(str::to_owned).collect();
+                            if to_path.iter().any(|part|part.is_empty() || part=="." || part=="..") {
+                                error.set(Some("目的資料夾路徑無效".into()));return;
+                            }
+                            creating.set(true);created.set(None);error.set(None);
+                            spawn_local(async move {
+                                let result=bridge::move_authorized_file(&from_path,&from,&to_path,&from).await;
+                                creating.set(false);
+                                match result {
+                                    Ok(()) => {move_from.set(None);created.set(Some(format!("已移動檔案：{from}")));navigate.run((from_path,Navigation::Open));}
+                                    Err(message) => error.set(Some(message)),
+                                }
+                            });
+                        }
+                    >"確認移動"</button>
+                    <button type="button" on:click=move |_|move_from.set(None)>"取消移動"</button>
+                </fieldset>
+            </Show>
             <Show when=move || copy_from.with(Option::is_some)>
                 <fieldset class="file-new-directory" disabled=move || creating.get()>
                     <legend>"複製檔案確認"</legend>
