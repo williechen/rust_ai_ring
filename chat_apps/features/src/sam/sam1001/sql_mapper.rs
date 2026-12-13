@@ -13,7 +13,6 @@ pub(super) enum CreateRole {
     Invalid,
     Duplicate,
     Created,
- }
 }
 
 #[async_trait]
