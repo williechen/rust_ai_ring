@@ -1,11 +1,15 @@
 use crate::evi::evi1001::api_router::ingestion::IngestState;
 use axum::{Router, routing::get};
 
-pub(crate) fn routes() -> Router<IngestState> {
+pub(crate) fn routes(
+    catalog: impl super::sql_mapper::CatalogReader + 'static,
+) -> Router<IngestState> {
+    let catalog: std::sync::Arc<dyn super::sql_mapper::CatalogReader> =
+        std::sync::Arc::new(catalog);
     Router::new()
         .route(
-            "/roles/rename",
-            axum::routing::post(super::api_router::roles::rename),
+            "/acls/index",
+            get(super::api_router::catalog::list).layer(axum::Extension(catalog)),
         )
         .route(
             "/roles/index",

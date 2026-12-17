@@ -60,3 +60,18 @@ pub(super) fn roles(
     .to_html();
     format!("<!doctype html>{html}")
 }
+
+pub(super) fn permission_catalog(rows: Vec<super::sql_mapper::PermissionDefinition>) -> String {
+    view! {
+        <main>
+            <h1>"管理權限定義"</h1>
+            <a href="/roles/index">"返回角色管理"</a>
+            <table id="permission-catalog">
+                <thead><tr><th scope="col">"名稱"</th><th scope="col">"類型"</th><th scope="col">"路徑或操作"</th></tr></thead>
+                <tbody>{rows.into_iter().map(|(name,kind,path)| view! {
+                    <tr><td>{name}</td><td>{kind}</td><td>{path}</td></tr>
+                }).collect_view()}</tbody>
+            </table>
+        </main>
+    }.to_html()
+}

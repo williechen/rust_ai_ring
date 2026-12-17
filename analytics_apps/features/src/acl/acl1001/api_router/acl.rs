@@ -57,7 +57,7 @@ fn operation(route: &str, method: &Method) -> Option<Crud> {
 
 pub(crate) async fn require(
     State(state): State<IngestState>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     let route = request
@@ -73,6 +73,7 @@ pub(crate) async fn require(
         "/change-password" => "/change-password",
         "/settings/session" => "/settings/session",
         "/roles/index" | "/roles/rename" => "/roles/index",
+        "/acls/index" => "/acls/index",
         crate::sdm::sdm1001::PAGE_PATH => crate::sdm::sdm1001::PAGE_PATH,
         "/api/v1/events/{source}/summary"
         | "/api/v1/events/{source}/summary/{event_type}"
@@ -115,7 +116,16 @@ pub(crate) async fn require(
         allowed(&state, &raw, page, crud).await
     };
     match permit {
-        Ok(true) => next.run(request).await,
+        Ok(true) => {
+            if page == "/acls/index" {
+                request
+                    .extensions_mut()
+                    .insert(super::catalog::CatalogPermit(shared::auth::token_digest(
+                        &raw,
+                    )));
+            }
+            next.run(request).await
+        }
         Ok(false) => (StatusCode::FORBIDDEN, "沒有此頁面或 CRUD action 的權限。").into_response(),
         Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }

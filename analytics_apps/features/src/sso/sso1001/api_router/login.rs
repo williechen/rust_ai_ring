@@ -91,7 +91,11 @@ async fn renew_authorized_session(
         .get_all(header::SET_COOKIE)
         .iter()
         .any(|value| value.to_str().is_ok_and(|value| value.starts_with(&prefix)));
-    if !intends_renewal {
+    let catalog_read = response
+        .extensions_mut()
+        .remove::<crate::acl::acl1001::api_router::catalog::CatalogReadSucceeded>()
+        .is_some();
+    if !intends_renewal && !catalog_read {
         return response;
     }
     if response.status().is_client_error() || response.status().is_server_error() {
@@ -794,7 +798,9 @@ pub fn build(state: IngestState) -> Router {
             post(crate::usr::usr1001::api_router::accounts::update_sources),
         )
         .merge(crate::sdm::sdm1001::api_router::routes(state.pool.clone()))
-        .merge(crate::acl::acl1001::web_router::routes())
+        .merge(crate::acl::acl1001::web_router::routes(
+            crate::acl::acl1001::sql_service::permissions::PgPermissionCatalog(state.pool.clone()),
+        ))
         .route("/login", get(login_page).post(login))
         .route("/logout", post(logout))
         .route("/change-password", get(change_page).post(change_password))

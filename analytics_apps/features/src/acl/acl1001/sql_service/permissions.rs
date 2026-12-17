@@ -77,3 +77,33 @@ SELECT EXISTS(
     )
 )
 "#;
+
+pub(crate) struct PgPermissionCatalog(pub(crate) sqlx::PgPool);
+impl super::super::sql_mapper::CatalogReader for PgPermissionCatalog {
+    fn read_authorized<'a>(
+        &'a self,
+        digest: &'a str,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<
+                    Output = Result<
+                        Option<Vec<super::super::sql_mapper::PermissionDefinition>>,
+                        (),
+                    >,
+                > + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async move {
+            async {
+                let mut tx=self.0.begin().await?;
+                sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;
+                let allowed: bool=sqlx::query_scalar(PERMISSION_SQL).bind(digest).bind("/acls/index").bind("read").fetch_one(&mut *tx).await?;
+                if !allowed {return Ok(None);}
+                let rows=sqlx::query_as::<_,(String,String,String)>("SELECT acl_name,acl_category,acl_path FROM uac_acl WHERE acl_status='active' ORDER BY acl_category,acl_path,id").fetch_all(&mut *tx).await?;
+                tx.commit().await?;
+                Ok(Some(rows))
+            }.await.map_err(|_:sqlx::Error|())
+        })
+    }
+}

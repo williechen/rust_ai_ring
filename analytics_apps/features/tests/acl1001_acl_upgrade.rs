@@ -525,3 +525,42 @@ fn exact_historical_fixture(input: &[u8], expected: &str) -> Vec<u8> {
     assert_eq!(hash, expected, "historical migration fixture bytes changed");
     bytes.to_vec()
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn acl1001_integration_005_permission_catalog_requires_page_and_read(pool: sqlx::PgPool) {
+    let (app, cookie, id) = fixture(&pool).await;
+    let response = send(app.clone(), "/acls/index", None, Some(&cookie)).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE uac_login_session SET restricted=FALSE WHERE user_id=$1")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        send(app.clone(), "/acls/index", None, None).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let nav = send(app.clone(), "/navigation", None, Some(&cookie)).await;
+    assert_eq!(nav.status(), StatusCode::OK);
+    assert!(body_text(nav).await.contains("href=\"/acls/index\""));
+    let allowed = send(app.clone(), "/acls/index", None, Some(&cookie)).await;
+    assert_eq!(allowed.status(), StatusCode::OK);
+    let contents = body_text(allowed).await;
+    assert!(contents.contains("角色管理"));
+    assert!(contents.contains("/roles/index"));
+    sqlx::query(
+        "DELETE FROM uac_role_acl WHERE role_id='analytics-admin' AND acl_id='analytics-acls-read'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let refused = send(app, "/acls/index", None, Some(&cookie)).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert!(refused.headers().get(header::SET_COOKIE).is_none());
+    assert!(!body_text(refused).await.contains("/roles/index"));
+}
