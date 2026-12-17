@@ -1,4 +1,6 @@
 #![recursion_limit = "512"]
+#[cfg(feature = "ssr")]
+pub(crate) mod acl;
 pub mod common;
 pub mod config;
 pub mod mbr;

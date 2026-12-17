@@ -7,12 +7,14 @@ pub(super) fn roles(
     rows: Vec<(String, String, i64)>,
     can_create: bool,
     can_update: bool,
+    can_read_permissions: bool,
 ) -> Response {
     admin_web::page(
         StatusCode::OK,
         "管理角色",
         view! {
             <a href="/admin/members">"會員清單"</a>
+            {can_read_permissions.then(|| view! { <a href="/admin/permissions">"權限定義"</a> })}
             {admin_web::logout_form(raw)}
             {can_create.then(|| view! {
                 <form method="post" action="/admin/roles">

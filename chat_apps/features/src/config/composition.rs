@@ -44,6 +44,10 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
                 db.clone(),
                 admin_policy.clone(),
             ))
+            .merge(crate::acl::acl1001::api_router::routes(
+                crate::acl::acl1001::sql_service::SqlitePermissionCatalog(db.clone()),
+                admin_policy.clone(),
+            ))
             .layer(axum::extract::DefaultBodyLimit::max(8192))
             .layer(axum::middleware::from_fn(
                 crate::common::admin_web::private_response,

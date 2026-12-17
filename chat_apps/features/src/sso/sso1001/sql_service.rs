@@ -92,7 +92,7 @@ impl SqliteAdminAuth {
                     .bind(key).execute(&mut *tx).await?;
             }
         }
-        sqlx::query("INSERT INTO uac_role_acl(role_id,acl_id,created_at) SELECT 'chat-admin',id,CURRENT_TIMESTAMP FROM uac_acl WHERE id IN ('chat-admin-roles','chat-admin-roles-read','chat-admin-roles-create','chat-admin-roles-update')")
+        sqlx::query("INSERT INTO uac_role_acl(role_id,acl_id,created_at) SELECT 'chat-admin',id,CURRENT_TIMESTAMP FROM uac_acl WHERE id IN ('chat-admin-roles','chat-admin-roles-read','chat-admin-roles-create','chat-admin-roles-update','chat-admin-permissions','chat-admin-permissions-read')")
             .execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(BootstrapOutcome::Created)
@@ -132,13 +132,27 @@ mod tests {
                 .verify_password(b"admin", &PasswordHash::new(&hash).unwrap())
                 .is_ok()
         );
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM uac_role_acl")
-                .fetch_one(&pool)
+        let grants: Vec<(String, String)> =
+            sqlx::query_as("SELECT role_id,acl_id FROM uac_role_acl ORDER BY role_id,acl_id")
+                .fetch_all(&pool)
                 .await
-                .unwrap(),
-            8
-        );
+                .unwrap();
+        let expected: Vec<(String, String)> = [
+            "chat-admin-members",
+            "chat-admin-members-read",
+            "chat-admin-password",
+            "chat-admin-password-update",
+            "chat-admin-permissions",
+            "chat-admin-permissions-read",
+            "chat-admin-roles",
+            "chat-admin-roles-create",
+            "chat-admin-roles-read",
+            "chat-admin-roles-update",
+        ]
+        .into_iter()
+        .map(|acl| ("chat-admin".into(), acl.into()))
+        .collect();
+        assert_eq!(grants, expected);
 
         sqlx::query("DELETE FROM uac_role_acl WHERE acl_id='chat-admin-members-read'")
             .execute(&pool)

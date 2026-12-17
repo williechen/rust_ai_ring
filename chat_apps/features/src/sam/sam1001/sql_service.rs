@@ -43,8 +43,16 @@ pub(super) async fn list_roles(
     let can_create = admin_access::allows(&mut tx, &identity.id, "/admin/roles", "create").await?;
     let can_update = admin_access::allows(&mut tx, &identity.id, "/admin/roles", "update").await?;
     let seconds = admin_access::renew(&mut tx, digest, idle).await?;
+    let can_read_permissions =
+        admin_access::allows(&mut tx, &identity.id, "/admin/permissions", "read").await?;
     tx.commit().await?;
-    Ok(Roles::Visible(rows, seconds, can_create, can_update))
+    Ok(Roles::Visible(
+        rows,
+        seconds,
+        can_create,
+        can_update,
+        can_read_permissions,
+    ))
 }
 
 pub(super) async fn rename_role(
@@ -156,7 +164,7 @@ mod tests {
             .unwrap();
         sqlx::query("INSERT INTO uac_login_session(id,user_id,token_hash,restricted,expires_at) VALUES('role-session',?,?,0,unixepoch()+1800)")
             .bind(&id).bind(&hash).execute(&pool).await.unwrap();
-        let Roles::Visible(rows, _, _, _) = list_roles(&pool, &hash, 1800).await.unwrap() else {
+        let Roles::Visible(rows, _, _, _, _) = list_roles(&pool, &hash, 1800).await.unwrap() else {
             panic!("管理員應可讀取角色");
         };
         assert!(

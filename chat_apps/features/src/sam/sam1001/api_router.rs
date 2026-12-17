@@ -47,8 +47,15 @@ pub(super) async fn list(
         Ok(super::sql_mapper::Roles::Forbidden) => {
             admin_web::notice(StatusCode::FORBIDDEN, "無權讀取管理角色")
         }
-        Ok(super::sql_mapper::Roles::Visible(rows, seconds, can_create, can_update)) => {
-            let mut response = super::web_ui::roles(&raw, rows, can_create, can_update);
+        Ok(super::sql_mapper::Roles::Visible(
+            rows,
+            seconds,
+            can_create,
+            can_update,
+            can_read_permissions,
+        )) => {
+            let mut response =
+                super::web_ui::roles(&raw, rows, can_create, can_update, can_read_permissions);
             policy.set_cookie(&mut response, &raw, seconds);
             response
         }
