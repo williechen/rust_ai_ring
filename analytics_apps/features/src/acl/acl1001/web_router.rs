@@ -12,6 +12,10 @@ pub(crate) fn routes(
             get(super::api_router::catalog::list).layer(axum::Extension(catalog)),
         )
         .route(
+            "/roles/rename",
+            axum::routing::post(super::api_router::roles::rename),
+        )
+        .route(
             "/roles/index",
             get(super::api_router::roles::list).post(super::api_router::roles::create),
         )
