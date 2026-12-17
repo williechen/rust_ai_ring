@@ -90,6 +90,9 @@ pub(crate) fn FileBrowser(
     let move_from = RwSignal::new(None::<(Path, String)>);
     let move_destination = RwSignal::new(String::new());
     let trash_from = RwSignal::new(None::<(Path, String)>);
+    let restore_receipt = RwSignal::new(String::new());
+    let restore_plan = RwSignal::new(None::<crate::fil::fil2001::api_dto::RestorePlan>);
+
     let created = RwSignal::new(None::<String>);
     let failed_target = RwSignal::new(None::<(Path, Navigation)>);
 
@@ -265,6 +268,46 @@ pub(crate) fn FileBrowser(
                     }
                 }
             >"移入垃圾桶"</button>
+
+            <fieldset class="file-new-directory" disabled=move || loading.get() || creating.get()>
+                <legend>"依垃圾桶收據還原"</legend>
+                <label>"垃圾桶收據代碼"
+                    <input maxlength="36" prop:value=move ||restore_receipt.get()
+                        on:input=move |ev| {restore_receipt.set(event_target_value(&ev));restore_plan.set(None);}/>
+                </label>
+                <button type="button" disabled=move ||restore_receipt.with(|s|s.trim().is_empty())
+                    on:click=move |_| {
+                        let receipt=restore_receipt.get_untracked().trim().to_owned();
+                        if creating.get_untracked()||receipt.is_empty(){return;}
+                        restore_plan.set(None);error.set(None);creating.set(true);
+                        spawn_local(async move {
+                            let result=bridge::preview_authorized_restore(&receipt).await;
+                            creating.set(false);
+                            match result{Ok(plan)=>restore_plan.set(Some(plan)),Err(message)=>error.set(Some(message))}
+                        });
+                    }>"預覽還原"</button>
+                <Show when=move ||restore_plan.with(Option::is_some)>
+                    <p>{move||restore_plan.with(|row|row.as_ref().map(|p|format!("原位置：授權根目錄/{}/{}",p.path.join("/"),p.name)))}</p>
+                    <button type="button" on:click=move |_|{
+                        if creating.get_untracked(){return;}
+                        let Some(plan)=restore_plan.get_untracked() else{return;};
+                        creating.set(true);created.set(None);error.set(None);
+                        spawn_local(async move {
+                            let result=bridge::confirm_authorized_restore(&plan).await;
+                            creating.set(false);
+                            match result {
+                                Ok(outcome)=>{
+                                    restore_plan.set(None);restore_receipt.set(String::new());
+                                    let message=if outcome.receipt_saved {format!("已還原：{}（收據 {}）",plan.name,outcome.operation)}else{format!("已還原：{}，但還原收據未完整寫入，請核對原位置",plan.name)};
+                                    created.set(Some(message));navigate.run((plan.path,Navigation::Open));
+                                }
+                                Err(message)=>{restore_plan.set(None);error.set(Some(message));}
+                            }
+                        });
+                    }>"確認還原"</button>
+                    <button type="button" on:click=move |_|restore_plan.set(None)>"取消還原"</button>
+                </Show>
+            </fieldset>
             <Show when=move || trash_from.with(Option::is_some)>
                 <fieldset class="file-new-directory" disabled=move || creating.get()>
                     <legend>"移入垃圾桶確認"</legend>
@@ -277,7 +320,7 @@ pub(crate) fn FileBrowser(
                             let result=bridge::trash_authorized_file(&path,&name).await;
                             creating.set(false);
                             match result {
-                                Ok(receipt)=>{trash_from.set(None);created.set(Some(format!("已移入垃圾桶：{name}（收據 {receipt}）")));navigate.run((path,Navigation::Open));}
+                               Ok(receipt)=>{trash_from.set(None);restore_receipt.set(receipt.clone());restore_plan.set(None);created.set(Some(format!("已移入垃圾桶：{name}（收據 {receipt}）")));navigate.run((path,Navigation::Open));}
                                 Err(message)=>error.set(Some(message)),
                             }
                         });

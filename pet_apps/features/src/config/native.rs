@@ -217,6 +217,34 @@ pub(crate) async fn trash_authorized_file(
 }
 
 #[tauri::command]
+pub(crate) async fn preview_authorized_restore(
+    receipt: String,
+) -> Result<crate::fil::fil2001::api_dto::RestorePlan, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::fil::fil2001::api_router::browser::preview_restore(
+            &authorized_browser_root()?,
+            &receipt,
+        )
+    })
+    .await
+    .map_err(|_| "還原預覽工作中斷")?
+}
+
+#[tauri::command]
+pub(crate) async fn confirm_authorized_restore(
+    plan: crate::fil::fil2001::api_dto::RestorePlan,
+) -> Result<crate::fil::fil2001::api_dto::RestoreResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::fil::fil2001::api_router::browser::confirm_restore(
+            &authorized_browser_root()?,
+            &plan,
+        )
+    })
+    .await
+    .map_err(|_| "還原工作中斷，請重新核對檔案")?
+}
+
+#[tauri::command]
 pub(crate) async fn compare_authorized_directory(
     path: Vec<String>,
 ) -> Result<crate::fil::fil2001::api_router::browser::DirectoryComparison, String> {
@@ -625,6 +653,8 @@ pub fn application(db: sqlx::SqlitePool) {
                     copy_authorized_file,
                     move_authorized_file,
                     trash_authorized_file,
+                    preview_authorized_restore,
+                    confirm_authorized_restore,
                     compare_authorized_directory,
                     scan_file_preview,
                     scan_duplicate_preview,

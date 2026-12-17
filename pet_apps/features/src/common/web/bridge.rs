@@ -609,3 +609,28 @@ pub async fn get_idle_appearance() -> Result<Option<String>, String> {
         .map_err(js_error)?;
     serde_wasm_bindgen::from_value(value).map_err(|_| "待機外觀讀取格式錯誤".into())
 }
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace=window, js_name=previewAuthorizedRestore)]
+    fn preview_authorized_restore_js(receipt: &str) -> Promise;
+    #[wasm_bindgen(js_namespace=window, js_name=confirmAuthorizedRestore)]
+    fn confirm_authorized_restore_js(plan: JsValue) -> Promise;
+}
+pub(crate) async fn preview_authorized_restore(
+    receipt: &str,
+) -> Result<crate::fil::fil2001::api_dto::RestorePlan, String> {
+    let value = JsFuture::from(preview_authorized_restore_js(receipt))
+        .await
+        .map_err(js_error)?;
+    serde_wasm_bindgen::from_value(value).map_err(|_| "還原預覽格式錯誤".into())
+}
+pub(crate) async fn confirm_authorized_restore(
+    plan: &crate::fil::fil2001::api_dto::RestorePlan,
+) -> Result<crate::fil::fil2001::api_dto::RestoreResult, String> {
+    let payload = serde_wasm_bindgen::to_value(plan).map_err(|_| "還原確認格式錯誤")?;
+    let value = JsFuture::from(confirm_authorized_restore_js(payload))
+        .await
+        .map_err(js_error)?;
+    serde_wasm_bindgen::from_value(value).map_err(|_| "還原結果格式錯誤".into())
+}

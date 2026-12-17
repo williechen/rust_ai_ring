@@ -233,6 +233,195 @@ pub(crate) fn move_file(
 }
 
 #[cfg(target_os = "linux")]
+#[derive(serde::Deserialize, serde::Serialize)]
+struct TrashOrigin {
+    path: Vec<String>,
+    name: String,
+    // Pre-restore receipts have no digest and cannot authorize an inverse operation.
+    #[serde(default)]
+    sha256: Option<String>,
+    #[serde(default)]
+    file_identity: Option<String>,
+}
+
+#[cfg(target_os = "linux")]
+fn inode_identity(file: &std::fs::File) -> Result<String, String> {
+    use std::os::unix::fs::MetadataExt;
+    let md = file.metadata().map_err(|_| "無法核對檔案身分")?;
+    Ok(format!("{}:{}", md.dev(), md.ino()))
+}
+
+#[cfg(target_os = "linux")]
+fn trash_identity(mut file: std::fs::File) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    if !file.metadata().map_err(|_| "無法查核檔案")?.is_file() {
+        return Err("只能處理一般檔案".into());
+    }
+    let mut hash = Sha256::new();
+    let mut bytes = [0u8; 64 * 1024];
+    loop {
+        let count = file.read(&mut bytes).map_err(|_| "無法讀取檔案內容")?;
+        if count == 0 {
+            break;
+        }
+        hash.update(&bytes[..count]);
+    }
+    Ok(hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
+}
+
+#[cfg(target_os = "linux")]
+fn checked_trash_origin(root: &AuthorizedRoot, receipt: &str) -> Result<TrashOrigin, String> {
+    use std::io::Read;
+    let parsed = uuid::Uuid::parse_str(receipt).map_err(|_| "收據代碼無效")?;
+    if parsed.get_version_num() != 4 || parsed.to_string() != receipt {
+        return Err("收據代碼無效".into());
+    }
+    let file = open_relative(
+        root,
+        &[".pet-trash".into(), receipt.into(), "origin.json".into()],
+        false,
+    )?;
+    if !file.metadata().map_err(|_| "無法讀取收據")?.is_file() {
+        return Err("收據無效".into());
+    }
+    const MAX_RECEIPT: u64 = 64 * 1024;
+    let mut bytes = Vec::new();
+    file.take(MAX_RECEIPT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "無法讀取收據")?;
+    if bytes.len() as u64 > MAX_RECEIPT {
+        return Err("收據過長".into());
+    }
+    let origin: TrashOrigin = serde_json::from_slice(&bytes).map_err(|_| "收據格式無效")?;
+    let Some(expected) = origin.sha256.as_ref() else {
+        return Err("舊收據沒有內容證據，不能自動還原".into());
+    };
+    if origin.path.iter().any(|part| part == ".pet-trash")
+        || origin.name == ".pet-trash"
+        || expected.len() != 64
+        || !expected.bytes().all(|x| x.is_ascii_hexdigit())
+    {
+        return Err("收據目的地或內容證據無效".into());
+    }
+    let content = open_relative(
+        root,
+        &[".pet-trash".into(), receipt.into(), "content".into()],
+        false,
+    )?;
+    let observed_identity = inode_identity(&content)?;
+    let observed = trash_identity(content)?;
+    if observed != *expected || origin.file_identity.as_deref() != Some(observed_identity.as_str())
+    {
+        return Err("桶內檔案已變更，不能還原".into());
+    }
+    Ok(origin)
+}
+
+#[cfg(target_os = "linux")]
+fn restore_plan(
+    root: &AuthorizedRoot,
+    receipt: &str,
+    operation: String,
+) -> Result<super::super::api_dto::RestorePlan, String> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = open_relative(root, &[], true)?
+        .metadata()
+        .map_err(|_| "無法核對授權根")?;
+    let origin = checked_trash_origin(root, receipt)?;
+    let parent_identity = inode_identity(&open_relative(root, &origin.path, true)?)?;
+    let Some(digest) = origin.sha256 else {
+        return Err("舊收據不能自動還原".into());
+    };
+    Ok(super::super::api_dto::RestorePlan {
+        operation,
+        receipt: receipt.into(),
+        path: origin.path,
+        name: origin.name,
+        digest,
+        root_identity: format!("{}:{}", metadata.dev(), metadata.ino()),
+        parent_identity,
+    })
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn preview_restore(
+    root: &AuthorizedRoot,
+    receipt: &str,
+) -> Result<super::super::api_dto::RestorePlan, String> {
+    restore_plan(root, receipt, uuid::Uuid::new_v4().to_string())
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn confirm_restore(
+    root: &AuthorizedRoot,
+    plan: &super::super::api_dto::RestorePlan,
+) -> Result<super::super::api_dto::RestoreResult, String> {
+    use std::ffi::CString;
+    use std::io::Write;
+    use std::os::fd::{AsRawFd, FromRawFd};
+
+    let operation = uuid::Uuid::parse_str(&plan.operation).map_err(|_| "還原確認代碼無效")?;
+    if operation.get_version_num() != 4 || operation.to_string() != plan.operation {
+        return Err("還原確認代碼無效".into());
+    }
+    let verified = restore_plan(root, &plan.receipt, plan.operation.clone())?;
+    if verified != *plan {
+        return Err("原檔、目的地或授權已改變，請重新確認".into());
+    }
+    let source = vec![".pet-trash".into(), plan.receipt.clone()];
+    let bin = open_relative(root, &source, true)?;
+    let label =
+        CString::new(format!("restore-{}.json", plan.operation)).map_err(|_| "還原收據名稱無效")?;
+    let blob=serde_json::to_vec(&serde_json::json!({"operation":plan.operation,"original_receipt":plan.receipt,"state":"restored"}))
+        .map_err(|_|"無法準備還原收據")?;
+    let fd = unsafe {
+        libc::openat(
+            bin.as_raw_fd(),
+            label.as_ptr(),
+            libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC,
+            0o600,
+        )
+    };
+    if fd < 0 {
+        return Err("無法建立專用還原收據".into());
+    }
+    let mut record = unsafe { std::fs::File::from_raw_fd(fd) };
+    if let Err(error) = move_file(root, &source, "content", &verified.path, &verified.name) {
+        drop(record);
+        unsafe { libc::unlinkat(bin.as_raw_fd(), label.as_ptr(), 0) };
+        return Err(error);
+    }
+    let receipt_saved = record
+        .write_all(&blob)
+        .and_then(|_| record.sync_all())
+        .is_ok();
+    Ok(super::super::api_dto::RestoreResult {
+        operation: plan.operation.clone(),
+        receipt_saved,
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn preview_restore(
+    _: &AuthorizedRoot,
+    _: &str,
+) -> Result<super::super::api_dto::RestorePlan, String> {
+    Err("此平台尚不支援安全還原".into())
+}
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn confirm_restore(
+    _: &AuthorizedRoot,
+    _: &super::super::api_dto::RestorePlan,
+) -> Result<super::super::api_dto::RestoreResult, String> {
+    Err("此平台尚不支援安全還原".into())
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn trash_file(
     root: &AuthorizedRoot,
     path: &[String],
@@ -255,9 +444,8 @@ pub(crate) fn trash_file(
     let mut source_path = path.to_vec();
     source_path.push(name.to_owned());
     let source = open_relative(root, &source_path, false)?;
-    if !source.metadata().map_err(|_| "無法讀取來源檔案")?.is_file() {
-        return Err("只能將一般檔案移入垃圾桶".into());
-    }
+    let file_identity = inode_identity(&source)?;
+    let sha256 = trash_identity(source)?;
     if create_directory(root, &[], ".pet-trash").is_err() {
         open_relative(root, &[".pet-trash".into()], true)?;
     }
@@ -277,8 +465,13 @@ pub(crate) fn trash_file(
         return Err("無法建立垃圾桶收據".into());
     }
     let mut metadata = unsafe { std::fs::File::from_raw_fd(fd) };
-    let receipt_data = serde_json::to_vec(&serde_json::json!({"path": path, "name": name}))
-        .map_err(|_| "無法記錄檔案來源")?;
+    let receipt_data = serde_json::to_vec(&TrashOrigin {
+        path: path.to_vec(),
+        name: name.to_owned(),
+        sha256: Some(sha256),
+        file_identity: Some(file_identity),
+    })
+    .map_err(|_| "無法記錄檔案來源")?;
     if metadata
         .write_all(&receipt_data)
         .and_then(|_| metadata.sync_all())
@@ -782,5 +975,40 @@ mod tests {
         assert!(metadata.contains("檔案.txt"));
         assert!(trash_file(&root, &["來源".into()], "檔案.txt").is_err());
         fs::remove_dir_all(path).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fil2001_restore_receipt_core_checks_bytes_and_never_overwrites() {
+        let path = std::env::temp_dir().join(format!("pet-restore-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(path.join("來源")).unwrap();
+        let target = path.join("來源/結果.txt");
+        fs::write(&target, b"original").unwrap();
+        let grant = AuthorizedRoot::new(&path).unwrap();
+        let receipt = trash_file(&grant, &["來源".into()], "結果.txt").unwrap();
+        let bucket = path.join(".pet-trash").join(&receipt);
+        let prior = fs::read(bucket.join("origin.json")).unwrap();
+        let plan = preview_restore(&grant, &receipt).unwrap();
+        fs::write(&target, b"occupied").unwrap();
+        assert!(confirm_restore(&grant, &plan).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"occupied");
+        assert_eq!(fs::read(bucket.join("content")).unwrap(), b"original");
+        fs::remove_file(&target).unwrap();
+        fs::write(bucket.join("content"), b"replaced").unwrap();
+        assert!(confirm_restore(&grant, &plan).is_err());
+        assert!(!target.exists());
+        assert!(preview_restore(&grant, "../escape").is_err());
+        fs::write(bucket.join("content"), b"original").unwrap();
+        let result = confirm_restore(&grant, &plan).unwrap();
+        assert!(result.receipt_saved);
+        assert!(
+            bucket
+                .join(format!("restore-{}.json", result.operation))
+                .is_file()
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"original");
+        assert_eq!(fs::read(bucket.join("origin.json")).unwrap(), prior);
+        assert!(confirm_restore(&grant, &plan).is_err());
+        fs::remove_dir_all(&path).unwrap();
     }
 }

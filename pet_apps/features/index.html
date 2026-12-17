@@ -247,6 +247,9 @@
 
             window.trashAuthorizedFile = (path, name) => invoke("trash_authorized_file", { path, name });
 
+            window.previewAuthorizedRestore = (receipt) => invoke("preview_authorized_restore", { receipt });
+            window.confirmAuthorizedRestore = (plan) => invoke("confirm_authorized_restore", { plan });
+
             window.createAuthorizedDirectory = (path, name) => invoke("create_authorized_directory", { path, name });
 
             window.compareAuthorizedDirectory = (path) => invoke("compare_authorized_directory", { path });
