@@ -106,4 +106,40 @@ impl super::super::sql_mapper::CatalogReader for PgPermissionCatalog {
             }.await.map_err(|_:sqlx::Error|())
         })
     }
+
+    fn read_role_grants<'a>(
+        &'a self,
+        digest: &'a str,
+        role: &'a str,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<super::super::sql_mapper::RoleGrantRead, ()>>
+                + Send
+                + 'a,
+        >,
+    > {
+        use super::super::sql_mapper::RoleGrantRead;
+        Box::pin(async move {
+            async {
+                let mut tx = self.0.begin().await?;
+                sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                    .execute(&mut *tx).await?;
+                for page in ["/roles/index", "/acls/index"] {
+                    let allowed: bool = sqlx::query_scalar(PERMISSION_SQL)
+                        .bind(digest).bind(page).bind("read")
+                        .fetch_one(&mut *tx).await?;
+                    if !allowed { return Ok(RoleGrantRead::Denied); }
+                }
+                let selected: Option<(String, String)> = sqlx::query_as(
+                    "SELECT id,role_name FROM uac_role WHERE role_name=$1 AND role_status='active'",
+                ).bind(role).fetch_optional(&mut *tx).await?;
+                let Some((id, role)) = selected else { return Ok(RoleGrantRead::Missing); };
+                let rows = sqlx::query_as::<_,(String,String,String,String)>(
+                    "SELECT a.acl_name,a.acl_category,a.acl_path,a.acl_status FROM uac_role_acl g JOIN uac_acl a ON a.id=g.acl_id WHERE g.role_id=$1 ORDER BY a.acl_category,a.acl_path,a.id",
+                ).bind(id).fetch_all(&mut *tx).await?;
+                tx.commit().await?;
+                Ok(RoleGrantRead::Visible { role, rows })
+            }.await.map_err(|_:sqlx::Error|())
+        })
+    }
 }

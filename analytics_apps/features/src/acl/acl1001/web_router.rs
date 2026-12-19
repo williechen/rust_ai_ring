@@ -9,7 +9,11 @@ pub(crate) fn routes(
     Router::new()
         .route(
             "/acls/index",
-            get(super::api_router::catalog::list).layer(axum::Extension(catalog)),
+            get(super::api_router::catalog::list).layer(axum::Extension(catalog.clone())),
+        )
+        .route(
+            "/roles/permissions",
+            get(super::api_router::catalog::role_grants).layer(axum::Extension(catalog)),
         )
         .route(
             "/roles/rename",

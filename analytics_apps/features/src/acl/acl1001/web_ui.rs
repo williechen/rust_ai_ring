@@ -6,6 +6,7 @@ pub(super) fn roles(
     pages: Vec<NavigationPage>,
     can_create: bool,
     can_update: bool,
+    can_read_permissions: bool,
     csrf: String,
     rename_csrf: String,
 ) -> String {
@@ -42,14 +43,22 @@ pub(super) fn roles(
                                 <td>{name.clone()}</td>
                                 <td>{status}</td>
                                 <td>{count}</td>
-                                <td>{(can_update && name != "system_admin").then(|| view! {
+                                <td>
+                                    {can_read_permissions.then(|| view! {
+                                        <form method="get" action="/roles/permissions">
+                                            <input type="hidden" name="role" value=name.clone()/>
+                                            <button type="submit">"檢視授權"</button>
+                                        </form>
+                                    })}
+                                    {(can_update && name != "system_admin").then(|| view! {
                                     <form method="post" action="/roles/rename">
                                         <input type="hidden" name="from" value=name.clone()/>
                                         <label>"新名稱"<input name="name" maxlength="80" required/></label>
                                         <input type="hidden" name="csrf" value=rename_csrf.clone()/>
                                         <button type="submit">"重新命名"</button>
                                     </form>
-                                })}</td>
+                                    })}
+                                </td>
                             </tr>
                         }).collect_view()}</tbody>
                     </table>
@@ -70,6 +79,23 @@ pub(super) fn permission_catalog(rows: Vec<super::sql_mapper::PermissionDefiniti
                 <thead><tr><th scope="col">"名稱"</th><th scope="col">"類型"</th><th scope="col">"路徑或操作"</th></tr></thead>
                 <tbody>{rows.into_iter().map(|(name,kind,path)| view! {
                     <tr><td>{name}</td><td>{kind}</td><td>{path}</td></tr>
+                }).collect_view()}</tbody>
+            </table>
+        </main>
+    }.to_html()
+}
+
+pub(super) fn role_grants(role: String, rows: Vec<super::sql_mapper::RoleGrantRow>) -> String {
+    view! {
+        <main>
+            <h1>"角色授權明細"</h1>
+            <a href="/roles/index">"返回角色管理"</a>
+            <h2>{role}</h2>
+            <p>"此處顯示直接授權；實際可用操作另依有效權限判定。"</p>
+            <table id="role-permission-grants">
+                <thead><tr><th scope="col">"名稱"</th><th scope="col">"類型"</th><th scope="col">"路徑或操作"</th><th scope="col">"定義狀態"</th></tr></thead>
+                <tbody>{rows.into_iter().map(|(name,kind,path,status)| view! {
+                    <tr><td>{name}</td><td>{kind}</td><td>{path}</td><td>{status}</td></tr>
                 }).collect_view()}</tbody>
             </table>
         </main>

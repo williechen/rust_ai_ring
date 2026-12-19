@@ -72,7 +72,7 @@ pub(crate) async fn require(
         }
         "/change-password" => "/change-password",
         "/settings/session" => "/settings/session",
-        "/roles/index" | "/roles/rename" => "/roles/index",
+        "/roles/index" | "/roles/rename" | "/roles/permissions" => "/roles/index",
         "/acls/index" => "/acls/index",
         crate::sdm::sdm1001::PAGE_PATH => crate::sdm::sdm1001::PAGE_PATH,
         "/api/v1/events/{source}/summary"
@@ -117,7 +117,7 @@ pub(crate) async fn require(
     };
     match permit {
         Ok(true) => {
-            if page == "/acls/index" {
+            if page == "/acls/index" || route == "/roles/permissions" {
                 request
                     .extensions_mut()
                     .insert(super::catalog::CatalogPermit(shared::auth::token_digest(

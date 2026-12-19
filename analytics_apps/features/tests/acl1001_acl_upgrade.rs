@@ -564,3 +564,79 @@ async fn acl1001_integration_005_permission_catalog_requires_page_and_read(pool:
     assert!(refused.headers().get(header::SET_COOKIE).is_none());
     assert!(!body_text(refused).await.contains("/roles/index"));
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn acl1001_integration_008_admin_reads_role_permission_grants(pool: sqlx::PgPool) {
+    let (app, cookie, id) = fixture(&pool).await;
+    sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE uac_login_session SET restricted=FALSE WHERE user_id=$1")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let roles = send(app.clone(), "/roles/index", None, Some(&cookie)).await;
+    assert_eq!(roles.status(), StatusCode::OK);
+    assert!(
+        body_text(roles)
+            .await
+            .contains("action=\"/roles/permissions\"")
+    );
+    assert_eq!(
+        send(
+            app.clone(),
+            "/roles/permissions?role=system_admin",
+            None,
+            None
+        )
+        .await
+        .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let allowed = send(
+        app.clone(),
+        "/roles/permissions?role=system_admin",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(allowed.status(), StatusCode::OK);
+    let html = body_text(allowed).await;
+    assert!(html.contains("system_admin"));
+    assert!(html.contains("角色管理"));
+    assert_eq!(
+        send(
+            app.clone(),
+            "/roles/permissions?role=missing",
+            None,
+            Some(&cookie)
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    sqlx::query(
+        "DELETE FROM uac_role_acl WHERE role_id='analytics-admin' AND acl_id='analytics-acls-read'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let denied = send(
+        app.clone(),
+        "/roles/permissions?role=system_admin",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    assert!(denied.headers().get(header::SET_COOKIE).is_none());
+    assert_eq!(
+        send(app, "/roles/permissions?role=missing", None, Some(&cookie))
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+}

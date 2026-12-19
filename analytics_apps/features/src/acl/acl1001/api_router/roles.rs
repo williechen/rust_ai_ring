@@ -133,12 +133,17 @@ pub(crate) async fn list(State(state): State<IngestState>, headers: HeaderMap) -
         Ok(value) => value,
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
+    let can_read_permissions = match acl::allowed(&state, &raw, "/acls/index", Crud::Read).await {
+        Ok(value) => value,
+        Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    };
     renewed(
         Html(super::super::web_ui::roles(
             rows,
             pages,
             can_create,
             can_update,
+            can_read_permissions,
             digest(&format!("create-role:{raw}")),
             digest(&format!("rename-role:{raw}")),
         )),
