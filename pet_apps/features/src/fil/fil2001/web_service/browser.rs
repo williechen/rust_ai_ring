@@ -87,6 +87,7 @@ pub(crate) fn FileBrowser(
     let rename_to = RwSignal::new(String::new());
     let copy_from = RwSignal::new(None::<(Path, String)>);
     let copy_to = RwSignal::new(String::new());
+    let copy_destination = RwSignal::new(String::new());
     let move_from = RwSignal::new(None::<(Path, String)>);
     let move_destination = RwSignal::new(String::new());
     let trash_from = RwSignal::new(None::<(Path, String)>);
@@ -234,6 +235,7 @@ pub(crate) fn FileBrowser(
                         if state.with_untracked(|view| view.entries.iter().any(|entry| entry.name == name && !entry.is_directory)) {
                             rename_from.set(None); folder_form.set(false); error.set(None);
                             copy_to.set(format!("{name} 副本"));
+                            copy_destination.set(String::new());
                             copy_from.set(Some((state.with_untracked(|view| view.path().clone()), name)));
                         } else {
                             error.set(Some("只能複製一般檔案".into()));
@@ -367,20 +369,35 @@ pub(crate) fn FileBrowser(
                         <input name="copy-file-name" prop:value=move || copy_to.get()
                             on:input=move |event| copy_to.set(event_target_value(&event))/>
                     </label>
+                    <label>"目的資料夾（從授權根目錄起，以 / 分隔；留空為目前資料夾）"
+                        <input name="copy-destination" prop:value=move || copy_destination.get()
+                            on:input=move |event| copy_destination.set(event_target_value(&event))/>
+                    </label>
                     <button type="button" disabled=move || copy_to.with(|name| name.trim().is_empty())
                         on:click=move |_| {
                             if creating.get_untracked() { return; }
                             let Some((path, from)) = copy_from.get_untracked() else { return; };
                             let to = copy_to.get_untracked();
+                            let destination = copy_destination.get_untracked();
+                            let to_path: Vec<String> = if destination.is_empty() { path.clone() } else {
+                                destination.split('/').map(str::to_owned).collect()
+                            };
+                            if to_path.iter().any(|part| part.is_empty() || part == "." || part == "..") {
+                                error.set(Some("目的資料夾路徑無效".into())); return;
+                            }
                             creating.set(true); created.set(None); error.set(None);
                             spawn_local(async move {
-                                let result = bridge::copy_authorized_file(&path, &from, &to).await;
+                                let result = if to_path == path {
+                                    bridge::copy_authorized_file(&path, &from, &to).await
+                                } else {
+                                    bridge::copy_authorized_file_to_folder(&path, &from, &to_path, &to).await
+                                };
                                 creating.set(false);
                                 match result {
                                     Ok(()) => {
                                         copy_from.set(None);
-                                        created.set(Some(format!("已複製檔案：{from} → {to}")));
-                                        navigate.run((path, Navigation::Open));
+                                        created.set(Some(format!("已複製檔案：{from} → 授權根目錄/{}/{to}", to_path.join("/"))));
+                                        navigate.run((to_path, Navigation::Open));
                                     }
                                     Err(message) => error.set(Some(message)),
                                 }

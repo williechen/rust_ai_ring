@@ -122,6 +122,17 @@ pub(crate) fn copy_file(
     from: &str,
     to: &str,
 ) -> Result<(), String> {
+    copy_file_to_folder(root, path, from, path, to)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn copy_file_to_folder(
+    root: &AuthorizedRoot,
+    from_path: &[String],
+    from: &str,
+    to_path: &[String],
+    to: &str,
+) -> Result<(), String> {
     use std::ffi::CString;
     use std::io::Write;
     use std::os::fd::{AsRawFd, FromRawFd};
@@ -134,11 +145,16 @@ pub(crate) fn copy_file(
             && name.len() <= 255
             && !name.contains(['/', '\\', '\0'])
     };
-    if !valid(from) || !valid(to) || from == to {
+    if !valid(from) || !valid(to) || (from_path == to_path && from == to) {
         return Err("請指定不同且有效的檔案名稱".into());
     }
-    let parent = open_relative(root, path, true)?;
-    let mut source_path = path.to_vec();
+    if from_path.first().is_some_and(|part| part == ".pet-trash")
+        || to_path.first().is_some_and(|part| part == ".pet-trash")
+    {
+        return Err("垃圾桶檔案必須依收據還原".into());
+    }
+    let parent = open_relative(root, to_path, true)?;
+    let mut source_path = from_path.to_vec();
     source_path.push(from.to_owned());
     let mut source = open_relative(root, &source_path, false)?;
     if !source.metadata().map_err(|_| "無法讀取來源檔案")?.is_file() {
@@ -177,6 +193,17 @@ pub(crate) fn copy_file(
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn copy_file(_: &AuthorizedRoot, _: &[String], _: &str, _: &str) -> Result<(), String> {
     Err("這個平台目前無法安全複製授權檔案".into())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn copy_file_to_folder(
+    _: &AuthorizedRoot,
+    _: &[String],
+    _: &str,
+    _: &[String],
+    _: &str,
+) -> Result<(), String> {
+    Err("這個平台目前無法安全跨目錄複製授權檔案".into())
 }
 
 #[cfg(target_os = "linux")]
@@ -802,6 +829,44 @@ mod tests {
         move_file(&root, &["來源".into()], "檔案", &["目的".into()], "檔案").unwrap();
         assert!(!path.join("來源/檔案").exists());
         assert_eq!(fs::read(path.join("目的/檔案")).unwrap(), b"original");
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn fil2001_integration_005_copy_to_other_authorized_folder_keeps_source() {
+        let path = std::env::temp_dir().join(format!("pet-copy-folder-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(path.join("來源")).unwrap();
+        fs::create_dir_all(path.join("目的")).unwrap();
+        fs::write(path.join("來源/檔案"), b"original").unwrap();
+        fs::write(path.join("目的/已存在"), b"untouched").unwrap();
+        symlink("/tmp", path.join("連結")).unwrap();
+        let root = crate::fil::fil2001::api_router::organizer::AuthorizedRoot::new(&path).unwrap();
+        assert!(
+            copy_file_to_folder(&root, &["來源".into()], "檔案", &["連結".into()], "外部").is_err()
+        );
+        assert!(
+            copy_file_to_folder(&root, &["來源".into()], "檔案", &["目的".into()], "已存在")
+                .is_err()
+        );
+        assert!(
+            copy_file_to_folder(&root, &["來源".into()], "檔案", &["目的".into()], "../越界")
+                .is_err()
+        );
+        assert!(
+            copy_file_to_folder(
+                &root,
+                &[".pet-trash".into()],
+                "檔案",
+                &["目的".into()],
+                "外部"
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read(path.join("來源/檔案")).unwrap(), b"original");
+        assert_eq!(fs::read(path.join("目的/已存在")).unwrap(), b"untouched");
+        copy_file_to_folder(&root, &["來源".into()], "檔案", &["目的".into()], "副本").unwrap();
+        assert_eq!(fs::read(path.join("來源/檔案")).unwrap(), b"original");
+        assert_eq!(fs::read(path.join("目的/副本")).unwrap(), b"original");
         fs::remove_dir_all(path).unwrap();
     }
 

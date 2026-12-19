@@ -243,6 +243,9 @@
 
             window.copyAuthorizedFile = (path, from, to) => invoke("copy_authorized_file", { path, from, to });
 
+            window.copyAuthorizedFileToFolder = (fromPath, from, toPath, to) =>
+                invoke("copy_authorized_file_to_folder", { fromPath, from, toPath, to });
+
             window.moveAuthorizedFile = (fromPath, from, toPath, to) => invoke("move_authorized_file", { fromPath, from, toPath, to });
 
             window.trashAuthorizedFile = (path, name) => invoke("trash_authorized_file", { path, name });
