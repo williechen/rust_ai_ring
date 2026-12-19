@@ -39,14 +39,22 @@ pub(super) fn roles(
                         <td>{name.clone()}</td>
                         <td>{status}</td>
                         <td>{count}</td>
-                        <td>{(can_update && name != "管理員").then(|| view! {
+                        <td>
+                            {can_read_permissions.then(|| view! {
+                                <form method="get" action="/admin/role-permissions">
+                                    <input type="hidden" name="role" value=name.clone()/>
+                                    <button type="submit">"檢視授權"</button>
+                                </form>
+                            })}
+                            {(can_update && name != "管理員").then(|| view! {
                             <form method="post" action="/admin/roles/rename">
                                 <input type="hidden" name="from" value=name.clone()/>
                                 <label>"新名稱"<input name="name" maxlength="80" required/></label>
                                 <input type="hidden" name="csrf" value=admin_web::csrf("rename-role", raw)/>
                                 <button type="submit">"重新命名"</button>
                             </form>
-                        })}</td>
+                            })}
+                        </td>
                     </tr>
                 }).collect_view()}
                 </tbody>

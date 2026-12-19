@@ -1,4 +1,4 @@
-use super::sql_mapper::{PermissionCatalog, PermissionDefinition, ReadCatalog};
+use super::sql_mapper::{PermissionCatalog, PermissionDefinition, ReadCatalog, ReadRoleGrants};
 use crate::common::admin_access;
 use async_trait::async_trait;
 
@@ -22,10 +22,57 @@ impl SqlitePermissionCatalog {
         tx.commit().await?;
         Ok(ReadCatalog::Visible { rows, idle })
     }
+
+    async fn authorized_role_grants(
+        &self,
+        digest: &str,
+        role: &str,
+        idle: i64,
+    ) -> Result<ReadRoleGrants, sqlx::Error> {
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let Some(identity) = admin_access::identity(&mut tx, digest).await? else {
+            return Ok(ReadRoleGrants::SignedOut);
+        };
+        if identity.restricted {
+            return Ok(ReadRoleGrants::PasswordRequired);
+        }
+        if !admin_access::allows(&mut tx, &identity.id, "/admin/roles", "read").await?
+            || !admin_access::allows(&mut tx, &identity.id, super::PERMISSION_PAGE, "read").await?
+        {
+            return Ok(ReadRoleGrants::Denied);
+        }
+        let selected: Option<(String, String)> = sqlx::query_as(
+            "SELECT id,role_name FROM uac_role WHERE role_name=? AND role_status='active'",
+        )
+        .bind(role)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((id, role)) = selected else {
+            return Ok(ReadRoleGrants::Missing);
+        };
+        let rows = sqlx::query_as::<_,(String,String,String)>(
+            "SELECT a.acl_name,a.acl_category,a.acl_path FROM uac_role_acl g JOIN uac_acl a ON a.id=g.acl_id WHERE g.role_id=? AND a.acl_status='active' ORDER BY a.acl_category,a.acl_path,a.id",
+        ).bind(id).fetch_all(&mut *tx).await?.into_iter()
+            .map(|(name,kind,path)| PermissionDefinition{name,kind,path}).collect();
+        let idle = admin_access::renew(&mut tx, digest, idle).await?;
+        tx.commit().await?;
+        Ok(ReadRoleGrants::Visible { role, rows, idle })
+    }
 }
+
 #[async_trait]
 impl PermissionCatalog for SqlitePermissionCatalog {
     async fn read_authorized(&self, digest: &str, idle: i64) -> Result<ReadCatalog, ()> {
         self.authorized_list(digest, idle).await.map_err(|_| ())
+    }
+    async fn read_role_grants_authorized(
+        &self,
+        digest: &str,
+        role: &str,
+        idle: i64,
+    ) -> Result<ReadRoleGrants, ()> {
+        self.authorized_role_grants(digest, role, idle)
+            .await
+            .map_err(|_| ())
     }
 }

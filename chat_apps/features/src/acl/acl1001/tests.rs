@@ -96,3 +96,99 @@ async fn acl1001_integration_006_admin_reads_permission_catalog_and_revocation_i
     .unwrap();
     assert!(!markup.contains("查詢管理角色"));
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn acl1001_integration_007_admin_reads_role_permission_grants(pool: sqlx::SqlitePool) {
+    api_service::initialize(&SqliteAdminAuth(pool.clone()))
+        .await
+        .unwrap();
+    let id: String = sqlx::query_scalar("SELECT id FROM uac_user WHERE user_acnt='admin'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE uac_user SET is_init_pd=0 WHERE id=?")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let raw = "d".repeat(64);
+    sqlx::query("INSERT INTO uac_login_session(id,user_id,token_hash,restricted,expires_at) VALUES('role-grants-session',?,?,0,unixepoch()+1800)")
+        .bind(&id).bind(shared::auth::token_digest(&raw)).execute(&pool).await.unwrap();
+    let app = super::api_router::routes(
+        super::sql_service::SqlitePermissionCatalog(pool.clone()),
+        AdminPolicy::load().unwrap(),
+    )
+    .merge(crate::sam::sam1001::api_router::routes(
+        pool.clone(),
+        AdminPolicy::load().unwrap(),
+    ));
+    let request = || {
+        Request::get("/admin/role-permissions?role=%E7%AE%A1%E7%90%86%E5%93%A1")
+            .header("cookie", format!("chat_admin_session={raw}"))
+            .body(Body::empty())
+            .unwrap()
+    };
+    let roles = app
+        .clone()
+        .oneshot(
+            Request::get("/admin/roles")
+                .header("cookie", format!("chat_admin_session={raw}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(roles.status(), StatusCode::OK);
+    assert!(
+        String::from_utf8_lossy(&to_bytes(roles.into_body(), 128 * 1024).await.unwrap())
+            .contains("action=\"/admin/role-permissions\"")
+    );
+    assert_eq!(
+        app.clone()
+            .oneshot(
+                Request::get("/admin/role-permissions?role=%E7%AE%A1%E7%90%86%E5%93%A1")
+                    .body(Body::empty())
+                    .unwrap()
+            )
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let response = app.clone().oneshot(request()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = String::from_utf8_lossy(&to_bytes(response.into_body(), 128 * 1024).await.unwrap())
+        .to_string();
+    assert!(html.contains("管理員"));
+    assert!(html.contains("查詢管理角色"));
+    assert_eq!(
+        app.clone()
+            .oneshot(
+                Request::get("/admin/role-permissions?role=missing")
+                    .header("cookie", format!("chat_admin_session={raw}"))
+                    .body(Body::empty())
+                    .unwrap()
+            )
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    sqlx::query("DELETE FROM uac_role_acl WHERE role_id='chat-admin' AND acl_id='chat-admin-permissions-read'")
+        .execute(&pool).await.unwrap();
+    let refused = app.clone().oneshot(request()).await.unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert!(!refused.headers().contains_key(header::SET_COOKIE));
+    assert_eq!(
+        app.oneshot(
+            Request::get("/admin/role-permissions?role=missing")
+                .header("cookie", format!("chat_admin_session={raw}"))
+                .body(Body::empty())
+                .unwrap()
+        )
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+}

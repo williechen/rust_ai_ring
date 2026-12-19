@@ -1,12 +1,18 @@
-use super::sql_mapper::{PermissionCatalog, ReadCatalog};
+use super::sql_mapper::{PermissionCatalog, ReadCatalog, ReadRoleGrants};
 use crate::common::admin_web::{self, AdminPolicy};
 use axum::{
     Router,
-    extract::State,
+    extract::{Query, State},
     http::{HeaderMap, StatusCode},
     response::Response,
 };
+use serde::Deserialize;
 use std::sync::Arc;
+
+#[derive(Deserialize)]
+pub(super) struct RoleQuery {
+    role: String,
+}
 
 #[derive(Clone)]
 pub(super) struct CatalogState(AdminPolicy, Arc<dyn PermissionCatalog>);
@@ -33,5 +39,31 @@ pub(super) async fn list(
             result
         }
         Err(()) => admin_web::notice(StatusCode::SERVICE_UNAVAILABLE, "無法讀取權限定義"),
+    }
+}
+
+pub(super) async fn role_grants(
+    State(CatalogState(policy, store)): State<CatalogState>,
+    Query(query): Query<RoleQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(raw) = admin_web::token(&headers) else {
+        return admin_web::redirect("/admin/login");
+    };
+    let digest = shared::auth::token_digest(&raw);
+    match super::api_service::role_grants(store.as_ref(), &digest, &query.role, policy.idle_seconds)
+        .await
+    {
+        Ok(ReadRoleGrants::SignedOut) => admin_web::redirect("/admin/login"),
+        Ok(ReadRoleGrants::PasswordRequired) => admin_web::redirect("/admin/password"),
+        Ok(ReadRoleGrants::Denied) => admin_web::notice(StatusCode::FORBIDDEN, "無權讀取角色授權"),
+        Ok(ReadRoleGrants::Missing) => admin_web::notice(StatusCode::NOT_FOUND, "找不到角色"),
+        Ok(ReadRoleGrants::Visible { role, rows, idle }) => {
+            telemetry::business_event("chat", "admin_role_grants_read", "read");
+            let mut result = super::web_ui::role_grants(&raw, &role, rows);
+            policy.set_cookie(&mut result, &raw, idle);
+            result
+        }
+        Err(()) => admin_web::notice(StatusCode::SERVICE_UNAVAILABLE, "無法讀取角色授權"),
     }
 }
