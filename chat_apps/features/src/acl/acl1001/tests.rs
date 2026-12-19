@@ -7,7 +7,7 @@ use axum::{
 use tower::ServiceExt;
 
 #[sqlx::test(migrations = "./migrations")]
-async fn acl1001_admin_reads_permission_catalog_and_revocation_is_immediate(
+async fn acl1001_integration_006_admin_reads_permission_catalog_and_revocation_is_immediate(
     pool: sqlx::SqlitePool,
 ) {
     api_service::initialize(&SqliteAdminAuth(pool.clone()))

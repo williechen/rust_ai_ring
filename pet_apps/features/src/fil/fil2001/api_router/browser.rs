@@ -979,7 +979,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn fil2001_restore_receipt_core_checks_bytes_and_never_overwrites() {
+    fn fil2001_integration_004_restore_receipt_checks_bytes_and_never_overwrites() {
         let path = std::env::temp_dir().join(format!("pet-restore-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(path.join("來源")).unwrap();
         let target = path.join("來源/結果.txt");
