@@ -70,11 +70,22 @@ pub(super) fn roles(
     format!("<!doctype html>{html}")
 }
 
-pub(super) fn permission_catalog(rows: Vec<super::sql_mapper::PermissionDefinition>) -> String {
+/// 呈現權限定義搜尋表單、目前關鍵字及結果。
+pub(super) fn permission_catalog(
+    rows: Vec<super::sql_mapper::PermissionDefinition>,
+    keyword: &str,
+) -> String {
+    let empty = rows.is_empty();
     view! {
         <main>
             <h1>"管理權限定義"</h1>
             <a href="/roles/index">"返回角色管理"</a>
+            <form method="get" action="/acls/index">
+                <label>"權限關鍵字"<input type="search" name="q" value=keyword.to_owned()/></label>
+                <button type="submit">"搜尋"</button>
+                <a href="/acls/index">"清除搜尋"</a>
+            </form>
+            {empty.then(|| view! { <p role="status">"沒有符合的權限定義。"</p> })}
             <table id="permission-catalog">
                 <thead><tr><th scope="col">"名稱"</th><th scope="col">"類型"</th><th scope="col">"路徑或操作"</th></tr></thead>
                 <tbody>{rows.into_iter().map(|(name,kind,path)| view! {
@@ -100,4 +111,28 @@ pub(super) fn role_grants(role: String, rows: Vec<super::sql_mapper::RoleGrantRo
             </table>
         </main>
     }.to_html()
+}
+
+#[cfg(test)]
+mod catalog_search_tests {
+    /// 查詢入口位於現有權限定義頁，使用 GET 並提交關鍵字。
+    #[test]
+    fn acl1001_unit_002_permission_catalog_exposes_keyword_search() {
+        let rows = [
+            ("讀取報表", "page", "/Reports"),
+            ("角色管理", "action", "/roles/index"),
+        ]
+        .into_iter()
+        .map(|(name, kind, path)| (name.into(), kind.into(), path.into()))
+        .collect();
+        let rows = super::super::api_service::filter_catalog(rows, " REPORTS ");
+        let html = super::permission_catalog(rows, "REPORTS");
+        assert!(html.contains(r#"action="/acls/index""#));
+        assert!(html.contains(r#"name="q""#));
+        assert!(html.contains(r#"value="REPORTS""#));
+        assert!(html.contains("讀取報表"));
+        assert!(!html.contains("角色管理</td>"));
+        let empty = super::permission_catalog(Vec::new(), "查詢");
+        assert!(empty.contains("沒有符合的權限定義"));
+    }
 }

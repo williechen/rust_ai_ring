@@ -19,14 +19,19 @@ pub(crate) struct CatalogPermit(pub(crate) String);
 #[derive(Clone)]
 pub(crate) struct CatalogReadSucceeded;
 
-pub(crate) async fn list(
+/// 取得已授權的權限定義，並依 GET 關鍵字呈現清單。
+pub(in crate::acl::acl1001) async fn list(
     Extension(CatalogPermit(digest)): Extension<CatalogPermit>,
     Extension(store): Extension<Arc<dyn CatalogReader>>,
+    Query(query): Query<super::super::api_dto::CatalogQuery>,
 ) -> Response {
-    let result = super::super::api_service::read_permissions(store.as_ref(), &digest).await;
+    let keyword = query.q.trim();
+    let result =
+        super::super::api_service::read_permissions(store.as_ref(), &digest, keyword).await;
     match result {
         Ok(Some(rows)) => {
-            let mut response = Html(super::super::web_ui::permission_catalog(rows)).into_response();
+            let mut response =
+                Html(super::super::web_ui::permission_catalog(rows, keyword)).into_response();
             response.extensions_mut().insert(CatalogReadSucceeded);
             response
         }

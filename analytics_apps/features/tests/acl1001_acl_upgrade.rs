@@ -553,13 +553,24 @@ async fn acl1001_integration_005_permission_catalog_requires_page_and_read(pool:
     let contents = body_text(allowed).await;
     assert!(contents.contains("角色管理"));
     assert!(contents.contains("/roles/index"));
+    let filtered = send(
+        app.clone(),
+        "/acls/index?q=%2FROLES%2FINDEX",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(filtered.status(), StatusCode::OK);
+    let filtered = body_text(filtered).await;
+    assert!(filtered.contains("角色管理"));
+    assert!(!filtered.contains("<td>/acls/index</td>"));
     sqlx::query(
         "DELETE FROM uac_role_acl WHERE role_id='analytics-admin' AND acl_id='analytics-acls-read'",
     )
     .execute(&pool)
     .await
     .unwrap();
-    let refused = send(app, "/acls/index", None, Some(&cookie)).await;
+    let refused = send(app, "/acls/index?q=%2FROLES%2FINDEX", None, Some(&cookie)).await;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
     assert!(refused.headers().get(header::SET_COOKIE).is_none());
     assert!(!body_text(refused).await.contains("/roles/index"));
