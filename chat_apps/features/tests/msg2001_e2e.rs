@@ -82,6 +82,13 @@ async fn msg2001_e2e_001_reconnect_keeps_draft_recovers_history_and_rechecks_ses
         "斷線前訊息已顯示",
         "return document.querySelector('.message-history').textContent.includes('斷線前的送出狀態');",
     );
+    let original_id: String = sqlx::query_scalar(
+        "SELECT id FROM messages WHERE room_id=? AND content='斷線前的送出狀態'",
+    )
+    .bind(&room)
+    .fetch_one(&pool)
+    .await
+    .expect("正常 WebSocket 送出的訊息必須已提交至 SQLite");
     b.fill(".chat-composer textarea", "離線後仍保留的草稿");
     drop(server.take());
     b.until(
@@ -136,6 +143,20 @@ async fn msg2001_e2e_001_reconnect_keeps_draft_recovers_history_and_rechecks_ses
     .await
     .unwrap();
     assert_eq!(n, 1);
+    b.go(&format!("http://127.0.0.1:3000/room/{room}"));
+    b.until(
+        "重啟後重新載入可讀回兩則實際送出的訊息",
+        "const history=document.querySelector('.message-history');return history?.textContent.includes('斷線前的送出狀態')&&history.textContent.includes('離線後仍保留的草稿')&&document.querySelector('.conversation-heading')?.textContent.includes('已連線');",
+    );
+    let persisted: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM messages WHERE room_id=? AND content='斷線前的送出狀態'",
+    )
+    .bind(&room)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(persisted, [original_id], "重啟與重載保留同一筆訊息且無重複");
+    b.save("重新載入後原訊息與新訊息");
     // 撤銷後重連不得繞過正式握手授權，草稿仍保留。
     b.fill(".chat-composer textarea", "撤銷後不得送出");
     sqlx::query("DELETE FROM mbr_session")

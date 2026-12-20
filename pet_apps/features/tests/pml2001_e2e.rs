@@ -27,17 +27,20 @@ async fn pml2001_e2e_001_idle_eligibility_five_minutes_then_random_five_to_fifte
         .execute(&pool)
         .await
         .unwrap();
-    let b = Browser::start_with_env(
-        "pml2001_e2e_001",
-        Some(&required("RING_PET_BINARY")),
-        &[
-            ("PET_DATABASE_URL", database),
-            ("PET_AUTHORIZED_ROOT", root.to_string_lossy().into_owned()),
-            ("RING_TEST_CLOCK", "1".into()),
-            ("WEBKIT_DISABLE_DMABUF_RENDERER", "1".into()),
-            ("WEBKIT_DISABLE_COMPOSITING_MODE", "1".into()),
-        ],
-    );
+    let launch = |case: &str| {
+        Browser::start_with_env(
+            case,
+            Some(&required("RING_PET_BINARY")),
+            &[
+                ("PET_DATABASE_URL", database.clone()),
+                ("PET_AUTHORIZED_ROOT", root.to_string_lossy().into_owned()),
+                ("RING_TEST_CLOCK", "1".into()),
+                ("WEBKIT_DISABLE_DMABUF_RENDERER", "1".into()),
+                ("WEBKIT_DISABLE_COMPOSITING_MODE", "1".into()),
+            ],
+        )
+    };
+    let b = launch("pml2001_e2e_001");
     b.until(
         "控制台就緒",
         "return !!document.querySelector('.control-pet-picker select');",
@@ -74,17 +77,7 @@ async fn pml2001_e2e_001_idle_eligibility_five_minutes_then_random_five_to_fifte
         "找回生活窗的 IPC 回報後，控制台顯示操作確認",
         "return document.querySelector('.pet-find-feedback')?.textContent.includes('已請系統顯示生活窗');",
     );
-    let invoke = |cmd: &str, args: serde_json::Value| {
-        let key = format!("nativeResult_{}", uuid::Uuid::new_v4());
-        b.act_once("const key=arguments[2];window[key]={pending:true};window.__TAURI__.core.invoke(arguments[0],arguments[1]).then(v=>window[key]={ok:v},e=>window[key]={error:String(e)});",json!([cmd,args,key]));
-        b.until(
-            "IPC完成",
-            &format!("const r=window[{}];return !!r&&!r.pending;", json!(key)),
-        );
-        let result = b.read("return window[arguments[0]];", json!([key]));
-        assert!(result.get("error").is_none(), "{result}");
-        result["ok"].clone()
-    };
+    let invoke = |cmd, args| invoke_native(&b, cmd, args);
     let startup = invoke("pet_idle_status", json!({"id":other.id}));
     assert_eq!(startup["outside"], true, "啟動會恢復預設出籠的生活窗");
     invoke("cage_saved_pet", json!({"id":other.id}));
@@ -167,11 +160,45 @@ async fn pml2001_e2e_001_idle_eligibility_five_minutes_then_random_five_to_fifte
             .fetch_all(&pool)
             .await
             .unwrap();
-    assert_eq!(caged_defaults, [a.id], "手動開關生活窗維持各自的啟動預設");
+    assert_eq!(
+        caged_defaults,
+        [a.id.clone()],
+        "手動開關生活窗維持各自的啟動預設"
+    );
     invoke("cage_saved_pet", json!({"id":other.id}));
     assert_eq!(
         invoke("pet_idle_status", json!({"id":other.id}))["outside"],
         false
     );
     b.save("idle-schedule");
+    drop(b);
+
+    let restarted = launch("pml2001_e2e_001_restarted");
+    restarted.until(
+        "重啟後控制台可操作",
+        "return !!document.querySelector('.control-pet-picker select');",
+    );
+    ring_test::wait("重新建立預設出籠生活窗", || {
+        let handles = restarted.call("GET", "/window/handles", json!({})).ok()?;
+        (handles.as_array()?.len() == 2).then_some(())
+    });
+    let caged = invoke_native(&restarted, "pet_idle_status", json!({"id":a.id}));
+    let outside = invoke_native(&restarted, "pet_idle_status", json!({"id":other.id}));
+    assert_eq!(caged["outside"], false, "未設定自動出籠的甲維持回籠");
+    assert!(caged["action"].is_null());
+    assert_eq!(outside["outside"], true, "乙依持久啟動偏好重新出籠");
+    restarted.save("重啟後逐隻恢復");
+}
+
+/// 由控制台派送正式原生命令並等待實際回傳。
+fn invoke_native(b: &Browser, cmd: &str, args: serde_json::Value) -> serde_json::Value {
+    let key = format!("nativeResult_{}", uuid::Uuid::new_v4());
+    b.act_once("const key=arguments[2];window[key]={pending:true};window.__TAURI__.core.invoke(arguments[0],arguments[1]).then(v=>window[key]={ok:v},e=>window[key]={error:String(e)});",json!([cmd,args,key]));
+    b.until(
+        "IPC完成",
+        &format!("const r=window[{}];return !!r&&!r.pending;", json!(key)),
+    );
+    let result = b.read("return window[arguments[0]];", json!([key]));
+    assert!(result.get("error").is_none(), "{result}");
+    result["ok"].clone()
 }

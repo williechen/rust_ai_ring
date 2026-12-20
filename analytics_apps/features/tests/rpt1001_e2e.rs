@@ -117,19 +117,23 @@ async fn rpt1001_e2e_002_forbidden_source_returns_to_authorized_report_without_l
     let root = PathBuf::from(required("RING_ARTIFACTS")).join("rpt1001_e2e_002");
     std::fs::create_dir_all(&root).unwrap();
     let database = pool.connect_options().to_url_lossy().to_string();
-    let _server = Process::spawn(
-        &required("RING_ANALYTICS_BINARY"),
-        &[],
-        &[
-            ("ANALYTICS_DATABASE_URL", database.clone()),
-            ("ANALYTICS_CHAT_TOKEN", "fixture-chat".into()),
-            ("ANALYTICS_PET_TOKEN", "fixture-pet".into()),
-        ],
-        &root.join("server.log"),
-    );
-    wait("Analytics啟動", || {
-        TcpStream::connect(("127.0.0.1", 3100)).ok()
-    });
+    let start = |log: &str| {
+        let server = Process::spawn(
+            &required("RING_ANALYTICS_BINARY"),
+            &[],
+            &[
+                ("ANALYTICS_DATABASE_URL", database.clone()),
+                ("ANALYTICS_CHAT_TOKEN", "fixture-chat".into()),
+                ("ANALYTICS_PET_TOKEN", "fixture-pet".into()),
+            ],
+            &root.join(log),
+        );
+        wait("Analytics 啟動", || {
+            TcpStream::connect(("127.0.0.1", 3100)).ok()
+        });
+        server
+    };
+    let server = start("server.log");
     let b = Browser::start("rpt1001_e2e_002", None);
     let login = |pass: &str| {
         b.fill("[name=username]", "admin");
@@ -159,12 +163,54 @@ async fn rpt1001_e2e_002_forbidden_source_returns_to_authorized_report_without_l
     b.until("報表入口", "return location.pathname==='/dashboard';");
 
     sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) SELECT id,'analytics-chat-read','deny',now() FROM uac_user WHERE lower(user_acnt)='admin'").execute(&pool).await.unwrap();
-    for (source, kind) in [
-        ("desktop_pet", "pet.sleep.started"),
-        ("web_chat", "private.chat.event"),
-    ] {
-        sqlx::query("INSERT INTO product_events(source_app,event_id,schema_version,event_type,occurred_at) VALUES($1,$2,1,$3,'2026-11-26T00:00:00Z')").bind(source).bind(uuid::Uuid::new_v4().to_string()).bind(kind).execute(&pool).await.unwrap();
-    }
+    b.call("POST", "/timeouts", json!({"script":15000}))
+        .unwrap();
+    let event_ids = [uuid::Uuid::new_v4(), uuid::Uuid::new_v4()];
+    let payload = |source, id, kind| {
+        json!({
+            "schema_version": 1, "source_app": source, "event_id": id,
+            "event_type": kind, "occurred_at": "2026-11-26T00:00:00Z"
+        })
+    };
+    let pet = payload("desktop_pet", event_ids[0], "pet.sleep.started");
+    let chat = payload("web_chat", event_ids[1], "private.chat.event");
+    let ingest = |token: Option<&str>, event: &serde_json::Value| {
+        b.call("POST", "/execute/async", json!({
+            "script": "const done=arguments[arguments.length-1];const [token,event]=arguments;const headers={'Content-Type':'application/json'};if(token)headers.Authorization='Bearer '+token;fetch('/api/v1/events',{method:'POST',headers,body:JSON.stringify(event)}).then(r=>done(r.status),e=>done(String(e)));",
+            "args": [token,event]
+        })).unwrap()
+    };
+    assert_eq!(
+        ingest(None, &pet),
+        json!(401),
+        "人員 Cookie 不提供機器攝取權限"
+    );
+    assert_eq!(ingest(Some("fixture-pet"), &pet), json!(201));
+    assert_eq!(ingest(Some("fixture-pet"), &pet), json!(200));
+    let conflict = payload("desktop_pet", event_ids[0], "pet.wake.started");
+    assert_eq!(ingest(Some("fixture-pet"), &conflict), json!(409));
+    assert_eq!(ingest(Some("fixture-chat"), &chat), json!(201));
+    let event_rows =
+        "SELECT source_app,event_id::text,event_type FROM product_events ORDER BY source_app";
+    let before = sqlx::query_as::<_, (String, String, String)>(event_rows)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        before,
+        [
+            (
+                "desktop_pet".into(),
+                event_ids[0].to_string(),
+                "pet.sleep.started".into()
+            ),
+            (
+                "web_chat".into(),
+                event_ids[1].to_string(),
+                "private.chat.event".into()
+            ),
+        ],
+    );
     b.go("http://127.0.0.1:3100/dashboard?source=web_chat");
     b.until(
         "無權限頁可恢復",
@@ -214,6 +260,42 @@ async fn rpt1001_e2e_002_forbidden_source_returns_to_authorized_report_without_l
         .as_bool()
         .unwrap()
     );
+    let started_before: String = sqlx::query_scalar("SELECT pg_postmaster_start_time()::text")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    drop(server);
+    pool.close().await;
+    let restart = std::process::Command::new(required("RING_ANALYTICS_POSTGRES_RESTART"))
+        .status()
+        .expect("執行隔離 PostgreSQL 服務重啟");
+    assert!(restart.success());
+    let pool = sqlx::PgPool::connect(&database).await.unwrap();
+    let started_after: String = sqlx::query_scalar("SELECT pg_postmaster_start_time()::text")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_ne!(started_before, started_after, "須為 PostgreSQL 主程序重啟");
+    assert_eq!(
+        sqlx::query_as::<_, (String, String, String)>(event_rows)
+            .fetch_all(&pool)
+            .await
+            .unwrap(),
+        before,
+        "重啟後只讀回原事件和原識別碼"
+    );
+    let _server = start("server-restarted.log");
+    b.go("http://127.0.0.1:3100/dashboard?source=desktop_pet");
+    b.until("重啟後報表讀回授權事件", "return document.querySelector('select[name=source]')?.value==='desktop_pet'&&document.body.textContent.includes('1 筆已提交事件');");
+    assert_eq!(
+        b.read(
+            "return document.body.textContent.includes('private.chat.event');",
+            json!([])
+        ),
+        json!(false)
+    );
+    b.save("重啟後報表與來源範圍");
+
     // 移除最後一個來源授權後，不得形成返回迴圈或洩漏資料。
     sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) SELECT id,'analytics-pet-read','deny',now() FROM uac_user WHERE lower(user_acnt)='admin'").execute(&pool).await.unwrap();
     b.go("http://127.0.0.1:3100/dashboard");
