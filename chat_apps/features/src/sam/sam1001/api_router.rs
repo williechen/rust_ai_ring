@@ -63,6 +63,7 @@ pub(super) async fn list(
                 can_read_permissions,
                 can_read_members,
             );
+            response
         }
         Err(_) => admin_web::notice(StatusCode::SERVICE_UNAVAILABLE, "無法讀取管理角色"),
     }
