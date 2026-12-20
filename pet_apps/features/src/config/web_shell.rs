@@ -537,6 +537,8 @@ fn App() -> impl IntoView {
                     <button type="button">"移動"</button>
                     <button type="button">"移至垃圾桶"</button>
                 </fieldset>
+                <crate::scm::scm2001::web_ui::ScanPreview
+                    active=Signal::derive(move || page.get() == ControlPage::Files) />
                 <crate::fil::fil2001::web_ui::comparison::FileComparison directory=file_directory />
             </section>
 

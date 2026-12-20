@@ -300,22 +300,37 @@ pub(crate) async fn compare_authorized_directory(
     .map_err(|_| "目錄比對工作中斷")?
 }
 
+/// 由主控制台在背景讀取授權根掃描預覽。
 #[tauri::command]
-pub(crate) fn scan_file_preview()
--> Result<crate::fil::fil2001::api_router::organizer::ScanPreview, String> {
-    let root = authorized_root()?;
-    crate::fil::fil2001::api_router::organizer::scan_preview(&root)
-        .map_err(|e| format!("掃描失敗：{e}"))
+pub(crate) async fn scan_file_preview(
+    window: tauri::WebviewWindow,
+) -> Result<crate::fil::fil2001::api_router::organizer::ScanPreview, String> {
+    if window.label() != "main" {
+        return Err("請從控制台開啟掃描預覽".into());
+    }
+    tauri::async_runtime::spawn_blocking(|| {
+        crate::fil::fil2001::api_router::organizer::scan_preview(&authorized_root()?)
+            .map_err(|_| "無法掃描授權目錄".into())
+    })
+    .await
+    .map_err(|_| "掃描預覽工作中斷")?
 }
 
+/// 由主控制台在背景讀取重複檔案預覽。
 #[tauri::command]
-pub(crate) fn scan_duplicate_preview()
--> Result<crate::fil::fil2001::api_router::organizer::DuplicatePreview, String> {
-    let root = authorized_root()?;
-    let scan = crate::fil::fil2001::api_router::organizer::scan(&root)
-        .map_err(|e| format!("掃描失敗：{e}"))?;
-    // 只回傳 SHA256 分組與警告，不提供刪除或移至垃圾桶的能力。
-    Ok(crate::fil::fil2001::api_router::organizer::duplicate_preview(&scan))
+pub(crate) async fn scan_duplicate_preview(
+    window: tauri::WebviewWindow,
+) -> Result<crate::fil::fil2001::api_router::organizer::DuplicatePreview, String> {
+    use crate::fil::fil2001::api_router::organizer;
+    if window.label() != "main" {
+        return Err("請從控制台開啟重複檔案預覽".into());
+    }
+    tauri::async_runtime::spawn_blocking(|| {
+        let scan = organizer::scan(&authorized_root()?).map_err(|_| "無法掃描授權目錄")?;
+        Ok(organizer::duplicate_preview(&scan))
+    })
+    .await
+    .map_err(|_| "重複檔案掃描工作中斷")?
 }
 
 #[tauri::command]
