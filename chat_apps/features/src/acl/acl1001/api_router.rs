@@ -21,20 +21,23 @@ pub(crate) fn routes(store: impl PermissionCatalog + 'static, policy: AdminPolic
     super::web_router::routes().with_state(CatalogState(policy, Arc::new(store)))
 }
 
+/// 取得已授權的權限定義，並依 GET 關鍵字呈現清單。
 pub(super) async fn list(
     State(CatalogState(policy, store)): State<CatalogState>,
+    Query(query): Query<super::api_dto::CatalogQuery>,
     headers: HeaderMap,
 ) -> Response {
     let Some(raw) = admin_web::token(&headers) else {
         return admin_web::redirect("/admin/login");
     };
     let digest = shared::auth::token_digest(&raw);
-    match super::api_service::list(store.as_ref(), &digest, policy.idle_seconds).await {
+    let keyword = query.q.trim();
+    match super::api_service::list(store.as_ref(), &digest, policy.idle_seconds, keyword).await {
         Ok(ReadCatalog::SignedOut) => admin_web::redirect("/admin/login"),
         Ok(ReadCatalog::PasswordRequired) => admin_web::redirect("/admin/password"),
         Ok(ReadCatalog::Denied) => admin_web::notice(StatusCode::FORBIDDEN, "無權讀取權限定義"),
         Ok(ReadCatalog::Visible { rows, idle }) => {
-            let mut result = super::web_ui::catalog(&raw, rows);
+            let mut result = super::web_ui::catalog(&raw, rows, keyword);
             policy.set_cookie(&mut result, &raw, idle);
             result
         }

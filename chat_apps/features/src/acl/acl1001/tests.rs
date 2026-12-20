@@ -73,6 +73,22 @@ async fn acl1001_integration_006_admin_reads_permission_catalog_and_revocation_i
         String::from_utf8(to_bytes(ok.into_body(), 128 * 1024).await.unwrap().to_vec()).unwrap();
     assert!(markup.contains("管理角色"));
     assert!(markup.contains("查詢管理角色"));
+    let filtered = app
+        .clone()
+        .oneshot(
+            Request::get("/admin/permissions?q=%2FADMIN%2FROLES")
+                .header("cookie", format!("chat_admin_session={raw}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(filtered.status(), StatusCode::OK);
+    let filtered = to_bytes(filtered.into_body(), 128 * 1024).await.unwrap();
+    let filtered = String::from_utf8_lossy(&filtered);
+    assert!(filtered.contains("<td>/admin/roles</td>"));
+    assert!(!filtered.contains("查詢管理角色"));
+    assert!(!filtered.contains("<td>/admin/permissions</td>"));
     sqlx::query("DELETE FROM uac_role_acl WHERE role_id='chat-admin' AND acl_id='chat-admin-permissions-read'")
         .execute(&pool).await.unwrap();
     let listed = app.clone().oneshot(entry()).await.unwrap();
@@ -84,7 +100,15 @@ async fn acl1001_integration_006_admin_reads_permission_catalog_and_revocation_i
     )
     .unwrap();
     assert!(!listed.contains("href=\"/admin/permissions\""));
-    let refused = app.oneshot(request()).await.unwrap();
+    let refused = app
+        .oneshot(
+            Request::get("/admin/permissions?q=%2FADMIN%2FROLES")
+                .header("cookie", format!("chat_admin_session={raw}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
     assert!(!refused.headers().contains_key(header::SET_COOKIE));
     let markup = String::from_utf8(
