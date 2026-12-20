@@ -1,5 +1,6 @@
 pub(super) struct Row {
     pub anchor: String,
+    pub audit_href: String,
     pub name: String,
     pub code: String,
     pub registrant: String,

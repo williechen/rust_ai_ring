@@ -66,3 +66,11 @@ mod tests {
         ));
     }
 }
+
+pub(super) async fn read_registration_audit(
+    store: &impl SourceStore,
+    session_hash: &str,
+    id: uuid::Uuid,
+) -> Result<super::api_dto::RegistrationAudit, Error> {
+    store.read_registration_audit(session_hash, id).await
+}

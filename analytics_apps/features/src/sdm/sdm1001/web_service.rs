@@ -13,6 +13,7 @@ pub(super) fn page(
             .into_iter()
             .map(|source| Row {
                 anchor: format!("source-{}", source.id),
+                audit_href: format!("/sources/{}/registration-audit", source.id),
                 name: source.name,
                 code: source.code,
                 registrant: source.registrant,

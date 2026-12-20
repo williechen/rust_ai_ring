@@ -29,5 +29,18 @@ pub(super) enum Error {
     Denied,
     Invalid,
     Duplicate,
+    Missing,
     Unavailable,
+}
+
+pub(super) struct RegistrationAudit {
+    pub source_name: String,
+    pub entries: Vec<RegistrationAuditEntry>,
+}
+
+#[derive(sqlx::FromRow)]
+pub(super) struct RegistrationAuditEntry {
+    pub actor: String,
+    pub occurred_at_utc: String,
+    pub result: String,
 }

@@ -1,4 +1,6 @@
-use super::api_dto::{Catalog, Error, NewSource, Source};
+use super::api_dto::{
+    Catalog, Error, NewSource, RegistrationAudit, RegistrationAuditEntry, Source,
+};
 use super::sql_dto::SourceRow;
 use super::sql_mapper::SourceStore;
 use crate::acl::acl1001::sql_service::permissions::PERMISSION_SQL;
@@ -91,6 +93,47 @@ impl SourceStore for PgSources {
         Ok(Catalog {
             sources,
             can_register,
+        })
+    }
+
+    async fn read_registration_audit(
+        &self,
+        hash: &str,
+        id: uuid::Uuid,
+    ) -> Result<RegistrationAudit, Error> {
+        let mut tx = begin(&self.0).await?;
+        let actor = context(&mut tx, hash).await?;
+        if !permit(&mut tx, hash, "read").await? {
+            return Err(Error::Denied);
+        }
+        let all = permit(&mut tx, hash, "read-all").await?;
+        let id = id.to_string();
+        let source_name = sqlx::query_scalar::<_, String>(
+            "SELECT display_name FROM service_source WHERE source_id=CAST($1 AS uuid) AND ($2 OR owner_id=$3)",
+        )
+        .bind(&id)
+        .bind(all)
+        .bind(actor)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| Error::Unavailable)?
+        .ok_or(Error::Missing)?;
+        let entries = sqlx::query_as::<_, RegistrationAuditEntry>(
+            r#"SELECT COALESCE(u.user_acnt, '未知帳號') AS actor,
+                      to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS occurred_at_utc,
+                      a.result
+               FROM analytics_account_audit a LEFT JOIN uac_user u ON u.id=a.actor_id
+               WHERE a.target_id=$1 AND a.action='register_source'
+               ORDER BY a.created_at DESC, a.id"#,
+        )
+        .bind(&id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|_| Error::Unavailable)?;
+        tx.commit().await.map_err(|_| Error::Unavailable)?;
+        Ok(RegistrationAudit {
+            source_name,
+            entries,
         })
     }
 

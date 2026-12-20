@@ -5,7 +5,7 @@ use crate::acl::acl1001::api_router::acl;
 use crate::config::authentication::auth::ORIGIN;
 use crate::evi::evi1001::api_router::ingestion::IngestState;
 use crate::sso::sso1001::api_router::login::{digest, renewed, session};
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::{Extension, Form, Router, routing::get};
@@ -13,6 +13,7 @@ use axum::{Extension, Form, Router, routing::get};
 pub(crate) fn routes(pool: sqlx::PgPool) -> Router<IngestState> {
     Router::new()
         .route(PAGE_PATH, get(list).post(register))
+        .route("/sources/{id}/registration-audit", get(registration_audit))
         .layer(Extension(PgSources(pool)))
 }
 
@@ -31,6 +32,32 @@ async fn list(
     };
     let (_, raw, seconds) = auth;
     catalog(&state, &store, &raw, seconds, RegisterForm::default(), None).await
+}
+
+async fn registration_audit(
+    State(state): State<IngestState>,
+    Extension(store): Extension<PgSources>,
+    Path(id): Path<uuid::Uuid>,
+    headers: HeaderMap,
+) -> Response {
+    let (_, raw, seconds) = match session(&state, &headers).await {
+        Ok(auth) => auth,
+        Err(status) => return status.into_response(),
+    };
+    let audit = match api_service::read_registration_audit(&store, &digest(&raw), id).await {
+        Ok(audit) => audit,
+        Err(error) => return status(&error).into_response(),
+    };
+    let pages = match acl::pages(&state, &raw).await {
+        Ok(pages) => pages,
+        Err(status) => return status.into_response(),
+    };
+    let html = Html(web_router::registration_audit(
+        audit,
+        pages,
+        digest(&format!("logout:{raw}")),
+    ));
+    renewed(html, &raw, seconds)
 }
 
 async fn register(
@@ -126,6 +153,7 @@ fn status(error: &Error) -> StatusCode {
         Error::Denied => StatusCode::FORBIDDEN,
         Error::Invalid => StatusCode::UNPROCESSABLE_ENTITY,
         Error::Duplicate => StatusCode::CONFLICT,
+        Error::Missing => StatusCode::NOT_FOUND,
         Error::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
@@ -138,5 +166,33 @@ fn description(error: &Error) -> &'static str {
         Error::Duplicate => "你的來源代碼已存在。請修改代碼後再登錄。",
         Error::Unavailable => "暫時無法取得結果。請先重讀來源清單，再決定是否重新登錄。",
         _ => "沒有來源操作權限。",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::evi::evi1001::api_router::ingestion::IngestTokens;
+    use axum::{body::Body, http::Request};
+    use std::sync::Arc;
+    use tower::ServiceExt;
+
+    /// 正式來源稽核路由對無人員工作階段的請求拒絕。
+    #[tokio::test]
+    async fn sdm1001_unit_001_registration_audit_requires_human_session() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgresql://fixture@127.0.0.1:1/unused")
+            .unwrap();
+        let tokens =
+            Arc::new(IngestTokens::new("fixture-chat".into(), "fixture-pet".into()).unwrap());
+        let app = routes(pool.clone()).with_state(IngestState { pool, tokens });
+        let request =
+            Request::get("/sources/00000000-0000-0000-0000-000000000001/registration-audit")
+                .header(header::AUTHORIZATION, "Bearer fixture-chat")
+                .body(Body::empty())
+                .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
     }
 }

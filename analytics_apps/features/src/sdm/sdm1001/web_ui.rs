@@ -17,6 +17,7 @@ pub(super) fn render_catalog(
                 <tr id=row.anchor>
                     <td>{row.name}</td><td><code>{row.code}</code></td>
                     <td>{row.registrant}</td><td>"已登錄／未配對"</td>
+                    <td><a href=row.audit_href>"登錄稽核"</a></td>
                 </tr>
             }
         })
@@ -39,7 +40,7 @@ pub(super) fn render_catalog(
                         {rows_empty.then(||view! {<p id="sources-empty">"目前沒有可見的登錄來源。"</p>})}
                         <div class="source-table" role="region" aria-label="已登錄來源" tabindex="0">
                             <table id="source-registry">
-                                <thead><tr><th scope="col">"名稱"</th><th scope="col">"代碼"</th><th scope="col">"登錄人"</th><th scope="col">"狀態"</th></tr></thead>
+                                <thead><tr><th scope="col">"名稱"</th><th scope="col">"代碼"</th><th scope="col">"登錄人"</th><th scope="col">"狀態"</th><th scope="col">"操作"</th></tr></thead>
                                 <tbody>{rows}</tbody>
                             </table>
                         </div>
@@ -78,4 +79,49 @@ pub(super) fn render_notice(
         }
         .to_html()
     )
+}
+
+pub(super) fn render_registration_audit(
+    data: super::api_dto::RegistrationAudit,
+    pages: Vec<NavigationPage>,
+    logout_csrf: String,
+) -> String {
+    let empty = data.entries.is_empty();
+    let rows = data
+        .entries
+        .into_iter()
+        .map(|row| {
+            let datetime = row.occurred_at_utc.clone();
+            view! {
+                <tr>
+                    <td><time datetime=datetime>{row.occurred_at_utc}</time></td>
+                    <td>{row.actor}</td>
+                    <td>{if row.result=="registered" { "已登錄" } else { "未知結果" }}</td>
+                </tr>
+            }
+        })
+        .collect_view();
+    let page = view! {
+        <html lang="zh-Hant">
+            <head>
+                <meta charset="utf-8"/>
+                <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                <title>"來源登錄稽核"</title>
+                <style data-project-style="analytics">{include_str!("../../../assets/server/css/dashboard.css")}</style>
+            </head>
+            <body>
+                <ManagementShell pages logout_csrf>
+                    <a href=super::PAGE_PATH>"返回來源清單"</a>
+                    <h2>"來源登錄稽核"</h2>
+                    <p>{data.source_name}</p>
+                    {empty.then(|| view!{ <p role="status">"此來源沒有登錄稽核紀錄。"</p> })}
+                    <table>
+                        <thead><tr><th scope="col">"時間（UTC）"</th><th scope="col">"操作者"</th><th scope="col">"結果"</th></tr></thead>
+                        <tbody>{rows}</tbody>
+                    </table>
+                </ManagementShell>
+            </body>
+        </html>
+    };
+    format!("<!doctype html>{}", page.to_html())
 }

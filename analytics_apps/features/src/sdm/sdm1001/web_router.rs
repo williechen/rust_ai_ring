@@ -9,3 +9,11 @@ pub(super) fn catalog(data: SourcePage, pages: Vec<NavigationPage>, logout_csrf:
 pub(super) fn notice(title: &'static str, message: &'static str, action: &'static str) -> String {
     web_ui::render_notice(title, message, action)
 }
+
+pub(super) fn registration_audit(
+    audit: super::api_dto::RegistrationAudit,
+    pages: Vec<NavigationPage>,
+    logout_csrf: String,
+) -> String {
+    web_ui::render_registration_audit(audit, pages, logout_csrf)
+}

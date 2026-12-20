@@ -298,3 +298,84 @@ async fn sdm1001_integration_002_failed_audit_rolls_back_and_registration_never_
     );
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM service_source s JOIN analytics_account_audit a ON a.target_id=s.source_id::text AND a.actor_id=s.owner_id WHERE a.action='register_source'").fetch_one(&pool).await.unwrap(), 1);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn sdm1001_integration_003_source_registration_audit_enforces_scope(pool: PgPool) {
+    let app = support::app(pool.clone(), "fixture-chat", "fixture-pet");
+    let (_, admin) = setup(&pool, &app).await;
+    let (user_id, user) = second_user(&pool, &app, &admin).await;
+    let admin_csrf = form(&app, &admin).await;
+    assert_eq!(
+        post(&app, &admin, &admin_csrf, "TrackAdmin", "SAME")
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let admin_id: String = sqlx::query_scalar(
+        "SELECT source_id::text FROM service_source WHERE display_name='TrackAdmin'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    for action in [
+        "analytics-source-registry",
+        "analytics-source-registry-read",
+        "analytics-source-registry-create",
+    ] {
+        grant(&pool, &user_id, action, "allow").await;
+    }
+    let user_csrf = form(&app, &user).await;
+    assert_eq!(
+        post(&app, &user, &user_csrf, "TrackSecondary", "SAME")
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let user_source: String = sqlx::query_scalar(
+        "SELECT source_id::text FROM service_source WHERE display_name='TrackSecondary'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let audit = format!("/sources/{user_source}/registration-audit");
+    let admin_audit = format!("/sources/{admin_id}/registration-audit");
+    let listing = body_text(send(app.clone(), PATH, None, Some(&user)).await).await;
+    assert!(listing.contains(&audit));
+    assert!(!listing.contains(&admin_audit));
+    assert_eq!(
+        send(app.clone(), &audit, None, None).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let own = send(app.clone(), &audit, None, Some(&user)).await;
+    assert_eq!(own.status(), StatusCode::OK);
+    let own = body_text(own).await;
+    assert!(own.contains("TrackSecondary"));
+    assert!(own.contains("<td>secondary</td>"));
+    assert!(own.contains("<td>已登錄</td>"));
+    assert!(!own.contains("TrackAdmin"));
+    assert_eq!(
+        send(app.clone(), &admin_audit, None, Some(&user))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(app.clone(), &audit, None, Some(&admin)).await.status(),
+        StatusCode::OK
+    );
+    let machine = app
+        .clone()
+        .oneshot(
+            Request::get(audit.as_str())
+                .header(header::AUTHORIZATION, "Bearer fixture-chat")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(machine.status(), StatusCode::UNAUTHORIZED);
+    grant(&pool, &user_id, "analytics-source-registry-read", "deny").await;
+    let refused = send(app, &audit, None, Some(&user)).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert!(!refused.headers().contains_key(header::SET_COOKIE));
+}
