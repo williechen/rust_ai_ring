@@ -28,7 +28,12 @@ pub(super) fn members(raw: &str, keyword: String, rows: Vec<MemberRow>) -> Respo
                 </thead>
                 <tbody>{rows.into_iter().map(|row| view!{
                     <tr>
-                        <td>{row.account}</td>
+                        <td>{row.account}
+                            <form action="/admin/member-detail" method="get">
+                                <input type="hidden" name="id" value=row.id/>
+                                <button type="submit">"會員詳情"</button>
+                            </form>
+                        </td>
                         <td>{row.display_name}</td>
                         <td>{match row.status.as_str(){
                             "active"=>"啟用",
@@ -38,6 +43,44 @@ pub(super) fn members(raw: &str, keyword: String, rows: Vec<MemberRow>) -> Respo
                 }).collect_view()}
                 </tbody>
             </table>
+        },
+    )
+}
+
+pub(super) fn detail(raw: &str, member: super::sql_dto::MemberDetail) -> Response {
+    admin_web::page(
+        StatusCode::OK,
+        "會員詳情",
+        view! {
+            <a href="/admin/members">"返回會員清單"</a>
+            <form action="/admin/member-roles" method="get">
+                <input type="hidden" name="id" value=member.id/>
+                <button type="submit">"查看會員角色"</button>
+            </form>
+            {admin_web::logout_form(raw)}
+            <dl>
+                <dt>"帳號"</dt>
+                <dd>{member.account}</dd>
+                <dt>"建立時間"</dt>
+                <dd>{member.joined}</dd>
+                <dt>"狀態"</dt>
+                <dd>{match member.status.as_str() {"active"=>"啟用","disabled"=>"停用",_=>"未知"}}</dd>
+            </dl>
+        },
+    )
+}
+
+pub(super) fn roles(raw: &str, (account, roles): (String, Vec<String>)) -> Response {
+    let empty = roles.is_empty();
+    admin_web::page(
+        StatusCode::OK,
+        "會員角色",
+        view! {
+            <a href="/admin/members">"返回會員清單"</a>
+            {admin_web::logout_form(raw)}
+            <p>{account}</p>
+            {empty.then(|| view!{<p role="status">"尚無有效會員角色"</p>})}
+            <ul>{roles.into_iter().map(|role|view!{<li>{role}</li>}).collect_view()}</ul>
         },
     )
 }

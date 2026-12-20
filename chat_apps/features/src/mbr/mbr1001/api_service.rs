@@ -14,3 +14,29 @@ pub(crate) async fn list_members(
     dao.authorized_lookup(&token_digest(token), keyword.trim(), idle)
         .await
 }
+
+/// 用管理 Session 讀取一位會員的基本詳情。
+pub(crate) async fn member_detail(
+    dao: &impl MemberListDao,
+    token: &str,
+    id: &str,
+    idle: i64,
+) -> Result<super::sql_mapper::Inspection<super::sql_dto::MemberDetail>, ()> {
+    if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(super::sql_mapper::Inspection::SignedOut);
+    }
+    dao.authorized_detail(&token_digest(token), id, idle).await
+}
+
+/// 只讀正常會員的有效會員角色指派。
+pub(crate) async fn member_roles(
+    dao: &impl MemberListDao,
+    token: &str,
+    id: &str,
+    idle: i64,
+) -> Result<super::sql_mapper::Inspection<(String, Vec<String>)>, ()> {
+    if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(super::sql_mapper::Inspection::SignedOut);
+    }
+    dao.authorized_roles(&token_digest(token), id, idle).await
+}
