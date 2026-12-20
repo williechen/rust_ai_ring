@@ -67,9 +67,12 @@ pub(crate) async fn require(
         .unwrap_or(request.uri().path());
     let page = match route {
         "/" | "/dashboard" => "/dashboard",
-        "/accounts" | "/accounts/new" | "/accounts/{id}/disable" | "/accounts/{id}/sources" => {
-            "/accounts/new"
-        }
+        "/accounts"
+        | "/accounts/new"
+        | "/accounts/{id}/disable"
+        | "/accounts/{id}/sources"
+        | "/accounts/viewer-detail"
+        | "/accounts/viewer-audit" => "/accounts/new",
         "/change-password" => "/change-password",
         "/settings/session" => "/settings/session",
         "/roles/index" | "/roles/rename" | "/roles/permissions" => "/roles/index",

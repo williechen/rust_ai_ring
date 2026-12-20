@@ -76,7 +76,16 @@ pub(crate) async fn page(
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
 
-    let viewers: Vec<(String, String, String, String)> = if can_delete || can_update {
+    let can_read = crate::acl::acl1001::api_router::acl::allowed(
+        &state,
+        &raw,
+        "/accounts/new",
+        crate::acl::acl1001::api_router::acl::Crud::Read,
+    )
+    .await
+    .map_err(db_error)?;
+
+    let viewers: Vec<(String, String, String, String)> = if can_delete || can_update || can_read {
         crate::usr::usr1001::sql_service::directory::active_viewers(&state.pool)
             .await
             .map_err(db_error)?
@@ -134,7 +143,15 @@ pub(crate) async fn page(
                     </form>
                 }
             });
-            view! { <li><span>{username}</span>{update_form}{delete_form}</li> }
+            let detail = can_read.then(|| {
+                view! {
+                    <form method="get" action="/accounts/viewer-detail">
+                        <input type="hidden" name="id" value=id/>
+                        <button type="submit">"檢視者詳情"</button>
+                    </form>
+                }
+            });
+            view! { <li><span>{username}</span>{detail}{update_form}{delete_form}</li> }
         })
         .collect_view();
 
@@ -485,4 +502,110 @@ pub(crate) async fn update_sources(
         &raw,
         seconds,
     ))
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct ViewerId {
+    id: String,
+}
+
+pub(crate) async fn viewer_detail(
+    State(state): State<IngestState>,
+    headers: HeaderMap,
+    Query(target): Query<ViewerId>,
+) -> Result<Response, StatusCode> {
+    let (_, raw, seconds) = account_manager(&state, &headers).await?;
+    let viewer = crate::usr::usr1001::api_service::inspection::viewer_detail(
+        &state.pool,
+        &digest(&raw),
+        &target.id,
+    )
+    .await?;
+    let pages = crate::acl::acl1001::api_router::acl::pages(&state, &raw).await?;
+    Ok(renewed(
+        Html(crate::usr::usr1001::web_ui::detail(
+            viewer,
+            pages,
+            digest(&format!("logout:{raw}")),
+        )),
+        &raw,
+        seconds,
+    ))
+}
+
+pub(crate) async fn viewer_audit(
+    State(state): State<IngestState>,
+    headers: HeaderMap,
+    Query(target): Query<ViewerId>,
+) -> Result<Response, StatusCode> {
+    let (_, raw, seconds) = account_manager(&state, &headers).await?;
+    let (viewer, rows) = crate::usr::usr1001::api_service::inspection::viewer_audit(
+        &state.pool,
+        &digest(&raw),
+        &target.id,
+    )
+    .await?;
+    let pages = crate::acl::acl1001::api_router::acl::pages(&state, &raw).await?;
+    Ok(renewed(
+        Html(crate::usr::usr1001::web_ui::audit(
+            viewer,
+            rows,
+            pages,
+            digest(&format!("logout:{raw}")),
+        )),
+        &raw,
+        seconds,
+    ))
+}
+
+#[cfg(test)]
+mod inspection_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn usr1001_unit_001_viewer_detail_requires_human_session() {
+        use crate::evi::evi1001::api_router::ingestion::IngestTokens;
+        use axum::{body::Body, http::Request};
+        use std::sync::Arc;
+        use tower::ServiceExt;
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgresql://fixture@127.0.0.1:1/unused")
+            .unwrap();
+        let tokens =
+            Arc::new(IngestTokens::new("fixture-chat".into(), "fixture-pet".into()).unwrap());
+        let app = crate::sso::sso1001::api_router::login::build(IngestState { pool, tokens });
+        let request = Request::get("/accounts/viewer-detail?id=fixture")
+            .header(header::AUTHORIZATION, "Bearer fixture-chat")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
+    }
+}
+
+#[cfg(test)]
+mod audit_entry_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn usr1001_unit_002_viewer_audit_requires_human_session() {
+        use crate::evi::evi1001::api_router::ingestion::IngestTokens;
+        use axum::{body::Body, http::Request};
+        use std::sync::Arc;
+        use tower::ServiceExt;
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgresql://fixture@127.0.0.1:1/unused")
+            .unwrap();
+        let tokens =
+            Arc::new(IngestTokens::new("fixture-chat".into(), "fixture-pet".into()).unwrap());
+        let app = crate::sso::sso1001::api_router::login::build(IngestState { pool, tokens });
+        let request = Request::get("/accounts/viewer-audit?id=fixture")
+            .header(header::AUTHORIZATION, "Bearer fixture-chat")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
+    }
 }

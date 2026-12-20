@@ -797,6 +797,14 @@ pub fn build(state: IngestState) -> Router {
             "/accounts/{id}/sources",
             post(crate::usr::usr1001::api_router::accounts::update_sources),
         )
+        .route(
+            "/accounts/viewer-detail",
+            get(crate::usr::usr1001::api_router::accounts::viewer_detail),
+        )
+        .route(
+            "/accounts/viewer-audit",
+            get(crate::usr::usr1001::api_router::accounts::viewer_audit),
+        )
         .merge(crate::sdm::sdm1001::api_router::routes(state.pool.clone()))
         .merge(crate::acl::acl1001::web_router::routes(
             crate::acl::acl1001::sql_service::permissions::PgPermissionCatalog(state.pool.clone()),
