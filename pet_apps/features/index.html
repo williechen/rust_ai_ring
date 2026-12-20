@@ -239,6 +239,8 @@
 
             window.browseAuthorizedDirectory = (path) => invoke("browse_authorized_directory", { path });
 
+            window.previewAuthorizedText = (path, name) => invoke("preview_authorized_text", { path, name });
+
             window.renameAuthorizedEntry = (path, from, to) => invoke("rename_authorized_entry", { path, from, to });
 
             window.copyAuthorizedFile = (path, from, to) => invoke("copy_authorized_file", { path, from, to });

@@ -120,6 +120,27 @@ pub(crate) async fn browse_authorized_directory(
     .map_err(|_| "目錄讀取工作中斷")?
 }
 
+/// 接收主控制台請求，於背景工作唯讀開啟授權文字檔。
+#[tauri::command]
+pub(crate) async fn preview_authorized_text(
+    window: tauri::WebviewWindow,
+    path: Vec<String>,
+    name: String,
+) -> Result<String, String> {
+    if window.label() != "main" {
+        return Err("請從控制台開啟檔案預覽".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::fil::fil2001::api_service::text_preview::read(
+            &authorized_browser_root()?,
+            &path,
+            &name,
+        )
+    })
+    .await
+    .map_err(|_| "文字預覽工作中斷")?
+}
+
 #[tauri::command]
 pub(crate) async fn create_authorized_directory(
     path: Vec<String>,
@@ -672,6 +693,7 @@ pub fn application(db: sqlx::SqlitePool) {
                     crate::pml::pml2001::api_router::implementation::pet_idle_status,
                     crate::pml::pml2001::api_router::implementation::set_pet_idle_choice,
                     browse_authorized_directory,
+                    preview_authorized_text,
                     create_authorized_directory,
                     rename_authorized_entry,
                     copy_authorized_file,

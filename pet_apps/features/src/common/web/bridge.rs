@@ -228,6 +228,21 @@ pub async fn browse_authorized_directory(path: &[String]) -> Result<DirectoryLis
 
 #[wasm_bindgen]
 extern "C" {
+    #[wasm_bindgen(js_namespace = window, js_name = previewAuthorizedText)]
+    fn preview_authorized_text_js(path: JsValue, name: &str) -> Promise;
+}
+
+/// 透過原生 IPC 讀取文字內容；錯誤交由控制台顯示。
+pub async fn preview_authorized_text(path: &[String], name: &str) -> Result<String, String> {
+    let path = serde_wasm_bindgen::to_value(path).map_err(|_| "目錄路徑格式錯誤")?;
+    let value = JsFuture::from(preview_authorized_text_js(path, name))
+        .await
+        .map_err(js_error)?;
+    value.as_string().ok_or_else(|| "文字預覽格式不正確".into())
+}
+
+#[wasm_bindgen]
+extern "C" {
     #[wasm_bindgen(js_namespace=window, js_name=createAuthorizedDirectory)]
     fn create_authorized_directory_js(path: JsValue, name: &str) -> Promise;
 }

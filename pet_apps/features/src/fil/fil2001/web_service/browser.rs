@@ -95,6 +95,7 @@ pub(crate) fn FileBrowser(
     let restore_plan = RwSignal::new(None::<crate::fil::fil2001::api_dto::RestorePlan>);
 
     let created = RwSignal::new(None::<String>);
+    let text_preview = RwSignal::new(None::<(String, String)>);
     let failed_target = RwSignal::new(None::<(Path, Navigation)>);
 
     let navigate = Callback::new(move |(path, via): (Path, Navigation)| {
@@ -111,6 +112,7 @@ pub(crate) fn FileBrowser(
         attempted.set(true);
         error.set(None);
         failed_target.set(None);
+        text_preview.set(None);
 
         spawn_local(async move {
             match crate::common::web::bridge::browse_authorized_directory(&path).await {
@@ -270,6 +272,42 @@ pub(crate) fn FileBrowser(
                     }
                 }
             >"移入垃圾桶"</button>
+
+            <button type="button"
+                disabled=move || loading.get() || creating.get() || selected.with(BTreeSet::len) != 1
+                    || !state.with(|view| view.loaded)
+                on:click=move |_| {
+                    if loading.get_untracked() || creating.get_untracked() { return; }
+                    let Some(name) = selected.with_untracked(|names| names.iter().next().cloned())
+                        else { return; };
+                    let Some(path) = state.with_untracked(|view| {
+                        view.entries.iter().any(|entry| entry.name == name && !entry.is_directory)
+                            .then(|| view.path().clone())
+                    }) else {
+                        error.set(Some("只能預覽一般檔案".into()));
+                        return;
+                    };
+                    text_preview.set(None);
+                    error.set(None);
+                    creating.set(true);
+                    spawn_local(async move {
+                        let result = bridge::preview_authorized_text(&path, &name).await;
+                        creating.set(false);
+                        match result {
+                            Ok(text) => text_preview.set(Some((name, text))),
+                            Err(message) => error.set(Some(message)),
+                        }
+                    });
+                }
+            >"開啟文字預覽"</button>
+            <Show when=move || text_preview.with(Option::is_some)>
+                <section aria-label="唯讀文字預覽">
+                    <h3>{move || text_preview.with(|item| item.as_ref().map(|(name, _)| name.clone()))}</h3>
+                    <pre>{move || text_preview.with(|item| item.as_ref().map(|(_, text)| text.clone()))}</pre>
+                    <button type="button" on:click=move |_| text_preview.set(None)>"關閉預覽"</button>
+                </section>
+            </Show>
+
 
             <fieldset class="file-new-directory" disabled=move || loading.get() || creating.get()>
                 <legend>"依垃圾桶收據還原"</legend>
