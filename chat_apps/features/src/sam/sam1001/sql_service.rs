@@ -37,14 +37,16 @@ pub(super) async fn list_roles(
     if !admin_access::allows(&mut tx, &identity.id, "/admin/roles", "read").await? {
         return Ok(Roles::Forbidden);
     }
-    let rows = sqlx::query_as::<_, (String, String, i64)>(
-        "SELECT r.role_name,r.role_status,COUNT(ur.user_id) FROM uac_role r LEFT JOIN uac_user_role ur ON ur.role_id=r.id GROUP BY r.id ORDER BY r.role_name,r.id"
+    let rows = sqlx::query_as::<_, (String, String, i64, String)>(
+        "SELECT r.role_name,r.role_status,COUNT(ur.user_id),r.id FROM uac_role r LEFT JOIN uac_user_role ur ON ur.role_id=r.id GROUP BY r.id ORDER BY r.role_name,r.id"
     ).fetch_all(&mut *tx).await?;
     let can_create = admin_access::allows(&mut tx, &identity.id, "/admin/roles", "create").await?;
     let can_update = admin_access::allows(&mut tx, &identity.id, "/admin/roles", "update").await?;
     let seconds = admin_access::renew(&mut tx, digest, idle).await?;
     let can_read_permissions =
         admin_access::allows(&mut tx, &identity.id, "/admin/permissions", "read").await?;
+    let can_read_members =
+        crate::acl::acl1001::sql_service::may_read_role_members(&mut tx, &identity.id).await?;
     tx.commit().await?;
     Ok(Roles::Visible(
         rows,
@@ -52,6 +54,7 @@ pub(super) async fn list_roles(
         can_create,
         can_update,
         can_read_permissions,
+        can_read_members,
     ))
 }
 
@@ -164,12 +167,14 @@ mod tests {
             .unwrap();
         sqlx::query("INSERT INTO uac_login_session(id,user_id,token_hash,restricted,expires_at) VALUES('role-session',?,?,0,unixepoch()+1800)")
             .bind(&id).bind(&hash).execute(&pool).await.unwrap();
-        let Roles::Visible(rows, _, _, _, _) = list_roles(&pool, &hash, 1800).await.unwrap() else {
+        let Roles::Visible(rows, _, _, _, _, _) = list_roles(&pool, &hash, 1800).await.unwrap()
+        else {
             panic!("管理員應可讀取角色");
         };
         assert!(
-            rows.iter()
-                .any(|(name, status, count)| name == "管理員" && status == "active" && *count == 1)
+            rows.iter().any(|(name, status, count, _)| name == "管理員"
+                && status == "active"
+                && *count == 1)
         );
         sqlx::query("DELETE FROM uac_role_acl WHERE role_id='chat-admin' AND acl_id='chat-admin-roles-read'")
             .execute(&pool).await.unwrap();

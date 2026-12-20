@@ -70,3 +70,38 @@ pub(super) async fn role_grants(
         Err(()) => admin_web::notice(StatusCode::SERVICE_UNAVAILABLE, "無法讀取角色授權"),
     }
 }
+
+pub(super) async fn role_members(
+    State(CatalogState(policy, store)): State<CatalogState>,
+    Query(query): Query<RoleQuery>,
+    headers: HeaderMap,
+) -> Response {
+    use super::sql_mapper::ReadRoleMembers;
+    let Some(raw) = admin_web::token(&headers) else {
+        return admin_web::redirect("/admin/login");
+    };
+    let digest = shared::auth::token_digest(&raw);
+    match super::api_service::role_members(
+        store.as_ref(),
+        &digest,
+        &query.role,
+        policy.idle_seconds,
+    )
+    .await
+    {
+        Ok(ReadRoleMembers::SignedOut) => admin_web::redirect("/admin/login"),
+        Ok(ReadRoleMembers::PasswordRequired) => admin_web::redirect("/admin/password"),
+        Ok(ReadRoleMembers::Denied) => admin_web::notice(StatusCode::FORBIDDEN, "無權讀取角色成員"),
+        Ok(ReadRoleMembers::Missing) => admin_web::notice(StatusCode::NOT_FOUND, "找不到角色"),
+        Ok(ReadRoleMembers::Visible {
+            role,
+            members,
+            idle,
+        }) => {
+            let mut response = super::web_ui::role_members(&raw, role, members);
+            policy.set_cookie(&mut response, &raw, idle);
+            response
+        }
+        Err(()) => admin_web::notice(StatusCode::SERVICE_UNAVAILABLE, "無法讀取角色成員"),
+    }
+}

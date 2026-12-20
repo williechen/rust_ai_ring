@@ -40,3 +40,14 @@ pub(super) async fn role_grants(
 ) -> Result<ReadRoleGrants, ()> {
     store.read_role_grants_authorized(digest, role, idle).await
 }
+
+pub(super) async fn role_members(
+    store: &dyn PermissionCatalog,
+    digest: &str,
+    role_id: &str,
+    idle: i64,
+) -> Result<super::sql_mapper::ReadRoleMembers, ()> {
+    store
+        .read_role_members_authorized(digest, role_id, idle)
+        .await
+}

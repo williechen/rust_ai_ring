@@ -4,7 +4,14 @@ pub(super) enum Roles {
     SignedOut,
     PasswordRequired,
     Forbidden,
-    Visible(Vec<(String, String, i64)>, i64, bool, bool, bool),
+    Visible(
+        Vec<(String, String, i64, String)>,
+        i64,
+        bool,
+        bool,
+        bool,
+        bool,
+    ),
 }
 
 pub(super) enum CreateRole {

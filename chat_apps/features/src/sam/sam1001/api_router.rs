@@ -53,11 +53,16 @@ pub(super) async fn list(
             can_create,
             can_update,
             can_read_permissions,
+            can_read_members,
         )) => {
-            let mut response =
-                super::web_ui::roles(&raw, rows, can_create, can_update, can_read_permissions);
-            policy.set_cookie(&mut response, &raw, seconds);
-            response
+            let mut response = super::web_ui::roles(
+                &raw,
+                rows,
+                can_create,
+                can_update,
+                can_read_permissions,
+                can_read_members,
+            );
         }
         Err(_) => admin_web::notice(StatusCode::SERVICE_UNAVAILABLE, "無法讀取管理角色"),
     }

@@ -4,10 +4,11 @@ use leptos::prelude::*;
 
 pub(super) fn roles(
     raw: &str,
-    rows: Vec<(String, String, i64)>,
+    rows: Vec<(String, String, i64, String)>,
     can_create: bool,
     can_update: bool,
     can_read_permissions: bool,
+    can_read_members: bool,
 ) -> Response {
     admin_web::page(
         StatusCode::OK,
@@ -34,16 +35,22 @@ pub(super) fn roles(
                         <th scope="col">"操作"</th>
                     </tr>
                 </thead>
-                <tbody>{rows.into_iter().map(|(name,status,count)| view! {
+                <tbody>{rows.into_iter().map(|(name,status,count,id)| view! {
                     <tr>
                         <td>{name.clone()}</td>
-                        <td>{status}</td>
+                        <td>{status.clone()}</td>
                         <td>{count}</td>
                         <td>
                             {can_read_permissions.then(|| view! {
                                 <form method="get" action="/admin/role-permissions">
                                     <input type="hidden" name="role" value=name.clone()/>
                                     <button type="submit">"檢視授權"</button>
+                                </form>
+                            })}
+                            {(can_read_members && status == "active").then(|| view! {
+                                <form method="get" action="/admin/role-members">
+                                    <input type="hidden" name="role" value=id/>
+                                    <button type="submit">"檢視成員"</button>
                                 </form>
                             })}
                             {(can_update && name != "管理員").then(|| view! {

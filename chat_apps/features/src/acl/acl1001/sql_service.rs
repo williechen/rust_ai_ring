@@ -1,4 +1,6 @@
-use super::sql_mapper::{PermissionCatalog, PermissionDefinition, ReadCatalog, ReadRoleGrants};
+use super::sql_mapper::{
+    PermissionCatalog, PermissionDefinition, ReadCatalog, ReadRoleGrants, ReadRoleMembers,
+};
 use crate::common::admin_access;
 use async_trait::async_trait;
 
@@ -21,6 +23,49 @@ impl SqlitePermissionCatalog {
         let idle = admin_access::renew(&mut tx, digest, idle).await?;
         tx.commit().await?;
         Ok(ReadCatalog::Visible { rows, idle })
+    }
+
+    async fn authorized_role_members(
+        &self,
+        digest: &str,
+        role_id: &str,
+        idle: i64,
+    ) -> Result<ReadRoleMembers, sqlx::Error> {
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let Some(identity) = admin_access::identity(&mut tx, digest).await? else {
+            return Ok(ReadRoleMembers::SignedOut);
+        };
+        if identity.restricted {
+            return Ok(ReadRoleMembers::PasswordRequired);
+        }
+        if !admin_access::allows(&mut tx, &identity.id, "/admin/roles", "read").await?
+            || !may_read_role_members(&mut tx, &identity.id).await?
+        {
+            return Ok(ReadRoleMembers::Denied);
+        }
+        let role = sqlx::query_scalar::<_, String>(
+            "SELECT role_name FROM uac_role WHERE id=? AND role_status='active'",
+        )
+        .bind(role_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(role) = role else {
+            return Ok(ReadRoleMembers::Missing);
+        };
+        let members = sqlx::query_scalar(
+            "SELECT u.user_acnt FROM uac_user_role ur JOIN uac_user u ON u.id=ur.user_id
+             WHERE ur.role_id=? ORDER BY LOWER(u.user_acnt),u.id",
+        )
+        .bind(role_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let idle = admin_access::renew(&mut tx, digest, idle).await?;
+        tx.commit().await?;
+        Ok(ReadRoleMembers::Visible {
+            role,
+            members,
+            idle,
+        })
     }
 
     async fn authorized_role_grants(
@@ -60,11 +105,31 @@ impl SqlitePermissionCatalog {
     }
 }
 
+/// 除角色頁 Read 外，名單還需要既有管理清單 Read。
+pub(crate) async fn may_read_role_members(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    user: &str,
+) -> Result<bool, sqlx::Error> {
+    admin_access::allows(tx, user, "/admin/members", "read").await
+}
+
 #[async_trait]
 impl PermissionCatalog for SqlitePermissionCatalog {
     async fn read_authorized(&self, digest: &str, idle: i64) -> Result<ReadCatalog, ()> {
         self.authorized_list(digest, idle).await.map_err(|_| ())
     }
+
+    async fn read_role_members_authorized(
+        &self,
+        digest: &str,
+        role_id: &str,
+        idle: i64,
+    ) -> Result<ReadRoleMembers, ()> {
+        self.authorized_role_members(digest, role_id, idle)
+            .await
+            .map_err(|_| ())
+    }
+
     async fn read_role_grants_authorized(
         &self,
         digest: &str,

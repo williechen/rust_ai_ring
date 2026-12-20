@@ -103,3 +103,18 @@ mod catalog_search_tests {
         assert!(String::from_utf8_lossy(&body).contains("沒有符合的權限定義"));
     }
 }
+
+pub(super) fn role_members(raw: &str, role: String, members: Vec<String>) -> Response {
+    let empty = members.is_empty();
+    admin_web::page(
+        StatusCode::OK,
+        "角色成員",
+        view! {
+            <a href="/admin/roles">"回到管理角色"</a>
+            {admin_web::logout_form(raw)}
+            <h2>{role}</h2>
+            {empty.then(|| view!{ <p role="status">"此角色尚無指派帳號"</p> })}
+            <ul>{members.into_iter().map(|account| view!{ <li>{account}</li> }).collect_view()}</ul>
+        },
+    )
+}
