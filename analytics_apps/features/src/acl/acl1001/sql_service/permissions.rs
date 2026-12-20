@@ -1,3 +1,8 @@
+use crate::{
+    acl::acl1001::api_dto::{Crud, digest},
+    evi::evi1001::api_dto::event_type::IngestState,
+};
+
 /// 頁面與操作皆須取得有效授權，使用者個別拒絕設定優先。
 pub const PERMISSION_SQL: &str = r#"
 WITH node AS (
@@ -77,6 +82,20 @@ SELECT EXISTS(
     )
 )
 "#;
+
+pub(crate) async fn allowed(
+    state: &IngestState,
+    raw: &str,
+    path: &str,
+    operation: Crud,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(PERMISSION_SQL)
+        .bind(digest(raw))
+        .bind(path)
+        .bind(operation.key())
+        .fetch_one(&state.pool)
+        .await
+}
 
 pub(crate) struct PgPermissionCatalog(pub(crate) sqlx::PgPool);
 impl super::super::sql_mapper::CatalogReader for PgPermissionCatalog {
