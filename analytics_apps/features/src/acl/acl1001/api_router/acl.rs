@@ -145,6 +145,65 @@ pub(crate) async fn allowed(
         .await
 }
 
+async fn rows(state: &IngestState, raw: &str) -> Result<Vec<TreeRow>, sqlx::Error> {
+    crate::sam::sam1001::sql_service::navigation::rows(&state.pool, &digest(raw)).await
+}
+
+async fn page_allowed(state: &IngestState, raw: &str, path: &str) -> Result<bool, sqlx::Error> {
+    Ok(rows(state, raw).await?.iter().any(|r| r.4 == path))
+}
+
+pub(crate) async fn tree(state: &IngestState, raw: &str) -> Result<String, sqlx::Error> {
+    Ok(render_navigation(rows(state, raw).await?))
+}
+
+fn navigation_pages(items: Vec<TreeRow>) -> Vec<NavigationPage> {
+    items
+        .into_iter()
+        .map(
+            |(category_id, category_name, page_id, page_name, path, _, _)| NavigationPage {
+                category_id,
+                category_name,
+                page_id,
+                page_name,
+                path,
+            },
+        )
+        .collect()
+}
+
+fn render_navigation(items: Vec<TreeRow>) -> String {
+    let pages = navigation_pages(items);
+    view! { <Navigation pages=pages /> }.to_html()
+}
+
+pub(crate) async fn navigation(
+    State(state): State<IngestState>,
+    headers: axum::http::HeaderMap,
+) -> Result<Response, StatusCode> {
+    let (_, raw, seconds) = session(&state, &headers).await?;
+    Ok(crate::sso::sso1001::api_router::login::renewed(
+        axum::response::Html(
+            tree(&state, &raw)
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
+        ),
+        &raw,
+        seconds,
+    ))
+}
+
+/// 在序列化前取得有效頁面；查詢失敗不輸出業務頁面。
+pub(crate) async fn pages(
+    state: &IngestState,
+    raw: &str,
+) -> Result<Vec<NavigationPage>, StatusCode> {
+    rows(state, raw)
+        .await
+        .map(navigation_pages)
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+}
+
 #[cfg(all(test, feature = "postgres-integration"))]
 mod hierarchy_tests {
     use crate::acl::acl1001::api_router::acl::*;
@@ -289,65 +348,6 @@ mod hierarchy_tests {
         ));
         assert!(operation("/accounts", &Method::PATCH).is_none());
     }
-}
-
-async fn rows(state: &IngestState, raw: &str) -> Result<Vec<TreeRow>, sqlx::Error> {
-    crate::sam::sam1001::sql_service::navigation::rows(&state.pool, &digest(raw)).await
-}
-
-async fn page_allowed(state: &IngestState, raw: &str, path: &str) -> Result<bool, sqlx::Error> {
-    Ok(rows(state, raw).await?.iter().any(|r| r.4 == path))
-}
-
-pub(crate) async fn tree(state: &IngestState, raw: &str) -> Result<String, sqlx::Error> {
-    Ok(render_navigation(rows(state, raw).await?))
-}
-
-fn navigation_pages(items: Vec<TreeRow>) -> Vec<NavigationPage> {
-    items
-        .into_iter()
-        .map(
-            |(category_id, category_name, page_id, page_name, path, _, _)| NavigationPage {
-                category_id,
-                category_name,
-                page_id,
-                page_name,
-                path,
-            },
-        )
-        .collect()
-}
-
-fn render_navigation(items: Vec<TreeRow>) -> String {
-    let pages = navigation_pages(items);
-    view! { <Navigation pages=pages /> }.to_html()
-}
-
-pub(crate) async fn navigation(
-    State(state): State<IngestState>,
-    headers: axum::http::HeaderMap,
-) -> Result<Response, StatusCode> {
-    let (_, raw, seconds) = session(&state, &headers).await?;
-    Ok(crate::sso::sso1001::api_router::login::renewed(
-        axum::response::Html(
-            tree(&state, &raw)
-                .await
-                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
-        ),
-        &raw,
-        seconds,
-    ))
-}
-
-/// 在序列化前取得有效頁面；查詢失敗不輸出業務頁面。
-pub(crate) async fn pages(
-    state: &IngestState,
-    raw: &str,
-) -> Result<Vec<NavigationPage>, StatusCode> {
-    rows(state, raw)
-        .await
-        .map(navigation_pages)
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
 }
 
 #[cfg(test)]

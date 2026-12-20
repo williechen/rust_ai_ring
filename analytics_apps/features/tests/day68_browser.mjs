@@ -124,7 +124,10 @@ try {
                     schema_version: 1,
                     source_app: source,
                     event_id: randomUUID(),
-                    event_type: i === 25 ? exact : i === 26 ? "=1+1" : `kind.${String(i).padStart(2, "0")}`,
+                    event_type:
+                        i === 25 ? exact
+                        : i === 26 ? "=1+1"
+                        : `kind.${String(i).padStart(2, "0")}`,
                 }),
             });
             assert.equal(r.status, 201);
