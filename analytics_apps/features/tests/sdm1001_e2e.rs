@@ -116,8 +116,8 @@ async fn sdm1001_e2e_001_register_from_dashboard_and_read_back_after_restart(poo
         );
     }
     assert_eq!(browser.read("return Array.from(document.querySelectorAll('#source-registry tbody tr'), r=>Array.from(r.cells,c=>c.textContent));", json!([])), json!([
-        ["聊天站甲","ABC","admin","已登錄／未配對"],
-        ["寵物站乙","abc","admin","已登錄／未配對"]
+        ["聊天站甲","ABC","admin","已登錄／未配對", "登錄稽核"],
+        ["寵物站乙","abc","admin","已登錄／未配對", "登錄稽核"]
     ]));
     browser.fill("#register-source [name=display_name]", "不應被保存");
     browser.fill("#register-source [name=source_code]", "ABC");
