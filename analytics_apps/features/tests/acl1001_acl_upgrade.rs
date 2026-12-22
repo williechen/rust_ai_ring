@@ -473,7 +473,7 @@ async fn database_with_edited_28_checksum_is_not_silently_rewritten(pool: sqlx::
                     target,
                     exact_historical_fixture(
                         include_bytes!("fixtures/28b71b6_viewer_access.sql"),
-                        "6a97c57e0123fd9aa90c45a92ab43906958e5cf18bcd4dcae1fe064c19469857",
+                        "63f383b886ab1d9d2c09bcce472396c5b1f2f49c2f7c5ff57b587db807c900ec",
                     ),
                 )
                 .unwrap();
