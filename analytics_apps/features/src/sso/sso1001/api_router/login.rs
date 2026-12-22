@@ -805,6 +805,10 @@ pub fn build(state: IngestState) -> Router {
             "/accounts/viewer-audit",
             get(crate::usr::usr1001::api_router::accounts::viewer_audit),
         )
+        .route(
+            "/accounts/viewer-report-access",
+            get(crate::usr::usr1001::api_router::accounts::viewer_report_access),
+        )
         .merge(crate::sdm::sdm1001::api_router::routes(state.pool.clone()))
         .merge(crate::acl::acl1001::web_router::routes(
             crate::acl::acl1001::sql_service::permissions::PgPermissionCatalog(state.pool.clone()),

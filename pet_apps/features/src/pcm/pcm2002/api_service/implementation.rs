@@ -23,7 +23,7 @@ pub trait PetSettings {
 
 /// 五欄設定只接受目前有正式素材的烏龜，不把其他物種冒充已實作。
 pub fn normalize(mut p: SettingsProfile) -> Result<SettingsProfile, String> {
-    p.name = crate::pcm::pcm2001::api_service::creation::normalize_new_pet_name(&p.name)?;
+    p.name = crate::pcm::common::name::normalize_new_pet_name(&p.name)?;
     p.species = p.species.trim().to_owned();
     if p.species != "tortoise" {
         return Err("目前支援種類為 tortoise（烏龜）".into());
@@ -69,7 +69,7 @@ mod tests {
     use crate::pcm::pcm2002::api_service::implementation::*;
 
     #[test]
-    fn settings_preserve_name_rules_and_normalize_tag_sets() {
+    fn pcm2002_unit_003_settings_preserve_name_rules_and_normalize_tag_sets() {
         let p = SettingsProfile {
             name: " 小龜 ".into(),
             species: "tortoise".into(),

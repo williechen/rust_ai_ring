@@ -1,4 +1,4 @@
-use crate::pcm::pcm2001::api_service::creation::normalize_new_pet_name;
+use crate::pcm::common::name::normalize_new_pet_name;
 use crate::pml::pml2001::api_router::implementation as idle;
 use crate::pml::pml2001::api_service::implementation::StartupRestoreFailure;
 
@@ -529,6 +529,7 @@ pub fn application(db: sqlx::SqlitePool) {
         .manage(Mutex::new(crate::common::domain::PetMachine::default()))
         .manage(crate::pwb::pwb2001::api_service::runtime::Runtime::default())
         .manage(StartupRestoreFailures::default())
+        .manage(crate::scm::scm2001::api_service::scan_jobs::ScanJobs::default())
         .manage(crate::pcm::pcm2003::api_router::chat::AiState::new(
             Arc::new(MockChatModel),
         ))
@@ -719,6 +720,8 @@ pub fn application(db: sqlx::SqlitePool) {
                     confirm_authorized_restore,
                     compare_authorized_directory,
                     scan_file_preview,
+                    run_cancellable_file_scan,
+                    cancel_file_scan,
                     scan_duplicate_preview,
                     open_control_window,
                     quit_pet,
@@ -777,7 +780,8 @@ mod roam_setting_tests {
 
 #[cfg(test)]
 mod pet_creation_tests {
-    use crate::pcm::pcm2001::api_service::creation::normalize_new_pet_name;
+    use crate::pcm::common::name::normalize_new_pet_name;
+
     #[test]
     fn accepts_trimmed_chinese_name() {
         assert_eq!(normalize_new_pet_name("  小橘  "), Ok("小橘".into()));
@@ -1020,4 +1024,54 @@ pub(crate) mod roam {
             roam::run(&store, &Desktop(app), &id, &label, active).await;
         });
     }
+}
+
+#[tauri::command]
+pub(crate) async fn run_cancellable_file_scan(
+    window: tauri::WebviewWindow,
+    jobs: tauri::State<'_, crate::scm::scm2001::api_service::scan_jobs::ScanJobs>,
+    request_id: String,
+) -> Result<Option<crate::fil::fil2001::api_router::organizer::ScanPreview>, String> {
+    if window.label() != "main"
+        || request_id.is_empty()
+        || request_id.len() > 20
+        || !request_id.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err("無法辨識一般掃描要求".into());
+    }
+    let job = jobs.start(request_id)?;
+    tauri::async_runtime::spawn_blocking(move || job.run(&NativeFileScan))
+        .await
+        .map_err(|_| "掃描工作中斷")?
+}
+
+struct NativeFileScan;
+
+impl crate::scm::scm2001::api_service::scan_jobs::ScanPort for NativeFileScan {
+    type Preview = crate::fil::fil2001::api_router::organizer::ScanPreview;
+
+    fn scan(
+        &self,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self::Preview, crate::scm::scm2001::api_service::scan_jobs::ScanFailure> {
+        use crate::fil::fil2001::api_router::organizer::{self, FileOrganizerError};
+        use crate::scm::scm2001::api_service::scan_jobs::ScanFailure;
+        let root = authorized_root().map_err(ScanFailure::Failed)?;
+        organizer::scan_preview_cancellable(&root, cancelled).map_err(|error| match error {
+            FileOrganizerError::Cancelled => ScanFailure::Cancelled,
+            _ => ScanFailure::Failed("無法掃描授權目錄".into()),
+        })
+    }
+}
+
+#[tauri::command]
+pub(crate) fn cancel_file_scan(
+    window: tauri::WebviewWindow,
+    jobs: tauri::State<'_, crate::scm::scm2001::api_service::scan_jobs::ScanJobs>,
+    request_id: String,
+) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Err("請從控制台取消掃描".into());
+    }
+    Ok(jobs.cancel(&request_id))
 }

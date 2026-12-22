@@ -1,5 +1,5 @@
-use crate::common::application::pet_names::NamedPet;
-use crate::common::application::pet_names::PetNames;
+use crate::pcm::common::pet_names::NamedPet;
+use crate::pcm::common::pet_names::PetNames;
 
 pub struct SqlitePetNames(pub sqlx::SqlitePool);
 

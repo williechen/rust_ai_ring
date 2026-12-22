@@ -17,10 +17,10 @@ pub fn normalize_new_pet_name(input: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod name_tests {
-    use crate::pcm::pcm2001::api_service::creation::normalize_new_pet_name;
+    use crate::pcm::common::name::normalize_new_pet_name;
 
     #[test]
-    fn normalized_name_preserves_unicode_and_rejects_controls() {
+    fn pcm2001_unit_001_name_preserves_unicode_and_rejects_controls() {
         assert_eq!(normalize_new_pet_name("  小橘  "), Ok("小橘".into()));
         assert_eq!(
             normalize_new_pet_name(&"寵".repeat(32)),

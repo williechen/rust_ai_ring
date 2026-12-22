@@ -1,8 +1,10 @@
-use pet_features::common::application::pet_names::rename_pet;
+use pet_features::pcm::common::pet_names::rename_pet;
 use pet_features::pcm::pcm2002::sql_service::names::SqlitePetNames;
 
 #[sqlx::test(migrations = "./migrations")]
-async fn rename_use_case_preserves_owner_activity_and_other_profiles(pool: sqlx::SqlitePool) {
+async fn pcm2002_integration_003_rename_preserves_owner_activity_and_other_profiles(
+    pool: sqlx::SqlitePool,
+) {
     sqlx::query(
         "INSERT INTO pet_owner(id,name) VALUES('local-owner','主人'),('foreign','其他主人')",
     )
@@ -18,14 +20,14 @@ async fn rename_use_case_preserves_owner_activity_and_other_profiles(pool: sqlx:
     assert!(rename_pet(&store, "b", "越權").await.is_err());
     assert!(rename_pet(&store, "a", " ").await.is_err());
     assert_eq!(
-        pet_features::common::application::pet_names::read_pet(&store, "a")
+        pet_features::pcm::common::pet_names::read_pet(&store, "a")
             .await
             .unwrap()
             .name,
         "新名稱"
     );
     assert!(
-        pet_features::common::application::pet_names::read_pet(&store, "b")
+        pet_features::pcm::common::pet_names::read_pet(&store, "b")
             .await
             .is_err()
     );

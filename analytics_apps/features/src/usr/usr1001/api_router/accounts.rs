@@ -509,6 +509,15 @@ pub(crate) struct ViewerId {
     id: String,
 }
 
+fn inspection_status(error: crate::usr::usr1001::api_dto::InspectionError) -> StatusCode {
+    use crate::usr::usr1001::api_dto::InspectionError;
+    match error {
+        InspectionError::Forbidden => StatusCode::FORBIDDEN,
+        InspectionError::NotFound => StatusCode::NOT_FOUND,
+        InspectionError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
+
 pub(crate) async fn viewer_detail(
     State(state): State<IngestState>,
     headers: HeaderMap,
@@ -520,7 +529,8 @@ pub(crate) async fn viewer_detail(
         &digest(&raw),
         &target.id,
     )
-    .await?;
+    .await
+    .map_err(inspection_status)?;
     let pages = crate::acl::acl1001::api_router::acl::pages(&state, &raw).await?;
     Ok(renewed(
         Html(crate::usr::usr1001::web_ui::detail(
@@ -544,10 +554,37 @@ pub(crate) async fn viewer_audit(
         &digest(&raw),
         &target.id,
     )
-    .await?;
+    .await
+    .map_err(inspection_status)?;
     let pages = crate::acl::acl1001::api_router::acl::pages(&state, &raw).await?;
     Ok(renewed(
         Html(crate::usr::usr1001::web_ui::audit(
+            viewer,
+            rows,
+            pages,
+            digest(&format!("logout:{raw}")),
+        )),
+        &raw,
+        seconds,
+    ))
+}
+
+pub(crate) async fn viewer_report_access(
+    State(state): State<IngestState>,
+    headers: HeaderMap,
+    Query(target): Query<ViewerId>,
+) -> Result<Response, StatusCode> {
+    let (_, raw, seconds) = account_manager(&state, &headers).await?;
+    let (viewer, rows) = crate::usr::usr1001::api_service::inspection::report_access(
+        &state.pool,
+        &digest(&raw),
+        &target.id,
+    )
+    .await
+    .map_err(inspection_status)?;
+    let pages = crate::acl::acl1001::api_router::acl::pages(&state, &raw).await?;
+    Ok(renewed(
+        Html(crate::usr::usr1001::web_ui::report_access(
             viewer,
             rows,
             pages,
@@ -601,6 +638,32 @@ mod audit_entry_tests {
             Arc::new(IngestTokens::new("fixture-chat".into(), "fixture-pet".into()).unwrap());
         let app = crate::sso::sso1001::api_router::login::build(IngestState { pool, tokens });
         let request = Request::get("/accounts/viewer-audit?id=fixture")
+            .header(header::AUTHORIZATION, "Bearer fixture-chat")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
+    }
+}
+
+#[cfg(test)]
+mod viewer_report_access_tests {
+    use super::*;
+    use crate::evi::evi1001::api_router::ingestion::IngestTokens;
+    use axum::{body::Body, http::Request};
+    use std::sync::Arc;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn usr1001_unit_003_viewer_report_access_requires_a_human_session() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgresql://fixture@127.0.0.1:1/unused")
+            .unwrap();
+        let tokens =
+            Arc::new(IngestTokens::new("fixture-chat".into(), "fixture-pet".into()).unwrap());
+        let app = crate::sso::sso1001::api_router::login::build(IngestState { pool, tokens });
+        let request = Request::get("/accounts/viewer-report-access?id=fixture")
             .header(header::AUTHORIZATION, "Bearer fixture-chat")
             .body(Body::empty())
             .unwrap();

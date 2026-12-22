@@ -12,6 +12,9 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum FileOrganizerError {
+    #[error("scan cancelled")]
+    Cancelled,
+
     #[error("desktop pet must not run as root")]
     RootProcess,
 
@@ -116,10 +119,17 @@ fn scan_dir(
     current: &Path,
     files: &mut Vec<FilePreview>,
     warnings: &mut Vec<ScanWarning>,
+    cancelled: &impl Fn() -> bool,
 ) -> Result<(), FileOrganizerError> {
+    if cancelled() {
+        return Err(FileOrganizerError::Cancelled);
+    }
     let entries = fs::read_dir(current)?;
 
     for entry in entries {
+        if cancelled() {
+            return Err(FileOrganizerError::Cancelled);
+        }
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
@@ -151,7 +161,10 @@ fn scan_dir(
         }
 
         if file_type.is_dir() {
-            if let Err(error) = scan_dir(root, &path, files, warnings) {
+            if let Err(error) = scan_dir(root, &path, files, warnings, cancelled) {
+                if matches!(error, FileOrganizerError::Cancelled) {
+                    return Err(error);
+                }
                 warnings.push(ScanWarning {
                     relative_path: display_relative(root, &path),
                     message: error.to_string(),
@@ -196,13 +209,29 @@ fn build_size_candidates(files: &[FilePreview]) -> Vec<SizeCandidateGroup> {
 }
 
 pub fn scan(root: &AuthorizedRoot) -> Result<FileScan, FileOrganizerError> {
+    scan_cancellable(root, || false)
+}
+
+fn scan_cancellable(
+    root: &AuthorizedRoot,
+    cancelled: impl Fn() -> bool,
+) -> Result<FileScan, FileOrganizerError> {
     ensure_non_root_process()?;
 
     let mut files = Vec::new();
     let mut warnings = Vec::new();
     let mut by_digest: BTreeMap<String, ScannedFile> = BTreeMap::new();
 
-    scan_dir(root.path(), root.path(), &mut files, &mut warnings)?;
+    scan_dir(
+        root.path(),
+        root.path(),
+        &mut files,
+        &mut warnings,
+        &cancelled,
+    )?;
+    if cancelled() {
+        return Err(FileOrganizerError::Cancelled);
+    }
 
     files.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
 
@@ -219,6 +248,9 @@ pub fn scan(root: &AuthorizedRoot) -> Result<FileScan, FileOrganizerError> {
     }
 
     let duplicate_size_candidates = build_size_candidates(&files);
+    if cancelled() {
+        return Err(FileOrganizerError::Cancelled);
+    }
 
     Ok(FileScan {
         preview: ScanPreview {
@@ -393,6 +425,25 @@ mod tests {
     }
 
     #[test]
+    fn scm2001_unit_003_cancel_stops_filesystem_traversal_without_a_preview() {
+        let sandbox = TestDir::new("cancel-scan");
+        fs::create_dir(sandbox.path.join("nested")).unwrap();
+        fs::write(sandbox.path.join("nested").join("a.txt"), b"unchanged").unwrap();
+        let root = AuthorizedRoot::new(&sandbox.path).unwrap();
+        let calls = std::cell::Cell::new(0);
+        let result = scan_preview_cancellable(&root, || {
+            calls.set(calls.get() + 1);
+            calls.get() >= 3
+        });
+        assert!(matches!(result, Err(FileOrganizerError::Cancelled)));
+        assert_eq!(
+            fs::read(sandbox.path.join("nested/a.txt")).unwrap(),
+            b"unchanged"
+        );
+        assert_eq!(scan_preview(&root).unwrap().files.len(), 1);
+    }
+
+    #[test]
     fn scans_regular_files_and_builds_size_candidates() {
         let sandbox = TestDir::new("scan");
         fs::write(sandbox.path.join("a.txt"), b"abc").unwrap();
@@ -551,4 +602,12 @@ mod tests {
         assert!(duplicates.groups.is_empty());
         assert_eq!(duplicates.warnings.len(), 1);
     }
+}
+
+/// 一般掃描在走訪目錄期間協作取消，取消時不回傳部分預覽。
+pub(crate) fn scan_preview_cancellable(
+    root: &AuthorizedRoot,
+    cancelled: impl Fn() -> bool,
+) -> Result<ScanPreview, FileOrganizerError> {
+    Ok(scan_cancellable(root, cancelled)?.preview)
 }

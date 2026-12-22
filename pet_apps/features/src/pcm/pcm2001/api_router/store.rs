@@ -42,7 +42,7 @@ impl PetStore {
     /// 僅更新本機主人指定寵物的名稱，不更動活動、預設或生活窗狀態。
     pub async fn rename(&self, id: &str, input: &str) -> Result<SavedPet, String> {
         let adapter = crate::pcm::pcm2002::sql_service::names::SqlitePetNames(self.pool.clone());
-        let saved = crate::common::application::pet_names::rename_pet(&adapter, id, input).await?;
+        let saved = crate::pcm::common::pet_names::rename_pet(&adapter, id, input).await?;
         Ok(SavedPet {
             id: saved.id,
             name: saved.name,
@@ -52,7 +52,7 @@ impl PetStore {
 
     pub async fn profile(&self, id: &str) -> Result<SavedPet, String> {
         let adapter = crate::pcm::pcm2002::sql_service::names::SqlitePetNames(self.pool.clone());
-        let pet = crate::common::application::pet_names::read_pet(&adapter, id).await?;
+        let pet = crate::pcm::common::pet_names::read_pet(&adapter, id).await?;
         Ok(SavedPet {
             id: pet.id,
             name: pet.name,
@@ -61,7 +61,7 @@ impl PetStore {
     }
 
     pub async fn active(&self) -> Result<Option<SavedPet>, String> {
-        crate::common::application::pet_names::active_pet(
+        crate::pcm::common::pet_names::active_pet(
             &crate::pcm::pcm2002::sql_service::names::SqlitePetNames(self.pool.clone()),
         )
         .await
@@ -104,7 +104,7 @@ impl PetStore {
 
     pub async fn list(&self) -> Result<Vec<SavedPet>, String> {
         let adapter = crate::pcm::pcm2002::sql_service::names::SqlitePetNames(self.pool.clone());
-        crate::common::application::pet_names::list_pets(&adapter)
+        crate::pcm::common::pet_names::list_pets(&adapter)
             .await
             .map(|rows| {
                 rows.into_iter()
@@ -121,7 +121,7 @@ impl PetStore {
     // 主人、寵物與初始活動必須在同一交易完成，
     // 失敗時沿原交易回滾，提交後才讀回建立結果。
     pub async fn create(&self, input: &str) -> Result<SavedPet, String> {
-        crate::common::application::pet_names::create_pet(
+        crate::pcm::common::pet_names::create_pet(
             &crate::pcm::pcm2002::sql_service::names::SqlitePetNames(self.pool.clone()),
             input,
         )
@@ -134,7 +134,7 @@ impl PetStore {
     }
 
     pub async fn uncaged(&self) -> Result<Vec<SavedPet>, String> {
-        let rows = crate::common::application::pet_names::uncaged_pets(
+        let rows = crate::pcm::common::pet_names::uncaged_pets(
             &crate::pcm::pcm2002::sql_service::names::SqlitePetNames(self.pool.clone()),
         )
         .await?;
@@ -209,7 +209,7 @@ impl PetStore {
     }
 
     pub async fn default_pets(&self) -> Result<Vec<SavedPet>, String> {
-        crate::common::application::pet_names::default_pets(
+        crate::pcm::common::pet_names::default_pets(
             &crate::pcm::pcm2002::sql_service::names::SqlitePetNames(self.pool.clone()),
         )
         .await

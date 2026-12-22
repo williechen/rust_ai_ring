@@ -1,5 +1,20 @@
 use super::sql_mapper::RoleCatalog;
 
+/// 由 ACL1001 判定檢視者報表的有效 Read；路徑不外露給呼叫功能。
+#[derive(Clone, Copy)]
+pub(crate) enum ReportRead {
+    Summary,
+    Chat,
+    Pet,
+}
+
+/// 跨功能核權 Port。實作必須沿呼叫方同一交易快照查詢。
+pub(crate) trait PermissionReadPort {
+    async fn can_read_accounts(&mut self, token_hash: &str) -> Result<bool, ()>;
+
+    async fn can_read_report(&mut self, viewer_id: &str, report: ReportRead) -> Result<bool, ()>;
+}
+
 pub(super) async fn list_roles(
     dao: &impl RoleCatalog,
     hash: &str,

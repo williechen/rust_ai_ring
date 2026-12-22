@@ -275,6 +275,9 @@
                 return invoke("scan_file_preview");
             };
 
+            window.runCancellableFileScan = (requestId) => invoke("run_cancellable_file_scan", { requestId });
+            window.cancelFileScan = (requestId) => invoke("cancel_file_scan", { requestId });
+
             window.scanDuplicatePreview = () => {
                 return invoke("scan_duplicate_preview");
             };

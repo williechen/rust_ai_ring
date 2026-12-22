@@ -1,10 +1,12 @@
+use crate::acl::acl1001::api_service::{PermissionReadPort, ReportRead};
 use crate::{
     acl::acl1001::api_dto::{Crud, digest},
     evi::evi1001::api_dto::event_type::IngestState,
 };
 
-/// 頁面與操作皆須取得有效授權，使用者個別拒絕設定優先。
-pub const PERMISSION_SQL: &str = r#"
+// 共用頁面與動作判斷，正式 Session 及管理查詢只替換受查人的來源。
+macro_rules! permission_sql {
+    ($person:literal) => {concat!(r#"
 WITH node AS (
     SELECT p.id AS page_id
         ,c.id AS category_id
@@ -37,15 +39,7 @@ WITH node AS (
                 AND a2.acl_path=$3
         )=1
 ), 
-person AS (
-    SELECT s.user_id 
-    FROM uac_login_session s 
-    JOIN uac_user u 
-        ON u.id=s.user_id
-    WHERE s.token_hash=$1 
-        AND s.expires_at>floor(extract(epoch from now()))::bigint
-        AND u.user_status='active'
-)
+"#,$person,r#")
         
 SELECT EXISTS(
     SELECT 1 
@@ -81,7 +75,57 @@ SELECT EXISTS(
             )
     )
 )
-"#;
+"#)};
+}
+
+/// 正式請求由有效 Session 取得操作人。
+pub const PERMISSION_SQL: &str = permission_sql!(
+    r#"person AS (
+    SELECT s.user_id
+    FROM uac_login_session s
+    JOIN uac_user u
+        ON u.id=s.user_id
+    WHERE s.token_hash=$1
+        AND s.expires_at>floor(extract(epoch from now()))::bigint
+        AND u.user_status='active'
+"#
+);
+
+/// 管理頁診斷使用已獨立授權的目標 ID，判定報表 Read。
+pub(crate) const VIEWER_PERMISSION_SQL: &str = permission_sql!(
+    r#"
+person AS (
+    SELECT id AS user_id FROM uac_user
+    WHERE id=$1 AND user_status='active' AND NOT is_init_pd
+"#
+);
+
+impl PermissionReadPort for sqlx::Transaction<'_, sqlx::Postgres> {
+    async fn can_read_accounts(&mut self, token_hash: &str) -> Result<bool, ()> {
+        sqlx::query_scalar(PERMISSION_SQL)
+            .bind(token_hash)
+            .bind("/accounts/new")
+            .bind("read")
+            .fetch_one(&mut **self)
+            .await
+            .map_err(|_| ())
+    }
+
+    async fn can_read_report(&mut self, viewer_id: &str, report: ReportRead) -> Result<bool, ()> {
+        let path = match report {
+            ReportRead::Summary => "/api/v1/events/{source}/summary",
+            ReportRead::Chat => "/api/v1/events/web_chat",
+            ReportRead::Pet => "/api/v1/events/desktop_pet",
+        };
+        sqlx::query_scalar(VIEWER_PERMISSION_SQL)
+            .bind(viewer_id)
+            .bind(path)
+            .bind("read")
+            .fetch_one(&mut **self)
+            .await
+            .map_err(|_| ())
+    }
+}
 
 pub(crate) async fn allowed(
     state: &IngestState,

@@ -72,7 +72,8 @@ pub(crate) async fn require(
         | "/accounts/{id}/disable"
         | "/accounts/{id}/sources"
         | "/accounts/viewer-detail"
-        | "/accounts/viewer-audit" => "/accounts/new",
+        | "/accounts/viewer-audit"
+        | "/accounts/viewer-report-access" => "/accounts/new",
         "/change-password" => "/change-password",
         "/settings/session" => "/settings/session",
         "/roles/index" | "/roles/rename" | "/roles/permissions" => "/roles/index",

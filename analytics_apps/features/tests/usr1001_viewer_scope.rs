@@ -24,6 +24,90 @@ fn token(html: &str, action: &str) -> String {
         .into()
 }
 
+/// 以獨立 PostgreSQL 測試庫走正常人員入口，驗同一檢視者的即時 ACL 變更。
+#[sqlx::test(migrations = "./migrations")]
+async fn usr1001_integration_001_report_access_follows_viewer_acl_in_one_snapshot(
+    pool: sqlx::PgPool,
+) {
+    let admin = bootstrap::initialize(&pool, "lesson-password".into())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")
+        .bind(&admin)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let app = password_login::build(IngestState {
+        pool: pool.clone(),
+        tokens: Arc::new(IngestTokens {
+            chat: "chat-fixture".into(),
+            pet: "pet-fixture".into(),
+        }),
+    });
+    let login = send(
+        app.clone(),
+        "/login",
+        Some("username=admin&password=lesson-password"),
+        None,
+    )
+    .await;
+    assert_eq!(login.status(), StatusCode::SEE_OTHER);
+    let cookie = response_cookie(&login);
+    let page = send(app.clone(), "/accounts/new", None, Some(&cookie)).await;
+    assert_eq!(page.status(), StatusCode::OK);
+    let csrf = token(&body_text(page).await, "/accounts");
+    let form = format!(
+        "username=report-reader&password=reader-password&email=reader%40example.test&chat=on&csrf={csrf}"
+    );
+    assert_eq!(
+        send(app.clone(), "/accounts", Some(&form), Some(&cookie))
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let viewer: String =
+        sqlx::query_scalar("SELECT id FROM uac_user WHERE user_acnt='report-reader'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let path = format!("/accounts/viewer-report-access?id={viewer}");
+    assert_eq!(
+        send(app.clone(), &path, None, None).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let initial = send(app.clone(), &path, None, Some(&cookie)).await;
+    assert_eq!(initial.status(), StatusCode::OK);
+    assert!(
+        body_text(initial)
+            .await
+            .replace("<!>", "")
+            .contains("<li>Chat：拒絕</li>")
+    );
+    sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")
+        .bind(&viewer)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let before = send(app.clone(), &path, None, Some(&cookie)).await;
+    assert_eq!(before.status(), StatusCode::OK);
+    let before = body_text(before).await.replace("<!>", "");
+    assert!(before.contains("<li>Chat：允許</li>"), "{before}");
+    sqlx::query("DELETE FROM uac_user_acl WHERE user_id=$1 AND acl_id='analytics-chat'")
+        .bind(&viewer)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) VALUES($1,'analytics-chat','deny',now())")
+        .bind(&viewer)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let after = send(app, &path, None, Some(&cookie)).await;
+    assert_eq!(after.status(), StatusCode::OK);
+    let after = body_text(after).await.replace("<!>", "");
+    assert!(after.contains("<li>Chat：拒絕</li>"), "{after}");
+}
+
 #[sqlx::test(migrations = "./migrations")]
 async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_session(
     pool: sqlx::PgPool,

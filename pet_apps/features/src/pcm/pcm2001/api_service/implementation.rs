@@ -47,7 +47,7 @@ pub async fn create_caged(
     store: &impl PetCreation,
     name: String,
 ) -> Result<CreationResult, String> {
-    let name = crate::pcm::pcm2001::api_service::creation::normalize_new_pet_name(&name)?;
+    let name = crate::pcm::common::name::normalize_new_pet_name(&name)?;
     let pet = store.create(name).await?;
     let listing = store.list().await;
     Ok(CreationResult { pet, listing })

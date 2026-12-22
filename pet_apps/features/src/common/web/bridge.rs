@@ -18,6 +18,12 @@ extern "C" {
     #[wasm_bindgen(js_namespace = window, js_name = scanFilePreview)]
     fn scan_file_preview_js() -> Promise;
 
+    #[wasm_bindgen(js_namespace = window, js_name = runCancellableFileScan)]
+    fn run_cancellable_file_scan_js(request_id: &str) -> Promise;
+
+    #[wasm_bindgen(js_namespace = window, js_name = cancelFileScan)]
+    fn cancel_file_scan_js(request_id: &str) -> Promise;
+
     #[wasm_bindgen(js_namespace = window, js_name = scanDuplicatePreview)]
     fn scan_duplicate_preview_js() -> Promise;
 
@@ -699,4 +705,21 @@ pub(crate) async fn scan_duplicate_preview()
         .await
         .map_err(|_| ())?;
     serde_wasm_bindgen::from_value(value).map_err(|_| ())
+}
+
+pub(crate) async fn run_cancellable_file_scan(
+    request_id: &str,
+) -> Result<Option<crate::fil::fil2001::web_ui::scan::FileScanView>, ()> {
+    let value = JsFuture::from(run_cancellable_file_scan_js(request_id))
+        .await
+        .map_err(|_| ())?;
+    serde_wasm_bindgen::from_value(value).map_err(|_| ())
+}
+
+pub(crate) async fn cancel_file_scan(request_id: &str) -> Result<bool, ()> {
+    JsFuture::from(cancel_file_scan_js(request_id))
+        .await
+        .map_err(|_| ())?
+        .as_bool()
+        .ok_or(())
 }

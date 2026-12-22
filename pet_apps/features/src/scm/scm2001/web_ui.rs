@@ -8,6 +8,8 @@ use leptos::task::spawn_local;
 pub(crate) fn ScanPreview(active: Signal<bool>) -> impl IntoView {
     let generation = RwSignal::new(0_u64);
     let busy = RwSignal::new(false);
+    let regular_request = RwSignal::new(None::<u64>);
+    let cancelling = RwSignal::new(false);
     let status = RwSignal::new(String::new());
     let failed = RwSignal::new(false);
 
@@ -26,22 +28,27 @@ pub(crate) fn ScanPreview(active: Signal<bool>) -> impl IntoView {
         generation.update(|g| *g = g.wrapping_add(1));
         let request = generation.get_untracked();
         busy.set(true);
+        regular_request.set((!find_duplicates).then_some(request));
+        cancelling.set(false);
         failed.set(false);
         status.set("掃描中".into());
         spawn_local(async move {
             let result = if find_duplicates {
                 bridge::scan_duplicate_preview()
                     .await
-                    .map(|preview| preview.summary())
+                    .map(|preview| Some(preview.summary()))
             } else {
-                bridge::scan_file_preview()
+                bridge::run_cancellable_file_scan(&request.to_string())
                     .await
-                    .map(|preview| preview.summary())
+                    .map(|result| result.map(|preview| preview.summary()))
             };
             busy.set(false);
+            regular_request.set(None);
+            cancelling.set(false);
             if accept_scan_result(request, generation.get_untracked()) {
                 match result {
-                    Ok(preview) => status.set(preview),
+                    Ok(Some(preview)) => status.set(preview),
+                    Ok(None) => status.set("一般掃描已停止".into()),
                     Err(()) => {
                         failed.set(true);
                         status.set("無法完成掃描預覽，請確認授權目錄後重試。".into());
@@ -60,9 +67,25 @@ pub(crate) fn ScanPreview(active: Signal<bool>) -> impl IntoView {
                 on:click=move |_| start.run(true)>"掃描重複檔案"</button>
             <Show when=move || busy.get() && status.with(|text| text == "掃描中")>
                 <button type="button" on:click=move |_| {
-                    generation.update(|g| *g = g.wrapping_add(1));
-                    status.set("已取消預覽".into());
-                }>"取消預覽"</button>
+                    if let Some(request)=regular_request.get_untracked() {
+                        if cancelling.get_untracked(){return;}
+                        cancelling.set(true);
+                        spawn_local(async move {
+                            let result=bridge::cancel_file_scan(&request.to_string()).await;
+                            if regular_request.get_untracked()==Some(request) {
+                                if matches!(result,Ok(true)) {
+                                    status.set("正在停止掃描".into());
+                                } else {
+                                    cancelling.set(false);
+                                    status.set("掃描中".into());
+                                }
+                            }
+                        });
+                    } else {
+                        generation.update(|g| *g = g.wrapping_add(1));
+                        status.set("已取消預覽".into());
+                    }
+                }>{move || if regular_request.get().is_some() {"停止掃描"} else {"取消預覽"}}</button>
             </Show>
             <p role=move || if failed.get() { "alert" } else { "status" }>{move || status.get()}</p>
         </section>
