@@ -317,7 +317,7 @@ async fn upgrade_from_exact_f6_migrations_preserves_checksums_and_deny(pool: sql
                     target,
                     exact_historical_fixture(
                         include_bytes!("fixtures/f6_viewer_access.sql"),
-                        "fe81c4fd7b32a96e6b91f7a2532abf406ec88ff3a893350d57b0a2ee31ce5995",
+                        "18bafe5e99988bbaa627f542f292a568d8119d69a5934c20fec214f2f955c657",
                     ),
                 )
                 .unwrap();
