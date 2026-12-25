@@ -183,17 +183,17 @@ jobs:
 
                   '
             - name: Install build tool
-              run: cargo install cargo-leptos --version 0.3.12 --locked
+              run: cargo install cargo-leptos --version 0.3.11 --locked
             - name: Build paired app
               run: 'cargo leptos build --cargo-locked
 
                   find target/site -type f -exec sha256sum {} + > "$RING_ARTIFACTS/frontend-sha256.txt"
 
-                  cp target/debug/chat-server "$RUNNER_TEMP/chat-server-e2e"
+                  cp target/debug/chat-features "$RUNNER_TEMP/chat-features-e2e"
 
-                  sha256sum "$RUNNER_TEMP/chat-server-e2e" >> "$RING_ARTIFACTS/provenance.txt"
+                  sha256sum "$RUNNER_TEMP/chat-features-e2e" >> "$RING_ARTIFACTS/provenance.txt"
 
-                  echo "RING_CHAT_BINARY=$RUNNER_TEMP/chat-server-e2e" >> "$GITHUB_ENV"
+                  echo "RING_CHAT_BINARY=$RUNNER_TEMP/chat-features-e2e" >> "$GITHUB_ENV"
 
                   echo "RING_CHAT_SITE=$PWD/target/site" >> "$GITHUB_ENV"
 
@@ -279,14 +279,16 @@ jobs:
                   ./chromedriver-linux64/chromedriver --version >> "$RING_ARTIFACTS/provenance.txt"
 
                   '
+            - name: Install cargo-leptos
+              run: cargo install cargo-leptos --version 0.3.11 --locked
             - name: Build paired app
-              run: 'cargo build --locked -p analytics-features --bin analytics-server
+              run: 'cargo leptos build --cargo-locked
 
-                  cp target/debug/analytics-server "$RUNNER_TEMP/analytics-server-e2e"
+                  cp target/debug/analytics-features "$RUNNER_TEMP/analytics-features-e2e"
 
-                  sha256sum "$RUNNER_TEMP/analytics-server-e2e" >> "$RING_ARTIFACTS/provenance.txt"
+                  sha256sum "$RUNNER_TEMP/analytics-features-e2e" >> "$RING_ARTIFACTS/provenance.txt"
 
-                  echo "RING_ANALYTICS_BINARY=$RUNNER_TEMP/analytics-server-e2e" >> "$GITHUB_ENV"
+                  echo "RING_ANALYTICS_BINARY=$RUNNER_TEMP/analytics-features-e2e" >> "$GITHUB_ENV"
 
                   '
             - name: Rust requirement E2E
@@ -369,11 +371,11 @@ jobs:
 
                   find features/dist -type f -exec sha256sum {} + > "$RING_ARTIFACTS/frontend-sha256.txt"
 
-                  cp target/debug/pet-server "$RUNNER_TEMP/pet-server-e2e"
+                  cp target/debug/pet-features "$RUNNER_TEMP/pet-features-e2e"
 
-                  sha256sum "$RUNNER_TEMP/pet-server-e2e" >> "$RING_ARTIFACTS/provenance.txt"
+                  sha256sum "$RUNNER_TEMP/pet-features-e2e" >> "$RING_ARTIFACTS/provenance.txt"
 
-                  echo "RING_PET_BINARY=$RUNNER_TEMP/pet-server-e2e" >> "$GITHUB_ENV"
+                  echo "RING_PET_BINARY=$RUNNER_TEMP/pet-features-e2e" >> "$GITHUB_ENV"
 
                   '
             - name: Rust requirement E2E

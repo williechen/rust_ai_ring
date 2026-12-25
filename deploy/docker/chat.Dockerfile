@@ -17,7 +17,7 @@ RUN apt-get update \
     && useradd --uid 10001 --gid ring --no-create-home --shell /usr/sbin/nologin ring \
     && mkdir -p /app/chat/target/site /var/lib/rust-ai-ring/chat \
     && chown -R ring:ring /app/chat /var/lib/rust-ai-ring/chat
-COPY --from=build --chown=ring:ring /src/chat_apps/target/release/chat-server /app/chat/chat-server
+COPY --from=build --chown=ring:ring /src/chat_apps/target/release/chat-features /app/chat/chat-features
 COPY --from=build --chown=ring:ring /src/chat_apps/target/site/ /app/chat/target/site/
 WORKDIR /app/chat
 USER ring:ring

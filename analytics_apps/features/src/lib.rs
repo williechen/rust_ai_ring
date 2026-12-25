@@ -1,11 +1,17 @@
+#[cfg(not(target_arch = "wasm32"))]
 pub mod acl;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod common;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod config;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod evi;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod rpt;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod sam;
-pub mod sso;
-pub mod usr;
-
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod sdm;
+pub mod sso;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod usr;

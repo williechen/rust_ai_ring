@@ -25,7 +25,7 @@ fn spawn(database: &str, log: &std::path::Path) -> Process {
         ],
         log,
     );
-    wait("正式 analytics-server 啟動", || {
+    wait("正式 analytics-features 啟動", || {
         TcpStream::connect(("127.0.0.1", 3100)).ok()
     });
     server

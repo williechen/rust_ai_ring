@@ -1,34 +1,22 @@
+use super::login_hydrate::LoginBody;
 use leptos::prelude::*;
 
 #[component]
 fn LoginView(username: String, message: String, next: String) -> impl IntoView {
+    let options = leptos_config::LeptosOptions::builder()
+        .output_name("rust_ai_analytics")
+        .build();
     view! {
         <html lang="zh-Hant">
             <head>
                 <meta charset="utf-8"/>
                 <title>"Analytics 帳密登入"</title>
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                <HydrationScripts options/>
                 <style data-project-style="analytics">{include_str!("../../../../assets/server/css/dashboard.css")}</style>
             </head>
             <body>
-                <main class="analytics-auth">
-                    <h1>"Analytics 帳密登入"</h1>
-                    <p role="alert">{message}</p>
-                    <form method="post" action="/login">
-                        <input type="hidden" name="next" value=next/>
-                        <div>
-                            <label for="analytics-username">"帳號"</label>
-                            <input id="analytics-username" name="username" value=username
-                                autocomplete="username" required/>
-                        </div>
-                        <div>
-                            <label for="analytics-password">"密碼"</label>
-                            <input id="analytics-password" name="password"
-                                type="password" autocomplete="current-password" required/>
-                        </div>
-                        <button type="submit">"登入"</button>
-                    </form>
-                </main>
+                <LoginBody username message next/>
             </body>
         </html>
     }
@@ -67,4 +55,18 @@ pub(crate) fn render_password_login_required() -> String {
         </html>
     };
     format!("<!doctype html>{}", page.to_html())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sso1001_unit_002() {
+        let page = super::render_login_with_next("admin", "登入失敗", "/dashboard");
+        assert!(page.contains("rust_ai_analytics"));
+        assert!(page.contains("pkg/rust_ai_analytics.js"));
+        assert!(page.contains("id=\"analytics-login-next\""));
+        assert!(page.contains("value=\"/dashboard\""));
+        assert!(page.contains("id=\"analytics-password\""));
+        assert!(page.contains("顯示密碼"));
+    }
 }

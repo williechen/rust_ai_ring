@@ -2,6 +2,7 @@
 name = "pet-features"
 version.workspace = true
 edition.workspace = true
+default-run = "pet-features"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

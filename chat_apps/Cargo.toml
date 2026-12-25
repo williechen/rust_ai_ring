@@ -38,9 +38,9 @@ uuid = { version = "1.30", features = ["serde", "v4", "js"] }
 name = "rust_ai_chat"
 
 bin-package = "chat-features"
-bin-target = "chat-server"
-bin-exe-name = "chat-server"
+bin-target = "chat-features"
 
+bin-exe-name = "chat-features"
 lib-package = "chat-features"
 
 bin-features = ["ssr"]

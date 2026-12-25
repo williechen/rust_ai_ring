@@ -1,72 +1,80 @@
 name: Rust Analytics
 
 on:
-  push:
-    branches: ["main"]
-  pull_request:
-    branches: ["main"]
+    push:
+        branches: ["main"]
+    pull_request:
+        branches: ["main"]
 
 concurrency:
-  group: analytics-${{ github.ref }}
-  cancel-in-progress: true
+    group: analytics-${{ github.ref }}
+    cancel-in-progress: true
 
 env:
-  CARGO_TERM_COLOR: always
+    CARGO_TERM_COLOR: always
 
 defaults:
-  run:
-    working-directory: analytics_apps
+    run:
+        working-directory: analytics_apps
 
 jobs:
-  check-analytics:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    check-analytics:
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
 
-    steps:
-      - uses: actions/checkout@v4
+        steps:
+            - uses: actions/checkout@v4
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+            - name: Install Rust
+              uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: wasm32-unknown-unknown
 
-      - name: Install Linux dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential \
-            pkg-config
+            - name: Install Linux dependencies
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y \
+                    build-essential \
+                    pkg-config
 
-      - name: Check analytics server
-        run: cargo check --locked -p analytics-features
+            - name: Check analytics server
+              run: |
+                  cargo check --locked -p analytics-features --features ssr
+                  cargo check --locked -p analytics-features --lib --no-default-features --features hydrate --target wasm32-unknown-unknown
 
-  build-analytics:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    build-analytics:
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
 
-    steps:
-      - uses: actions/checkout@v4
+        steps:
+            - uses: actions/checkout@v4
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+            - name: Install Rust
+              uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: wasm32-unknown-unknown
 
-      - name: Install Linux dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential \
-            pkg-config
+            - name: Install Linux dependencies
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y \
+                    build-essential \
+                    pkg-config
 
-      - name: Build analytics server
-        run: cargo build --locked -p analytics-features --release
+            - name: Install cargo-leptos
+              run: cargo install cargo-leptos --version 0.3.11 --locked
 
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: analytics-linux
-          if-no-files-found: error
-          path: |
-            analytics_apps/target/release/analytics-server
-            analytics_apps/target/release/bootstrap_admin
+            - name: Build analytics server
+              run: |
+                  cargo leptos build --cargo-locked --release
+                  cargo build --locked -p analytics-features --release --bin bootstrap_admin
+
+            - name: Upload build artifacts
+              uses: actions/upload-artifact@v4
+              with:
+                  name: analytics-linux
+                  if-no-files-found: error
+                  path: |
+                      analytics_apps/target/release/analytics-features
+                      analytics_apps/target/release/bootstrap_admin
+                      analytics_apps/target/site

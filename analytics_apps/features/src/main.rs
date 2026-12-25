@@ -15,6 +15,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn application() -> Result<(), Box<dyn std::error::Error>> {
+    let leptos_options = leptos_config::get_configuration(None)?.leptos_options;
+    let pkg_path = leptos_axum::site_pkg_dir_service_route_path(&leptos_options);
+    let pkg_service = leptos_axum::site_pkg_dir_service(&leptos_options);
     // 啟動驗證失敗即停止，不將金鑰值寫入日誌。
     let database_url = std::env::var("ANALYTICS_DATABASE_URL")?;
 
@@ -33,7 +36,8 @@ async fn application() -> Result<(), Box<dyn std::error::Error>> {
     let app = analytics_features::sso::sso1001::api_router::login::build(IngestState {
         pool,
         tokens: Arc::new(tokens),
-    });
+    })
+    .route_service(&pkg_path, pkg_service);
 
     let bind_addr = match std::env::var("ANALYTICS_BIND_ADDR") {
         Ok(value) => value,

@@ -2,18 +2,21 @@
 name = "analytics-features"
 version.workspace = true
 edition.workspace = true
+default-run = "analytics-features"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = []
+default = ["ssr"]
+ssr = ["leptos/ssr"]
+hydrate = ["leptos/hydrate"]
 e2e-tests = []
 postgres-integration = []
 
 [dependencies]
 
-leptos = { workspace = true, features = ["ssr"] }
+leptos.workspace = true
 
 serde.workspace = true
 sha2.workspace = true
@@ -26,6 +29,8 @@ argon2.workspace = true
 axum.workspace = true
 
 dotenv.workspace = true
+leptos_axum.workspace = true
+leptos_config.workspace = true
 
 rpassword = "8.0"
 
@@ -33,6 +38,15 @@ sqlx.workspace = true
 
 telemetry = { path = "../../crates/telemetry" }
 tokio.workspace = true
+
+[target."cfg(target_arch = \"wasm32\")".dependencies]
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = [
+    "Document",
+    "Element",
+    "HtmlInputElement",
+    "Window",
+] }
 
 [dev-dependencies]
 ring-test = { path = "../../crates/ring_test" }
@@ -44,3 +58,4 @@ tower = { version = "0.5", features = ["util"] }
 [[bin]]
 name = "bootstrap_admin"
 path = "src/bin/bootstrap_admin.rs"
+required-features = ["ssr"]

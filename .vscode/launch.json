@@ -11,12 +11,12 @@
                     "--package",
                     "chat-features",
                     "--bin",
-                    "chat-server",
+                    "chat-features",
                     "--features",
                     "ssr"
                 ],
                 "filter": {
-                    "name": "chat-server",
+                    "name": "chat-features",
                     "kind": "bin"
                 },
                 "cwd": "${workspaceFolder}/chat_apps",
@@ -42,10 +42,10 @@
                     "--package",
                     "pet-features",
                     "--bin",
-                    "pet-server"
+                    "pet-features"
                 ],
                 "filter": {
-                    "name": "pet-server",
+                    "name": "pet-features",
                     "kind": "bin"
                 },
                 "cwd": "${workspaceFolder}/pet_apps",
