@@ -864,6 +864,14 @@ async fn rom2001_integration_024_unknown_category_keeps_escaped_draft_without_wr
     assert!(html.contains("value=\"&lt;draft&gt;\""));
     assert!(html.contains("value=\"not-registered\""));
     assert!(html.contains("原分類無效，請重新選擇"));
+    let category_select = html
+        .split_once("id=\"rom-category\"")
+        .unwrap()
+        .1
+        .split_once("</select>")
+        .unwrap()
+        .0;
+    assert!(category_select.contains("value=\"not-registered\""));
     let rooms: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM rooms")
         .fetch_one(&pool)
         .await

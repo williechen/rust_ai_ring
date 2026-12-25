@@ -38,14 +38,14 @@ fn AccountView(
                     <form method="post" action="/account/rooms">
                         <h2>"建立聊天室"</h2>
                         <input type="hidden" name="csrf" value=create_csrf/>
-                        {unknown_category.map(|code| view! {
-                            <option value=code selected disabled>"原分類無效，請重新選擇"</option>
-                        })}
                         <label for="room-name">"聊天室名稱"</label>
                         <input id="room-name" name="name" value=name
                             required maxlength="200"/>
                         <label for="room-category">"聊天室分類"</label>
                         <select id="room-category" name="category">
+                        {unknown_category.map(|code| view! {
+                            <option value=code selected disabled>"原分類無效，請重新選擇"</option>
+                        })}
                         {categories.into_iter().map(|(key, label)| {
                             let selected = key == selected_category;
                             view! { <option value=key selected=selected>{label}</option> }
