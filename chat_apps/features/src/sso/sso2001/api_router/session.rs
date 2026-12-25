@@ -8,6 +8,23 @@ use shared::auth::cookie_token;
 use shared::auth::token_digest;
 use sqlx::SqlitePool;
 
+/// 對 ROM2001 提供既有 Cookie 與 CSRF 契約，不傳遞明文憑證至 SQL 層。
+pub struct RoomCreateRequestAccess;
+
+impl crate::rom::rom2001::api_router::create::CreateRoomRequestAccess for RoomCreateRequestAccess {
+    fn session_digest(&self, headers: &HeaderMap) -> Result<String, StatusCode> {
+        Ok(token_digest(&session_cookie(headers)?))
+    }
+
+    fn create_csrf(&self, headers: &HeaderMap) -> Result<String, StatusCode> {
+        csrf_for_create_room(headers)
+    }
+
+    fn logout_csrf(&self, headers: &HeaderMap) -> Result<String, StatusCode> {
+        csrf_for_logout(headers)
+    }
+}
+
 pub struct SqliteMemberIdentity(pub SqlitePool);
 
 #[async_trait]

@@ -4,6 +4,42 @@ use sqlx::SqlitePool;
 
 pub struct SqlitePasswordStatus(pub SqlitePool);
 
+#[cfg(not(target_arch = "wasm32"))]
+/// 在 ROM2001 交易連線內提供會員首次改密狀態。
+pub struct SqliteCreateRoomPassword;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait]
+impl crate::rom::rom2001::sql_mapper::CreateRoomPassword for SqliteCreateRoomPassword {
+    async fn requires_change(
+        &self,
+        connection: &mut sqlx::SqliteConnection,
+        member: &str,
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar("SELECT is_init_pd FROM mbr_user WHERE id=?1")
+            .bind(member)
+            .fetch_one(connection)
+            .await
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// 在 ROM2001 交易連線內提供既有會員 Action 核權。
+pub struct SqliteCreateRoomAction;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait]
+impl crate::rom::rom2001::sql_mapper::CreateRoomAction for SqliteCreateRoomAction {
+    async fn allowed(
+        &self,
+        connection: &mut sqlx::SqliteConnection,
+        member: &str,
+        action: &str,
+    ) -> Result<bool, sqlx::Error> {
+        is_allowed(connection, member, action).await
+    }
+}
+
 #[async_trait]
 impl PasswordStatus for SqlitePasswordStatus {
     async fn requires_change(&self, member: &str) -> Result<bool, AccessError> {

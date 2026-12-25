@@ -7,8 +7,8 @@ use axum::http::Request;
 use axum::http::StatusCode;
 use axum::routing::get;
 use chat_features::config::state::AppState;
-use chat_features::mbr::mbr2002::api_router::profile as member_self;
 use chat_features::rdi::rdi2001::api_router::directory as http;
+use chat_features::rom::rom2001::api_router::create::create_room_api;
 use serde_json::Value;
 use serde_json::json;
 use sqlx::SqlitePool;
@@ -41,11 +41,10 @@ async fn setup(pool: &SqlitePool) -> Router {
         .with_state(state)
         .merge(
             Router::new()
-                .route(
-                    "/api/rooms",
-                    axum::routing::post(member_self::create_room_api),
-                )
-                .with_state(pool.clone()),
+                .route("/api/rooms", axum::routing::post(create_room_api))
+                .with_state(chat_features::config::composition::room_create_http_state(
+                    pool.clone(),
+                )),
         )
         .merge(chat_features::sso::sso2002::api_router::signup::routes(
             pool.clone(),

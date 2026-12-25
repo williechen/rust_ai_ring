@@ -55,21 +55,25 @@ async fn fixture() -> (sqlx::SqlitePool, Router, String) {
     }
     let raw = "a".repeat(64);
     sqlx::query("INSERT INTO mbr_session(id,mbr_user_id,token_hash,expires_at) VALUES('fixture-session','self-member',?1,unixepoch()+600)").bind(token_digest(&raw)).execute(&pool).await.unwrap();
-    let app = chat_features::sso::sso2001::api_router::signin::routes(pool.clone()).merge(
-        chat_features::rom::rom2001::api_router::owned_rooms::routes(
-            pool.clone(),
-            std::sync::Arc::new(
-                chat_features::sso::sso2001::api_router::session::SqliteMemberIdentity(
-                    pool.clone(),
+    let app = chat_features::sso::sso2001::api_router::signin::routes(pool.clone())
+        .merge(chat_features::rom::rom2001::api_router::create::routes(
+            chat_features::config::composition::room_create_http_state(pool.clone()),
+        ))
+        .merge(
+            chat_features::rom::rom2001::api_router::owned_rooms::routes(
+                pool.clone(),
+                std::sync::Arc::new(
+                    chat_features::sso::sso2001::api_router::session::SqliteMemberIdentity(
+                        pool.clone(),
+                    ),
+                ),
+                std::sync::Arc::new(
+                    chat_features::mbr::mbr2002::sql_service::member_profile::SqlitePasswordStatus(
+                        pool.clone(),
+                    ),
                 ),
             ),
-            std::sync::Arc::new(
-                chat_features::mbr::mbr2002::sql_service::member_profile::SqlitePasswordStatus(
-                    pool.clone(),
-                ),
-            ),
-        ),
-    );
+        );
     (pool, app, format!("chat_session={raw}"))
 }
 
@@ -341,10 +345,12 @@ async fn json_room_route_uses_same_action_and_csrf() {
             .route(
                 "/api/rooms",
                 axum::routing::post(
-                    chat_features::mbr::mbr2002::api_router::profile::create_room_api,
+                    chat_features::rom::rom2001::api_router::create::create_room_api,
                 ),
             )
-            .with_state(pool.clone()),
+            .with_state(chat_features::config::composition::room_create_http_state(
+                pool.clone(),
+            )),
     );
     let anonymous = app
         .clone()
@@ -698,4 +704,206 @@ async fn rom2001_integration_021_new_room_has_a_durable_owner_and_is_listed_only
         send(app, "/account/owned-rooms", None, "").await.status(),
         StatusCode::UNAUTHORIZED
     );
+}
+
+async fn rom2001_file_fixture() -> (
+    sqlx::SqlitePool,
+    chat_features::rom::rom2001::sql_service::create::CreateRoomState,
+    String,
+    std::path::PathBuf,
+) {
+    let path = std::env::temp_dir().join(format!("rom2001-{}.sqlite", uuid::Uuid::new_v4()));
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&path)
+        .create_if_missing(true)
+        .busy_timeout(std::time::Duration::from_secs(5));
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(5)
+        .connect_with(options)
+        .await
+        .unwrap();
+    chat_features::common::database::migrate(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO mbr_user(id,user_acnt,user_pd,user_email,user_name,user_status,is_init_pd,created_at,updated_at) VALUES('rom-member','rom-member','hash','rom@example.test','ROM','active',FALSE,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)")
+        .execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO mbr_perm(id,perm_name,perm_status,created_at,updated_at) VALUES('member-room-create','建立聊天室','active',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING")
+        .execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO mbr_user_perm(user_id,perm_id,perm_filter,created_at) VALUES('rom-member','member-room-create','allow',CURRENT_TIMESTAMP)")
+        .execute(&pool).await.unwrap();
+    let digest = token_digest(&"c".repeat(64));
+    sqlx::query("INSERT INTO mbr_session(id,mbr_user_id,token_hash,expires_at) VALUES('rom-session','rom-member',?1,unixepoch()+600)")
+        .bind(&digest).execute(&pool).await.unwrap();
+    let state = chat_features::config::composition::room_create_state(pool.clone());
+    (pool, state, digest, path)
+}
+
+#[tokio::test]
+async fn rom2001_integration_022_owner_failure_rolls_back_and_committed_room_reopens() {
+    let (pool, state, digest, path) = rom2001_file_fixture().await;
+    sqlx::query("CREATE TRIGGER fail_room_owner BEFORE INSERT ON mbr_room BEGIN SELECT RAISE(FAIL,'owner failure'); END")
+        .execute(&pool).await.unwrap();
+    assert!(
+        state
+            .create(digest.clone(), "不應保存".into(), "default-category".into())
+            .await
+            .is_err()
+    );
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM rooms")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    sqlx::query("DROP TRIGGER fail_room_owner")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let id = state
+        .create(digest, " 持久房間 ".into(), "default-category".into())
+        .await
+        .unwrap();
+    pool.close().await;
+    let reopened =
+        sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+            .await
+            .unwrap();
+    let saved: (String, String, String) = sqlx::query_as(
+        "SELECT r.name,r.category_room_id,a.mbr_user_id FROM rooms r JOIN mbr_room a ON a.room_id=r.id AND a.room_role='owner' WHERE r.id=?1"
+    ).bind(&id).fetch_one(&reopened).await.unwrap();
+    assert_eq!(
+        saved,
+        (
+            " 持久房間 ".into(),
+            "default-category".into(),
+            "rom-member".into()
+        )
+    );
+    reopened.close().await;
+    std::fs::remove_file(path).unwrap();
+}
+
+struct NotifyingRoomAction {
+    ready: std::sync::Arc<tokio::sync::Notify>,
+}
+
+#[async_trait::async_trait]
+impl chat_features::rom::rom2001::sql_mapper::CreateRoomAction for NotifyingRoomAction {
+    async fn allowed(
+        &self,
+        connection: &mut sqlx::SqliteConnection,
+        member: &str,
+        action: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let allowed = chat_features::rom::rom2001::sql_mapper::CreateRoomAction::allowed(
+            &chat_features::mbr::mbr2002::sql_service::member_profile::SqliteCreateRoomAction,
+            connection,
+            member,
+            action,
+        )
+        .await?;
+        self.ready.notify_one();
+        Ok(allowed)
+    }
+}
+
+#[tokio::test]
+async fn rom2001_integration_023_revocation_before_write_lock_leaves_no_room() {
+    let (pool, _, digest, path) = rom2001_file_fixture().await;
+    let ready = std::sync::Arc::new(tokio::sync::Notify::new());
+    let state = chat_features::rom::rom2001::sql_service::create::CreateRoomState::new(
+        pool.clone(),
+        std::sync::Arc::new(
+            chat_features::sso::sso2001::sql_service::member_session::SqliteCreateRoomSession,
+        ),
+        std::sync::Arc::new(
+            chat_features::mbr::mbr2002::sql_service::member_profile::SqliteCreateRoomPassword,
+        ),
+        std::sync::Arc::new(NotifyingRoomAction {
+            ready: ready.clone(),
+        }),
+    );
+    let mut writer = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let preauthorized = ready.notified();
+    let attempt = tokio::spawn(async move {
+        state
+            .create(digest, "撤權房間".into(), "default-category".into())
+            .await
+    });
+    preauthorized.await;
+    sqlx::query("UPDATE mbr_user_perm SET perm_filter='deny' WHERE user_id='rom-member' AND perm_id='member-room-create'")
+        .execute(&mut *writer).await.unwrap();
+    writer.commit().await.unwrap();
+    assert!(matches!(
+        attempt.await.unwrap(),
+        Err(
+            chat_features::rom::rom2001::api_service::implementation::MemberRoomError::Store(
+                chat_features::rom::rom2001::sql_mapper::CreateRoomFailure::Forbidden
+            )
+        )
+    ));
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM rooms")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    pool.close().await;
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+async fn rom2001_integration_024_unknown_category_keeps_escaped_draft_without_writes() {
+    let (pool, app, cookie) = fixture().await;
+    let form = format!(
+        "name=%3Cdraft%3E&category=not-registered&csrf={}",
+        csrf(&cookie, "create-room"),
+    );
+    let response = send(app, "/account/rooms", Some(form), &cookie).await;
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let body = to_bytes(response.into_body(), 128 * 1024).await.unwrap();
+    let html = String::from_utf8(body.to_vec()).unwrap();
+    assert!(html.contains("value=\"&lt;draft&gt;\""));
+    assert!(html.contains("value=\"not-registered\""));
+    assert!(html.contains("原分類無效，請重新選擇"));
+    let rooms: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM rooms")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rooms, 0);
+}
+
+#[tokio::test]
+async fn rom2001_integration_025_ssr_requires_session_origin_and_csrf_without_writes() {
+    let (pool, app, cookie) = fixture().await;
+    let valid_csrf = csrf(&cookie, "create-room");
+    let anonymous = send(
+        app.clone(),
+        "/account/rooms",
+        Some(format!("name=Anonymous&csrf={valid_csrf}")),
+        "",
+    )
+    .await;
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+    for (origin, token) in [
+        ("http://evil.invalid", valid_csrf.as_str()),
+        ("http://127.0.0.1:3000", "wrong"),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post("/account/rooms")
+                    .header("cookie", &cookie)
+                    .header("origin", origin)
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(format!("name=Denied&csrf={token}")))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM rooms")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
 }

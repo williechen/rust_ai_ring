@@ -8,6 +8,7 @@ pub trait MemberRoomStore {
     fn create_checked(
         &self,
         input: MemberRoomInput,
+        id: String,
     ) -> impl Future<Output = Result<String, Self::Error>> + Send;
 }
 
@@ -25,7 +26,7 @@ pub async fn create<S: MemberRoomStore>(
     crate::rom::rom2001::api_service::create::validate_room_name(&input.name)
         .map_err(|_| MemberRoomError::InvalidName)?;
     store
-        .create_checked(input)
+        .create_checked(input, uuid::Uuid::new_v4().to_string())
         .await
         .map_err(MemberRoomError::Store)
 }

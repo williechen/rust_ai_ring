@@ -4,5 +4,8 @@ pub mod rooms;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod row;
 
-#[cfg(feature = "ssr")]
+#[cfg(not(target_arch = "wasm32"))]
+pub mod create;
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod ownership;

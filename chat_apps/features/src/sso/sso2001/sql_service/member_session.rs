@@ -2,6 +2,23 @@ use sqlx::SqlitePool;
 
 use crate::sso::sso2001::sql_mapper::MemberSessionStore;
 
+/// 在 ROM2001 持有的交易連線中查核現行 Session。
+#[cfg(not(target_arch = "wasm32"))]
+pub struct SqliteCreateRoomSession;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait::async_trait]
+impl crate::rom::rom2001::sql_mapper::CreateRoomSession for SqliteCreateRoomSession {
+    async fn active_member(
+        &self,
+        connection: &mut sqlx::SqliteConnection,
+        digest: &str,
+    ) -> Result<Option<String>, sqlx::Error> {
+        sqlx::query_scalar("SELECT u.id FROM mbr_session s JOIN mbr_user u ON u.id=s.mbr_user_id WHERE s.token_hash=?1 AND s.expires_at>unixepoch() AND u.user_status='active'")
+            .bind(digest).fetch_optional(connection).await
+    }
+}
+
 pub(crate) struct SqliteMemberSessions<'a>(pub &'a SqlitePool);
 
 impl MemberSessionStore for SqliteMemberSessions<'_> {

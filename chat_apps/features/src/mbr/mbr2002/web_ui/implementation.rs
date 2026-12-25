@@ -10,6 +10,14 @@ fn AccountView(
     categories: Vec<(String, String)>,
     selected_category: String,
 ) -> impl IntoView {
+    let unknown_category = if categories
+        .iter()
+        .any(|(code, _)| code == &selected_category)
+    {
+        None
+    } else {
+        Some(selected_category.clone())
+    };
     view! {
         <html lang="zh-Hant">
             <head>
@@ -30,6 +38,9 @@ fn AccountView(
                     <form method="post" action="/account/rooms">
                         <h2>"建立聊天室"</h2>
                         <input type="hidden" name="csrf" value=create_csrf/>
+                        {unknown_category.map(|code| view! {
+                            <option value=code selected disabled>"原分類無效，請重新選擇"</option>
+                        })}
                         <label for="room-name">"聊天室名稱"</label>
                         <input id="room-name" name="name" value=name
                             required maxlength="200"/>

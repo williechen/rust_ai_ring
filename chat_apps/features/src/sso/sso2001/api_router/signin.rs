@@ -33,7 +33,6 @@ pub fn routes(pool: SqlitePool) -> Router {
         .route("/login", get(login_page).post(login))
         .route("/account", get(account))
         .route("/api/session", get(session_status))
-        .route("/account/rooms", axum::routing::post(account_create_room))
         .layer(DefaultBodyLimit::max(4096))
         .with_state(pool.clone())
         .merge(crate::mbr::mbr2002::api_router::profile::routes(pool))
@@ -228,37 +227,6 @@ async fn login(
         .into_response())
 }
 
-async fn account_html(
-    pool: &SqlitePool,
-    headers: &HeaderMap,
-    message: String,
-    name: String,
-    room_id: Option<String>,
-    selected_category: String,
-) -> Result<Html<String>, StatusCode> {
-    let categories = crate::rdi::rdi2001::api_service::implementation::categories(
-        &crate::rom::rom2001::sql_service::rooms::SqliteRoomRepository::new(pool.clone()),
-    )
-    .await
-    .map(|rows| {
-        rows.into_iter()
-            .map(|c| (c.code, c.label))
-            .collect::<Vec<_>>()
-    })
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(Html(
-        crate::mbr::mbr2002::web_ui::implementation::render_account_categories(
-            crate::sso::sso2001::api_router::session::csrf_for_logout(headers)?,
-            crate::sso::sso2001::api_router::session::csrf_for_create_room(headers)?,
-            message,
-            name,
-            room_id,
-            categories,
-            selected_category,
-        ),
-    ))
-}
-
 async fn account(
     State(pool): State<SqlitePool>,
     headers: HeaderMap,
@@ -272,9 +240,10 @@ async fn account(
     if initial {
         return Err(StatusCode::FORBIDDEN);
     }
-    let Html(html) = account_html(
+    let Html(html) = crate::rom::rom2001::web_service::account_html(
         &pool,
-        &headers,
+        crate::sso::sso2001::api_router::session::csrf_for_logout(&headers)?,
+        crate::sso::sso2001::api_router::session::csrf_for_create_room(&headers)?,
         String::new(),
         String::new(),
         None,
@@ -284,79 +253,6 @@ async fn account(
     Ok(Html(
         crate::mbr::mbr2002::api_router::profile::account_markup(&pool, &headers, html).await?,
     ))
-}
-
-#[derive(Deserialize)]
-struct AccountRoomForm {
-    name: String,
-    csrf: String,
-    category: Option<String>,
-}
-
-async fn account_create_room(
-    State(pool): State<SqlitePool>,
-    headers: HeaderMap,
-    Form(form): Form<AccountRoomForm>,
-) -> Result<Response, StatusCode> {
-    crate::mbr::mbr2002::api_router::profile::require_action(
-        &pool,
-        &headers,
-        crate::mbr::mbr2002::api_router::profile::ROOM,
-    )
-    .await?;
-    if headers.get(header::ORIGIN).and_then(|h| h.to_str().ok()) != Some("http://127.0.0.1:3000")
-        || form.csrf != crate::sso::sso2001::api_router::session::csrf_for_create_room(&headers)?
-    {
-        return Err(StatusCode::FORBIDDEN);
-    }
-
-    let category = form.category.as_deref().unwrap_or("default-category");
-    let exists = crate::rdi::rdi2001::sql_service::categories::contains(&pool, category)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let validation = crate::rom::rom2001::api_service::create::validate_room_name(&form.name)
-        .and_then(|()| {
-            if exists {
-                Ok(())
-            } else {
-                Err("請選擇有效的聊天室分類")
-            }
-        });
-    if let Err(message) = validation {
-        return Ok((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            account_html(
-                &pool,
-                &headers,
-                message.into(),
-                form.name,
-                None,
-                category.into(),
-            )
-            .await?,
-        )
-            .into_response());
-    }
-    let id = crate::mbr::mbr2002::api_router::profile::create_room_in_category(
-        &pool, &headers, form.name, category,
-    )
-    .await?;
-    let Html(html) = account_html(
-        &pool,
-        &headers,
-        "已建立；可進房或回公開清單".into(),
-        String::new(),
-        Some(id),
-        category.into(),
-    )
-    .await?;
-    Ok((
-        StatusCode::CREATED,
-        Html(
-            crate::mbr::mbr2002::api_router::profile::account_markup(&pool, &headers, html).await?,
-        ),
-    )
-        .into_response())
 }
 
 #[cfg(test)]
@@ -531,10 +427,12 @@ mod account_room_tests {
         headers.insert(header::ORIGIN, "http://127.0.0.1:3000".parse().unwrap());
         let csrf =
             crate::sso::sso2001::api_router::session::csrf_for_create_room(&headers).unwrap();
-        let response = account_create_room(
-            State(pool.clone()),
+        let response = crate::rom::rom2001::api_router::create::account_create_room(
+            State(crate::config::composition::room_create_http_state(
+                pool.clone(),
+            )),
             headers,
-            Form(AccountRoomForm {
+            Form(crate::rom::rom2001::api_router::create::AccountRoomForm {
                 name: "房\n間".into(),
                 csrf,
                 category: None,
