@@ -107,7 +107,7 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
                 rooms: state.room_repository.clone(),
                 access: crate::config::state::MemberAccessState::new(db.clone()),
             },
-            crate::msg::msg2001::api_router::authorization::require_member,
+            crate::msg::msg2001::api_router::authorization::require_room_member,
         ));
 
     let guarded_ws = Router::new()
@@ -122,7 +122,7 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
         ))
         .route_layer(axum::middleware::from_fn_with_state(
             crate::config::state::MemberAccessState::new(db.clone()),
-            crate::msg::msg2001::api_router::authorization::require_room_member,
+            crate::msg::msg2001::api_router::authorization::require_member,
         ));
 
     // 建立房間需要有效會員；公開列表保持可讀。
