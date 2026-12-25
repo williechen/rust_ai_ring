@@ -117,6 +117,9 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
         )
         // 此 pool 僅給已存在的 WS handler 重驗 Session；不改其他路由的 State。
         .layer(axum::Extension(db.clone()))
+        .layer(axum::Extension(
+            crate::config::state::MemberAccessState::new(db.clone()),
+        ))
         .route_layer(axum::middleware::from_fn_with_state(
             crate::config::state::MemberAccessState::new(db.clone()),
             crate::msg::msg2001::api_router::authorization::require_room_member,
@@ -155,7 +158,10 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/rooms/{id}/members",
             get(crate::msg::msg2001::api_router::room_http::room_members)
-                .layer(axum::Extension(db.clone())),
+                .layer::<_, std::convert::Infallible>(axum::Extension(db.clone()))
+                .layer::<_, std::convert::Infallible>(axum::Extension(
+                    crate::config::state::MemberAccessState::new(db.clone()),
+                )),
         )
         .route("/signin", get(crate::common::web::ssr::app_handler))
         .route("/", get(crate::common::web::ssr::app_handler))

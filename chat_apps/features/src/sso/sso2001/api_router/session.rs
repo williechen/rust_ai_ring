@@ -38,6 +38,12 @@ impl MemberIdentity for SqliteMemberIdentity {
             }
         })
     }
+
+    fn session_digest(&self, headers: &HeaderMap) -> Result<String, AccessError> {
+        Ok(token_digest(
+            &session_cookie(headers).map_err(|_| AccessError::Unauthorized)?,
+        ))
+    }
 }
 
 pub(crate) fn member_cookie(raw: &str) -> String {

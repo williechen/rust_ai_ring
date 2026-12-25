@@ -101,6 +101,7 @@ fn access_status(error: AccessError) -> StatusCode {
 pub async fn room_members(
     State(state): State<AppState>,
     Extension(pool): Extension<SqlitePool>,
+    Extension(access): Extension<MemberAccessState>,
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<
@@ -113,7 +114,10 @@ pub async fn room_members(
     if id.trim().is_empty() || id.len() > 40 || id.contains('\0') {
         return Err(StatusCode::BAD_REQUEST);
     }
-    crate::msg::msg2001::api_router::socket::authorize_socket(&state, &pool, &headers, &id).await?;
+    crate::msg::msg2001::api_router::socket::authorize_socket(
+        &state, &access, &pool, &headers, &id,
+    )
+    .await?;
     let names = crate::msg::msg2001::api_service::implementation::online_names(
         &crate::msg::msg2001::sql_service::member_names::SqliteMemberNames(pool.clone()),
         state.room_hub.online_members(&id),
@@ -232,6 +236,7 @@ mod roster_tests {
             room_members(
                 State(state.clone()),
                 Extension(pool.clone()),
+                Extension(MemberAccessState::new(pool.clone())),
                 Path("roster".into()),
                 HeaderMap::new()
             )
@@ -253,6 +258,7 @@ mod roster_tests {
         let (cache, Json(names)) = room_members(
             State(state.clone()),
             Extension(pool.clone()),
+            Extension(MemberAccessState::new(pool.clone())),
             Path("roster".into()),
             headers.clone(),
         )
@@ -267,6 +273,7 @@ mod roster_tests {
             room_members(
                 State(state.clone()),
                 Extension(pool.clone()),
+                Extension(MemberAccessState::new(pool.clone())),
                 Path("roster".into()),
                 headers.clone()
             )
@@ -280,7 +287,8 @@ mod roster_tests {
         assert_eq!(
             room_members(
                 State(state),
-                Extension(pool),
+                Extension(pool.clone()),
+                Extension(MemberAccessState::new(pool.clone())),
                 Path("roster".into()),
                 headers
             )

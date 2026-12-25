@@ -2,6 +2,7 @@ use crate::common::domain::MessageAuthor;
 use crate::common::sql_mapper::room_message::MessageRepository;
 use crate::msg::msg2001::api_router::socket::*;
 use axum::http::header::COOKIE;
+use shared::auth::token_digest;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::sqlite::SqliteJournalMode;
 use sqlx::sqlite::SqlitePoolOptions;
@@ -51,9 +52,15 @@ async fn fixture(pool: &SqlitePool) -> (AppState, HeaderMap) {
     let mut headers = HeaderMap::new();
     headers.insert(COOKIE, format!("chat_session={raw}").parse().unwrap());
     assert_eq!(
-        authorize_socket(&state, pool, &headers, ROOM)
-            .await
-            .unwrap(),
+        authorize_socket(
+            &state,
+            &crate::config::state::MemberAccessState::new((*pool).clone()),
+            pool,
+            &headers,
+            ROOM
+        )
+        .await
+        .unwrap(),
         MEMBER
     );
     (state, headers)
@@ -62,6 +69,7 @@ async fn fixture(pool: &SqlitePool) -> (AppState, HeaderMap) {
 async fn send(state: &AppState, pool: &SqlitePool, headers: &HeaderMap) -> bool {
     persist_member_event(
         state,
+        &crate::config::state::MemberAccessState::new((*pool).clone()),
         pool,
         headers,
         ROOM.into(),
@@ -111,9 +119,15 @@ async fn session_expires_while_waiting_for_writer(pool: SqlitePool) {
         .unwrap();
     assert!(now < expires);
     assert_eq!(
-        authorize_socket(&state, &writer, &headers, ROOM)
-            .await
-            .unwrap(),
+        authorize_socket(
+            &state,
+            &crate::config::state::MemberAccessState::new(writer.clone()),
+            &writer,
+            &headers,
+            ROOM
+        )
+        .await
+        .unwrap(),
         MEMBER
     );
 
@@ -231,9 +245,15 @@ async fn authorization_changes_after_precheck_fail_closed(pool: SqlitePool) {
         ("DELETE FROM mbr_session", "SELECT 1"),
     ] {
         assert_eq!(
-            authorize_socket(&state, &pool, &headers, ROOM)
-                .await
-                .unwrap(),
+            authorize_socket(
+                &state,
+                &crate::config::state::MemberAccessState::new(pool.clone()),
+                &pool,
+                &headers,
+                ROOM
+            )
+            .await
+            .unwrap(),
             MEMBER
         );
         sqlx::query(deny).execute(&pool).await.unwrap();

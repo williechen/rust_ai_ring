@@ -2,11 +2,10 @@ use std::time::Duration;
 
 use crate::common::contract::ClientEvent;
 use crate::common::contract::ServerEvent;
-use crate::config::state::AppState;
+use crate::common::member_access::AccessError;
+use crate::config::state::{AppState, MemberAccessState};
 use crate::msg::msg2001::api_service::rules::room_matches_connection;
 use crate::msg::msg2001::api_service::rules::valid_message_content;
-use crate::sso::sso2001::api_router::session::active_member;
-use crate::sso::sso2001::api_router::session::session_cookie;
 use axum::Extension;
 use axum::extract::Path;
 use axum::extract::State;
@@ -16,7 +15,6 @@ use axum::extract::ws::WebSocketUpgrade;
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
 use axum::response::Response;
-use shared::auth::token_digest;
 use sqlx::SqlitePool;
 use tokio::sync::broadcast;
 use tokio::time::MissedTickBehavior;
@@ -34,13 +32,14 @@ pub async fn ws_handler(
     Path(room_id): Path<String>,
     State(state): State<AppState>,
     Extension(pool): Extension<SqlitePool>,
+    Extension(access): Extension<MemberAccessState>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    if let Err(status) = authorize_socket(&state, &pool, &headers, &room_id).await {
+    if let Err(status) = authorize_socket(&state, &access, &pool, &headers, &room_id).await {
         return status.into_response();
     }
-    ws.on_upgrade(move |socket| handle_socket(socket, state, room_id, pool, headers))
+    ws.on_upgrade(move |socket| handle_socket(socket, state, access, room_id, pool, headers))
 }
 
 fn typing_event_for_room(
@@ -58,18 +57,32 @@ fn typing_event_for_room(
 
 #[cfg(test)]
 async fn socket_session_active(pool: &SqlitePool, headers: &HeaderMap) -> bool {
-    active_member(pool, headers).await.is_ok()
+    MemberAccessState::new(pool.clone())
+        .identity
+        .active_member(headers)
+        .await
+        .is_ok()
 }
 
 pub(crate) async fn authorize_socket(
     state: &AppState,
+    access: &MemberAccessState,
     pool: &SqlitePool,
     headers: &HeaderMap,
     room: &str,
 ) -> Result<String, axum::http::StatusCode> {
     use axum::http::StatusCode;
-    let member = active_member(pool, headers).await?;
-    if crate::mbr::mbr2002::api_router::profile::initial(pool, &member).await? {
+    let member = access
+        .identity
+        .active_member(headers)
+        .await
+        .map_err(access_status)?;
+    if access
+        .password
+        .requires_change(&member)
+        .await
+        .map_err(access_status)?
+    {
         return Err(StatusCode::FORBIDDEN);
     }
     if crate::msg::msg2001::sql_service::room_access::is_excluded(pool, &member, room)
@@ -90,14 +103,22 @@ pub(crate) async fn authorize_socket(
     Ok(member)
 }
 
+fn access_status(error: AccessError) -> axum::http::StatusCode {
+    match error {
+        AccessError::Unauthorized => axum::http::StatusCode::UNAUTHORIZED,
+        AccessError::Unavailable => axum::http::StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
+
 async fn handle_socket(
     mut socket: WebSocket,
     state: AppState,
+    access: MemberAccessState,
     room_id: String,
     pool: SqlitePool,
     headers: HeaderMap,
 ) {
-    let member = match authorize_socket(&state, &pool, &headers, &room_id).await {
+    let member = match authorize_socket(&state, &access, &pool, &headers, &room_id).await {
         Ok(member) => member,
         Err(_) => {
             let _ = socket.send(Message::Close(None)).await;
@@ -112,7 +133,7 @@ async fn handle_socket(
     loop {
         tokio::select! {
             _ = recheck.tick() => {
-                if authorize_socket(&state, &pool, &headers, &room_id).await.is_err() {
+                if authorize_socket(&state, &access, &pool, &headers, &room_id).await.is_err() {
                     let _ = socket.send(Message::Close(None)).await;
                     break;
                 }
@@ -127,13 +148,13 @@ async fn handle_socket(
                     }
                 };
                 // 不因握手時曾通過就永久信任 Cookie。
-                let member_id = match authorize_socket(&state, &pool, &headers, &room_id).await {
+                let member_id = match authorize_socket(&state, &access, &pool, &headers, &room_id).await {
                     Ok(member) => member,
                     Err(_) => { let _ = socket.send(Message::Close(None)).await; break; }
                 };
                 if let Message::Text(text) = message
                     && let Err(error) = handle_client_event(
-                        &mut socket, &state, text.as_str(), room_id.clone(), member_id, &pool, &headers
+                        &mut socket, &state, &access, text.as_str(), room_id.clone(), member_id, &pool, &headers
                     ).await {
                         eprintln!("client message error: {error}");
                         break;
@@ -142,7 +163,7 @@ async fn handle_socket(
             event = room_events.recv() => {
                 match event {
                     Ok(event) => {
-                        if authorize_socket(&state, &pool, &headers, &room_id).await.is_err() {
+                       if authorize_socket(&state, &access, &pool, &headers, &room_id).await.is_err() {
                             let _ = socket.send(Message::Close(None)).await;
                             break;
                         }
@@ -165,16 +186,16 @@ async fn handle_socket(
 
 async fn persist_member_event(
     state: &AppState,
+    access: &MemberAccessState,
     pool: &SqlitePool,
     headers: &HeaderMap,
     room_id: String,
     content: String,
     member_id: String,
 ) -> Result<bool, sqlx::Error> {
-    let Ok(raw) = session_cookie(headers) else {
+    let Ok(token_hash) = access.identity.session_digest(headers) else {
         return Ok(false);
     };
-    let token_hash = token_digest(&raw);
     let writer = crate::msg::msg2001::sql_service::message::SqliteMessageWriter {
         pool,
         token_hash: &token_hash,
@@ -200,6 +221,7 @@ async fn persist_member_event(
 async fn handle_client_event(
     socket: &mut WebSocket,
     state: &AppState,
+    access: &MemberAccessState,
     text: &str,
     event_room_id: String,
     member_id: String,
@@ -237,16 +259,18 @@ async fn handle_client_event(
                 return Ok(());
             }
 
-            let (code, message) =
-                match persist_member_event(state, pool, headers, room_id, content, member_id).await
-                {
-                    Ok(true) => return Ok(()),
-                    Ok(false) => ("session_expired", "登入或聊天室權限已失效，訊息未送出"),
-                    Err(error) => {
-                        eprintln!("message persistence failed: {error}");
-                        ("message_persistence_failed", "訊息儲存失敗，請稍後重試")
-                    }
-                };
+            let (code, message) = match persist_member_event(
+                state, access, pool, headers, room_id, content, member_id,
+            )
+            .await
+            {
+                Ok(true) => return Ok(()),
+                Ok(false) => ("session_expired", "登入或聊天室權限已失效，訊息未送出"),
+                Err(error) => {
+                    eprintln!("message persistence failed: {error}");
+                    ("message_persistence_failed", "訊息儲存失敗，請稍後重試")
+                }
+            };
             send_event(
                 socket,
                 crate::common::contract::ServerEvent::Error {
@@ -386,8 +410,9 @@ mod member_author_tests {
                 ),
             ),
         );
+        let access = MemberAccessState::new(pool.clone());
         assert!(
-            authorize_socket(&state, &pool, &headers, "room47")
+            authorize_socket(&state, &access, &pool, &headers, "room47")
                 .await
                 .is_ok()
         );
@@ -396,7 +421,7 @@ mod member_author_tests {
             .await
             .unwrap();
         assert_eq!(
-            authorize_socket(&state, &pool, &headers, "room47")
+            authorize_socket(&state, &access, &pool, &headers, "room47")
                 .await
                 .unwrap_err(),
             StatusCode::NOT_FOUND
@@ -438,14 +463,16 @@ mod member_author_tests {
                 ),
             ),
         );
+        let access = MemberAccessState::new(pool.clone());
         let (_, mut events) = state.room_hub.subscribe("room47".into());
-        let member = authorize_socket(&state, &pool, &headers, "room47")
+        let member = authorize_socket(&state, &access, &pool, &headers, "room47")
             .await
             .unwrap();
         assert_eq!(member, "member47");
         assert!(
             persist_member_event(
                 &state,
+                &access,
                 &pool,
                 &headers,
                 "room47".into(),
@@ -474,7 +501,7 @@ mod member_author_tests {
             .await
             .unwrap();
         assert_eq!(
-            authorize_socket(&state, &pool, &headers, "room47")
+            authorize_socket(&state, &access, &pool, &headers, "room47")
                 .await
                 .unwrap_err(),
             StatusCode::UNAUTHORIZED
