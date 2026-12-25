@@ -71,7 +71,7 @@ pub async fn create_room_api(
         .get("x-csrf-token")
         .and_then(|value| value.to_str().ok())
         .ok_or(StatusCode::FORBIDDEN)?;
-    +    verify_csrf(&state, &headers, token)?;
+    verify_csrf(&state, &headers, token)?;
     let id = state
         .store
         .create(digest, input.name, "default-category".into())
@@ -107,8 +107,8 @@ pub(crate) async fn account_create_room(
         .store
         .create(digest, form.name.clone(), category.clone())
         .await
-     {
-        +        Ok(id) => {
+    {
+        Ok(id) => {
             let axum::response::Html(html) = crate::rom::rom2001::web_service::account_html(
                 &state.store.pool,
                 state.request.logout_csrf(&headers)?,
