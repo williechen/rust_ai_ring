@@ -2,7 +2,6 @@
 name = "chat-features"
 version.workspace = true
 edition.workspace = true
-autobins = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -69,8 +68,3 @@ tokio.workspace = true
 ring-test = { path = "../../crates/ring_test" }
 tokio = { workspace = true, features = ["macros", "rt"] }
 tower = { version = "0.5", features = ["util"] }
-
-[[bin]]
-name = "chat-server"
-path = "src/bin/chat_server.rs"
-required-features = ["ssr"]

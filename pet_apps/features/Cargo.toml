@@ -2,8 +2,6 @@
 name = "pet-features"
 version.workspace = true
 edition.workspace = true
-autobins = false
-default-run = "pet-server"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -54,10 +52,6 @@ leptos = { version = "0.8", features = ["csr"] }
 [dev-dependencies]
 ring-test = { path = "../../crates/ring_test" }
 serde_json.workspace = true
-
-[[bin]]
-name = "pet-server"
-path = "src/bin/pet_server.rs"
 
 [[bin]]
 name = "pet-ui"
