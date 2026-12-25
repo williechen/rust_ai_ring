@@ -346,6 +346,17 @@ async fn json_room_route_uses_same_action_and_csrf() {
             )
             .with_state(pool.clone()),
     );
+    let anonymous = app
+        .clone()
+        .oneshot(
+            Request::post("/api/rooms")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"name":"anonymous"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
     for (token, expected) in [
         ("wrong".into(), StatusCode::FORBIDDEN),
         (csrf(&cookie, "create-room"), StatusCode::CREATED),
@@ -364,9 +375,46 @@ async fn json_room_route_uses_same_action_and_csrf() {
             .await
             .unwrap();
         assert_eq!(response.status(), expected);
+        if expected == StatusCode::CREATED {
+            let body = to_bytes(response.into_body(), 4096).await.unwrap();
+            let created: chat_features::common::contract::CreateRoomResponse =
+                serde_json::from_slice(&body).unwrap();
+            assert!(uuid::Uuid::parse_str(&created.id).is_ok());
+            let owner: String = sqlx::query_scalar(
+                "SELECT mbr_user_id FROM mbr_room WHERE room_id=?1 AND room_role='owner'",
+            )
+            .bind(created.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(owner, "self-member");
+        }
+    }
+    let created: (String, String) =
+        sqlx::query_as("SELECT name, category_room_id FROM rooms WHERE name='Allowed'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(created, ("Allowed".into(), "default-category".into()));
+    for name in ["", " \n\t", "a\0b", &"x".repeat(201), &"房".repeat(67)] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post("/api/rooms")
+                    .header("cookie", &cookie)
+                    .header("origin", "http://127.0.0.1:3000")
+                    .header("content-type", "application/json")
+                    .header("x-csrf-token", csrf(&cookie, "create-room"))
+                    .body(Body::from(serde_json::json!({"name": name}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     }
     sqlx::query("UPDATE mbr_user_perm SET perm_filter='deny' WHERE user_id='self-member' AND perm_id='member-room-create'").execute(&pool).await.unwrap();
     let response = app
+        .clone()
         .oneshot(
             Request::post("/api/rooms")
                 .header("cookie", &cookie)
@@ -384,6 +432,20 @@ async fn json_room_route_uses_same_action_and_csrf() {
         .await
         .unwrap();
     assert_eq!(count, 1);
+    pool.close().await;
+    let unavailable = app
+        .oneshot(
+            Request::post("/api/rooms")
+                .header("cookie", &cookie)
+                .header("origin", "http://127.0.0.1:3000")
+                .header("content-type", "application/json")
+                .header("x-csrf-token", csrf(&cookie, "create-room"))
+                .body(Body::from(r#"{"name":"Unavailable"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
 }
 
 #[tokio::test]

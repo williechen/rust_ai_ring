@@ -1,5 +1,3 @@
-use crate::common::contract::CreateRoomRequest;
-use crate::common::contract::CreateRoomResponse;
 use crate::common::contract::RoomDetails;
 use crate::config::state::AppState;
 use axum::Json;
@@ -19,30 +17,6 @@ pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
         status: "ok",
         service: state.service_name,
     })
-}
-
-pub async fn create_room(
-    State(state): State<AppState>,
-    Json(request): Json<CreateRoomRequest>,
-) -> Result<(StatusCode, Json<CreateRoomResponse>), StatusCode> {
-    if crate::rom::rom2001::api_service::create::validate_room_name(&request.name).is_err() {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    let room = crate::rom::rom2001::api_service::create::create_room(
-        state.room_repository.as_ref(),
-        crate::rom::rom2001::api_service::create::CreateRoom {
-            id: uuid::Uuid::new_v4().to_string(),
-            category_room_id: "default-category".to_string(),
-            name: request.name,
-        },
-    )
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    // 儲存介面確認建立成功才回傳 201，JSON 仍只含原有的 id 欄位。
-    Ok((
-        StatusCode::CREATED,
-        Json(CreateRoomResponse { id: room.id }),
-    ))
 }
 
 #[derive(Default, serde::Deserialize)]
@@ -139,94 +113,6 @@ mod room_http_tests {
             ),
         );
         (state, pool)
-    }
-
-    #[tokio::test]
-    async fn invalid_room_names_never_write() {
-        let (state, pool) = fixture().await;
-        for name in [
-            "".to_string(),
-            " \n\t".into(),
-            "a\0b".into(),
-            "x".repeat(201),
-            "房".repeat(67),
-        ] {
-            let response = create_room(State(state.clone()), Json(CreateRoomRequest { name }))
-                .await
-                .into_response();
-            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        }
-        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM rooms")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(count, 0);
-        pool.close().await;
-    }
-
-    #[tokio::test]
-    async fn valid_room_returns_201_and_saved_id() {
-        let (state, pool) = fixture().await;
-        let name = " 房間 ".to_string();
-        let response = create_room(State(state), Json(CreateRoomRequest { name: name.clone() }))
-            .await
-            .into_response();
-        assert_eq!(response.status(), StatusCode::CREATED);
-        let body = axum::body::to_bytes(response.into_body(), 4096)
-            .await
-            .unwrap();
-        let created: CreateRoomResponse = serde_json::from_slice(&body).unwrap();
-        assert!(uuid::Uuid::parse_str(&created.id).is_ok());
-        let row: (String, String) =
-            sqlx::query_as("SELECT name, category_room_id FROM rooms WHERE id = ?1")
-                .bind(created.id)
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        // 保留原名稱；trim 只檢查是否全為空白。
-        assert_eq!(row.0, name);
-        assert_eq!(row.1, "default-category");
-        pool.close().await;
-    }
-
-    #[tokio::test]
-    async fn database_failure_is_not_created() {
-        let (state, pool) = fixture().await;
-        pool.close().await;
-        let response = create_room(
-            State(state.clone()),
-            Json(CreateRoomRequest {
-                name: "有效名稱".into(),
-            }),
-        )
-        .await
-        .into_response();
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        // 即使 DB 關閉，無效輸入仍應先被拒絕。
-        let response = create_room(State(state), Json(CreateRoomRequest { name: " ".into() }))
-            .await
-            .into_response();
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    }
-
-    #[tokio::test]
-    async fn json_create_rejects_control_names_before_sqlite() {
-        let (state, pool) = fixture().await;
-        for name in ["房\n間", "房\t間", "房\r間", "\u{7f}"] {
-            let response = create_room(
-                State(state.clone()),
-                Json(CreateRoomRequest { name: name.into() }),
-            )
-            .await
-            .into_response();
-            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        }
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM rooms")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(count, 0);
-        pool.close().await;
     }
 
     #[tokio::test]

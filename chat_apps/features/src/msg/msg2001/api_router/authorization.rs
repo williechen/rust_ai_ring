@@ -309,11 +309,8 @@ mod room_page_requires_active_sqlite_session_cases {
             ),
         );
         let room_methods = get(crate::rdi::rdi2001::api_router::directory::list_rooms).merge(
-            axum::routing::post(crate::rdi::rdi2001::api_router::directory::create_room)
-                .route_layer(axum::middleware::from_fn_with_state(
-                    crate::config::state::MemberAccessState::new(db.clone()),
-                    require_member,
-                )),
+            axum::routing::post(crate::mbr::mbr2002::api_router::profile::create_room_api)
+                .with_state(db.clone()),
         );
         let app = Router::new()
             .route("/api/rooms", room_methods)

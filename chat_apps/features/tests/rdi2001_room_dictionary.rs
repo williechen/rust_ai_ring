@@ -34,7 +34,10 @@ async fn setup(pool: &SqlitePool) -> Router {
     );
     Router::new()
         .route("/api/rooms", get(http::list_rooms))
-        .route("/api/rooms/{id}", get(http::get_room))
+        .route(
+            "/api/rooms/{id}",
+            get(chat_features::msg::msg2001::api_router::room_http::get_room),
+        )
         .with_state(state)
         .merge(
             Router::new()
