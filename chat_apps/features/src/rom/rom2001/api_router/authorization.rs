@@ -1,5 +1,5 @@
 use crate::rom::rom2001::api_router::path::canonical_room_id;
-use crate::sso::sso2001::api_router::session::active_member;
+use crate::rom::rom2001::api_service::owned_room_access::AccessError;
 use axum::extract::Request;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -7,16 +7,30 @@ use axum::middleware::Next;
 use axum::response::IntoResponse;
 use axum::response::Redirect;
 use axum::response::Response;
-use sqlx::SqlitePool;
 
+fn status(error: AccessError) -> StatusCode {
+    match error {
+        AccessError::Unauthorized => StatusCode::UNAUTHORIZED,
+        AccessError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
 /// 驗證目前會員工作階段，尚未完成首次密碼設定時拒絕受保護操作。
 pub async fn require_member(
-    State(pool): State<SqlitePool>,
+    State(access): State<crate::config::state::MemberAccessState>,
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    let user = active_member(&pool, request.headers()).await?;
-    if crate::mbr::mbr2002::api_router::profile::initial(&pool, &user).await? {
+    let user = access
+        .identity
+        .active_member(request.headers())
+        .await
+        .map_err(status)?;
+    if access
+        .password
+        .requires_change(&user)
+        .await
+        .map_err(status)?
+    {
         return Err(StatusCode::FORBIDDEN);
     }
     Ok(next.run(request).await)
@@ -28,7 +42,13 @@ pub async fn require_room_member(
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    match active_member(&state.db, request.headers()).await {
+    match state
+        .access
+        .identity
+        .active_member(request.headers())
+        .await
+        .map_err(status)
+    {
         Ok(member) => {
             use crate::rom::rom2001::api_service::details::{self, RoomEntryError};
             let id = canonical_room_id(request.uri().path());
@@ -36,7 +56,7 @@ pub async fn require_room_member(
             match details::authorize_room_entry(
                 state.rooms.as_ref(),
                 id.as_deref(),
-                state.requires_password_change(&member),
+                state.access.password.requires_change(&member),
                 excluded,
             )
             .await
@@ -290,7 +310,7 @@ mod room_page_requires_active_sqlite_session_cases {
         let room_methods = get(crate::rdi::rdi2001::api_router::directory::list_rooms).merge(
             axum::routing::post(crate::rdi::rdi2001::api_router::directory::create_room)
                 .route_layer(axum::middleware::from_fn_with_state(
-                    db.clone(),
+                    crate::config::state::MemberAccessState::new(db.clone()),
                     require_member,
                 )),
         );
@@ -400,6 +420,21 @@ mod existing_room_gate_tests {
             anonymous.headers()["location"],
             format!("/signin?next=/room/{room_id}")
         );
+        sqlx::query("UPDATE mbr_user SET is_init_pd=TRUE WHERE id='day44-user'")
+            .execute(&db)
+            .await
+            .unwrap();
+        let mandatory_change = app
+            .oneshot(
+                Request::get(format!("/room/{room_id}"))
+                    .header("cookie", format!("chat_session={token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(mandatory_change.status(), StatusCode::SEE_OTHER);
+        assert_eq!(mandatory_change.headers()["location"], "/account/password");
         db.close().await;
     }
 }

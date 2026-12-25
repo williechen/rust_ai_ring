@@ -4,4 +4,4 @@ pub mod authorization;
 pub mod path;
 
 #[cfg(feature = "ssr")]
-pub(crate) mod owned_rooms;
+pub mod owned_rooms;

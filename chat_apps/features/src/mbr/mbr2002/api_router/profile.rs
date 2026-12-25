@@ -92,10 +92,6 @@ async fn transaction_user(
 pub fn routes(pool: SqlitePool) -> Router {
     Router::new()
         .route("/api/member-capabilities", get(capabilities))
-        .route(
-            "/account/owned-rooms",
-            get(crate::rom::rom2001::api_router::owned_rooms::page),
-        )
         .route("/account/profile", get(profile_page).post(profile))
         .route("/account/password", get(password_page).post(password))
         .route_layer(axum::middleware::from_fn(reject_target_query))

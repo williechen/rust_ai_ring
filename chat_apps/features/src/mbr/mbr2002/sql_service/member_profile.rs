@@ -1,4 +1,17 @@
+use crate::rom::rom2001::api_service::owned_room_access::{AccessError, PasswordStatus};
+use async_trait::async_trait;
 use sqlx::SqlitePool;
+
+pub struct SqlitePasswordStatus(pub SqlitePool);
+
+#[async_trait]
+impl PasswordStatus for SqlitePasswordStatus {
+    async fn requires_change(&self, member: &str) -> Result<bool, AccessError> {
+        requires_password_change(&self.0, member)
+            .await
+            .map_err(|_| AccessError::Unavailable)
+    }
+}
 
 pub async fn read(pool: &SqlitePool, member_id: &str) -> Result<(String, String), sqlx::Error> {
     sqlx::query_as(

@@ -55,7 +55,21 @@ async fn fixture() -> (sqlx::SqlitePool, Router, String) {
     }
     let raw = "a".repeat(64);
     sqlx::query("INSERT INTO mbr_session(id,mbr_user_id,token_hash,expires_at) VALUES('fixture-session','self-member',?1,unixepoch()+600)").bind(token_digest(&raw)).execute(&pool).await.unwrap();
-    let app = chat_features::sso::sso2001::api_router::signin::routes(pool.clone());
+    let app = chat_features::sso::sso2001::api_router::signin::routes(pool.clone()).merge(
+        chat_features::rom::rom2001::api_router::owned_rooms::routes(
+            pool.clone(),
+            std::sync::Arc::new(
+                chat_features::sso::sso2001::api_router::session::SqliteMemberIdentity(
+                    pool.clone(),
+                ),
+            ),
+            std::sync::Arc::new(
+                chat_features::mbr::mbr2002::sql_service::member_profile::SqlitePasswordStatus(
+                    pool.clone(),
+                ),
+            ),
+        ),
+    );
     (pool, app, format!("chat_session={raw}"))
 }
 
@@ -597,6 +611,27 @@ async fn rom2001_integration_021_new_room_has_a_durable_owner_and_is_listed_only
     assert_eq!(page.status(), StatusCode::OK);
     let html = to_bytes(page.into_body(), 128 * 1024).await.unwrap();
     assert!(!String::from_utf8_lossy(&html).contains("OwnedFixture"));
+    assert_eq!(
+        send(
+            app.clone(),
+            "/account/owned-rooms?member=other-member",
+            None,
+            &cookie,
+        )
+        .await
+        .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    sqlx::query("UPDATE mbr_user SET is_init_pd=TRUE WHERE id='self-member'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        send(app.clone(), "/account/owned-rooms", None, &cookie)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
     assert_eq!(
         send(app, "/account/owned-rooms", None, "").await.status(),
         StatusCode::UNAUTHORIZED

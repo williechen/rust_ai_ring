@@ -1,9 +1,26 @@
+use crate::rom::rom2001::api_service::owned_room_access::{AccessError, MemberIdentity};
+use async_trait::async_trait;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::http::header;
 use shared::auth::cookie_token;
 use shared::auth::token_digest;
 use sqlx::SqlitePool;
+
+pub struct SqliteMemberIdentity(pub SqlitePool);
+
+#[async_trait]
+impl MemberIdentity for SqliteMemberIdentity {
+    async fn active_member(&self, headers: &HeaderMap) -> Result<String, AccessError> {
+        active_member(&self.0, headers).await.map_err(|status| {
+            if status == StatusCode::UNAUTHORIZED {
+                AccessError::Unauthorized
+            } else {
+                AccessError::Unavailable
+            }
+        })
+    }
+}
 
 pub(crate) fn member_cookie(raw: &str) -> String {
     let seconds = crate::sso::sso2001::api_service::session_limits::MEMBER_SESSION_IDLE_SECONDS;

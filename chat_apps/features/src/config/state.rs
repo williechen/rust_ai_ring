@@ -2,6 +2,7 @@ use crate::common::sql_mapper::room_message::MessageRepository;
 use crate::common::sql_mapper::room_message::RoomRepository;
 use crate::msg::msg2001::api_router::hub::RoomHub;
 use crate::msg::msg2001::api_service::catalog::ChatService;
+use crate::rom::rom2001::api_service::owned_room_access::{MemberIdentity, PasswordStatus};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -31,20 +32,36 @@ impl AppState {
     }
 }
 
-/// 瀏覽器進房守衛使用的 Session 連線及房間查詢介面。
+/// 組裝房主頁面與房間守衛共用的會員身分及首次改密介面。
+#[derive(Clone)]
+pub struct MemberAccessState {
+    pub identity: Arc<dyn MemberIdentity>,
+    pub password: Arc<dyn PasswordStatus>,
+}
+
+impl MemberAccessState {
+    /// 使用同一 SQLite 連線池建立 SSO2001 與 MBR2002 的存取 Adapter。
+    pub fn new(db: sqlx::SqlitePool) -> Self {
+        Self {
+            identity: Arc::new(
+                crate::sso::sso2001::api_router::session::SqliteMemberIdentity(db.clone()),
+            ),
+            password: Arc::new(
+                crate::mbr::mbr2002::sql_service::member_profile::SqlitePasswordStatus(db),
+            ),
+        }
+    }
+}
+
+/// 房間導覽使用 ROM2001 房間資料及已注入的會員身分契約。
 #[derive(Clone)]
 pub struct RoomAdmissionState {
     pub db: sqlx::SqlitePool,
     pub rooms: Arc<dyn RoomRepository>,
+    pub access: MemberAccessState,
 }
 
 impl RoomAdmissionState {
-    /// 供進房服務查詢已登入會員的首次改密限制。
-    pub(crate) async fn requires_password_change(&self, member: &str) -> Result<bool, sqlx::Error> {
-        crate::mbr::mbr2002::sql_service::member_profile::requires_password_change(&self.db, member)
-            .await
-    }
-
     /// 以既有 SQLite 連線讀取該會員、該房間的排除狀態。
     pub(crate) async fn excluded(&self, member: &str, room: &str) -> Result<bool, sqlx::Error> {
         crate::rom::rom2001::sql_service::room_access::is_excluded(&self.db, member, room).await
@@ -55,6 +72,10 @@ impl RoomAdmissionState {
         let rooms = Arc::new(
             crate::rom::rom2001::sql_service::rooms::SqliteRoomRepository::new(db.clone()),
         );
-        Self { db, rooms }
+        Self {
+            access: MemberAccessState::new(db.clone()),
+            db,
+            rooms,
+        }
     }
 }

@@ -62,6 +62,13 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
 
     let signup_routes = crate::sso::sso2002::api_router::signup::routes(db.clone());
     let signin_routes = crate::sso::sso2001::api_router::signin::routes(db.clone());
+    let owned_room_routes = crate::rom::rom2001::api_router::owned_rooms::routes(
+        db.clone(),
+        Arc::new(crate::sso::sso2001::api_router::session::SqliteMemberIdentity(db.clone())),
+        Arc::new(
+            crate::mbr::mbr2002::sql_service::member_profile::SqlitePasswordStatus(db.clone()),
+        ),
+    );
     let logout_routes = crate::sso::sso2001::api_router::logout::routes(db.clone());
 
     let state =
@@ -73,6 +80,7 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
             crate::config::state::RoomAdmissionState {
                 db: db.clone(),
                 rooms: state.room_repository.clone(),
+                access: crate::config::state::MemberAccessState::new(db.clone()),
             },
             crate::rom::rom2001::api_router::authorization::require_room_member,
         ));
@@ -85,7 +93,7 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
         // 此 pool 僅給已存在的 WS handler 重驗 Session；不改其他路由的 State。
         .layer(axum::Extension(db.clone()))
         .route_layer(axum::middleware::from_fn_with_state(
-            db.clone(),
+            crate::config::state::MemberAccessState::new(db.clone()),
             crate::rom::rom2001::api_router::authorization::require_member,
         ));
 
@@ -128,6 +136,7 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(state)
         .merge(signup_routes)
         .merge(signin_routes)
+        .merge(owned_room_routes)
         .merge(logout_routes);
 
     #[cfg(feature = "ssr")]
