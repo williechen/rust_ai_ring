@@ -118,11 +118,12 @@ fn SiteNavigation() -> impl IntoView {
     #[cfg(target_arch = "wasm32")]
     Effect::new(move |_| {
         wasm_bindgen_futures::spawn_local(async move {
-            let next = match crate::rdi::rdi2001::web_service::http::session_status().await {
+            let next = match crate::sso::sso2001::web_service::session_http::session_status().await
+            {
                 Ok(true) => {
                     // 登出權杖由已驗證的會員 Session 取得，未取得時不顯示無效操作。
                     set_logout_csrf.set(
-                        crate::rdi::rdi2001::web_service::http::logout_csrf()
+                        crate::mbr::mbr2002::web_service::capabilities::logout_csrf()
                             .await
                             .ok(),
                     );
