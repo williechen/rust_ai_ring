@@ -92,6 +92,10 @@ async fn transaction_user(
 pub fn routes(pool: SqlitePool) -> Router {
     Router::new()
         .route("/api/member-capabilities", get(capabilities))
+        .route(
+            "/account/owned-rooms",
+            get(crate::rom::rom2001::api_router::owned_rooms::page),
+        )
         .route("/account/profile", get(profile_page).post(profile))
         .route("/account/password", get(password_page).post(password))
         .route_layer(axum::middleware::from_fn(reject_target_query))
@@ -365,7 +369,7 @@ impl crate::rom::rom2001::api_service::implementation::MemberRoomStore for Membe
         input: crate::rom::rom2001::api_service::implementation::MemberRoomInput,
     ) -> Result<String, StatusCode> {
         let mut tx = self.pool.begin().await.map_err(db_error)?;
-        transaction_user(&mut tx, self.headers, ROOM).await?;
+        let (owner, _) = transaction_user(&mut tx, self.headers, ROOM).await?;
         let registered: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM codemap WHERE category='room_category' AND code=?1)",
         )
@@ -378,6 +382,9 @@ impl crate::rom::rom2001::api_service::implementation::MemberRoomStore for Membe
         }
         let id = uuid::Uuid::new_v4().to_string();
         sqlx::query("INSERT INTO rooms(id,category_room_id,name,desc,created_at,updated_at) VALUES(?1,?2,?3,'',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(&id).bind(&input.category).bind(input.name).execute(&mut *tx).await.map_err(db_error)?;
+        crate::rom::rom2001::sql_service::ownership::record_owner(&mut tx, &id, &owner)
+            .await
+            .map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
         Ok(id)
     }
@@ -420,6 +427,9 @@ pub async fn account_markup(
         }
     }
     let mut links = String::new();
+    if !initial {
+        links.push_str("<a href=\"/account/owned-rooms\">我管理的房間</a>");
+    }
     for (action, path, label) in [
         (PROFILE, "/account/profile", "修改本人資料"),
         (PASSWORD, "/account/password", "修改本人密碼"),

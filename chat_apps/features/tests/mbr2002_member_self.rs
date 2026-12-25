@@ -571,3 +571,34 @@ async fn invalid_profile_keeps_draft_and_status() {
     assert!(html.contains("value=\"Draft\""));
     assert!(html.contains("請檢查顯示名稱與 Email 格式"));
 }
+
+#[tokio::test]
+async fn rom2001_integration_021_new_room_has_a_durable_owner_and_is_listed_only_for_them() {
+    let (pool, app, cookie) = fixture().await;
+    let form = format!("name=OwnedFixture&csrf={}", csrf(&cookie, "create-room"));
+    let response = send(app.clone(), "/account/rooms", Some(form), &cookie).await;
+    assert!(response.status().is_success() || response.status() == StatusCode::SEE_OTHER);
+    let page = send(app.clone(), "/account/owned-rooms", None, &cookie).await;
+    assert_eq!(page.status(), StatusCode::OK);
+    let html = to_bytes(page.into_body(), 128 * 1024).await.unwrap();
+    assert!(String::from_utf8_lossy(&html).contains("OwnedFixture"));
+    let owner:String=sqlx::query_scalar("SELECT a.mbr_user_id FROM mbr_room a JOIN rooms r ON r.id=a.room_id WHERE r.name='OwnedFixture' AND a.room_role='owner'").fetch_one(&pool).await.unwrap();
+    assert_eq!(owner, "self-member");
+    let other = "b".repeat(64);
+    sqlx::query("INSERT INTO mbr_session(id,mbr_user_id,token_hash,expires_at) VALUES('other-session','other-member',?1,unixepoch()+600)")
+        .bind(token_digest(&other)).execute(&pool).await.unwrap();
+    let page = send(
+        app.clone(),
+        "/account/owned-rooms",
+        None,
+        &format!("chat_session={other}"),
+    )
+    .await;
+    assert_eq!(page.status(), StatusCode::OK);
+    let html = to_bytes(page.into_body(), 128 * 1024).await.unwrap();
+    assert!(!String::from_utf8_lossy(&html).contains("OwnedFixture"));
+    assert_eq!(
+        send(app, "/account/owned-rooms", None, "").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+}
