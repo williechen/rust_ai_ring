@@ -55,7 +55,7 @@ mod http {
     use chat_features::common::domain::MessageAuthor;
     use chat_features::common::sql_mapper::room_message::MessageRepository;
     use chat_features::config::state::AppState;
-    use chat_features::rdi::rdi2001::api_router::directory::room_history;
+    use chat_features::msg::msg2001::api_router::room_http::room_history;
     use std::sync::Arc;
 
     #[tokio::test]
@@ -98,6 +98,9 @@ mod http {
             room_history(
                 State(state.clone()),
                 Extension(db.clone()),
+                Extension(chat_features::config::state::MemberAccessState::new(
+                    db.clone()
+                )),
                 Path("room-a".into()),
                 HeaderMap::new()
             )
@@ -113,6 +116,9 @@ mod http {
         let result = room_history(
             State(state.clone()),
             Extension(db.clone()),
+            Extension(chat_features::config::state::MemberAccessState::new(
+                db.clone(),
+            )),
             Path("room-a".into()),
             headers.clone(),
         )
@@ -121,6 +127,28 @@ mod http {
         .0;
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].content, "已儲存");
+        sqlx::query("UPDATE mbr_user SET is_init_pd=TRUE WHERE id='u46'")
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(
+            room_history(
+                State(state.clone()),
+                Extension(db.clone()),
+                Extension(chat_features::config::state::MemberAccessState::new(
+                    db.clone()
+                )),
+                Path("room-a".into()),
+                headers.clone()
+            )
+            .await
+            .unwrap_err(),
+            StatusCode::FORBIDDEN
+        );
+        sqlx::query("UPDATE mbr_user SET is_init_pd=FALSE WHERE id='u46'")
+            .execute(&db)
+            .await
+            .unwrap();
         sqlx::query("INSERT INTO mbr_exclude(id,mbr_user_id,room_id) VALUES('e46','u46','room-a')")
             .execute(&db)
             .await
@@ -129,6 +157,9 @@ mod http {
             room_history(
                 State(state),
                 Extension(db.clone()),
+                Extension(chat_features::config::state::MemberAccessState::new(
+                    db.clone()
+                )),
                 Path("room-a".into()),
                 headers
             )

@@ -12,3 +12,5 @@ pub mod database;
 pub(crate) mod admin_access;
 #[cfg(all(not(target_arch = "wasm32"), feature = "ssr"))]
 pub(crate) mod admin_web;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod member_access;

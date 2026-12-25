@@ -1,4 +1,5 @@
-use crate::rom::rom2001::api_service::owned_room_access::{AccessError, MemberIdentity};
+use crate::common::member_access::AccessError;
+use crate::common::web::member_identity::MemberIdentity;
 use async_trait::async_trait;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;

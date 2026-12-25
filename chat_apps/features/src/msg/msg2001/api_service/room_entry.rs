@@ -1,5 +1,4 @@
-pub use crate::msg::msg2001::api_service::implementation::DetailsError;
-pub use crate::msg::msg2001::api_service::implementation::read_room as read;
+use super::implementation::{DetailsError, read_room};
 
 /// 瀏覽器進房查核結果，由傳輸入口轉成既有 HTTP 回應。
 #[derive(Debug, PartialEq, Eq)]
@@ -22,12 +21,14 @@ pub(crate) async fn authorize_room_entry<E, P>(
         return Err(RoomEntryError::PasswordChangeRequired);
     }
     let room_id = room_id.ok_or(RoomEntryError::Missing)?;
-    read(rooms, room_id).await.map_err(|error| match error {
-        DetailsError::Store(_) => RoomEntryError::Store,
-        DetailsError::Invalid | DetailsError::Missing | DetailsError::Mismatch => {
-            RoomEntryError::Missing
-        }
-    })?;
+    read_room(rooms, room_id)
+        .await
+        .map_err(|error| match error {
+            DetailsError::Store(_) => RoomEntryError::Store,
+            DetailsError::Invalid | DetailsError::Missing | DetailsError::Mismatch => {
+                RoomEntryError::Missing
+            }
+        })?;
     if excluded.await.map_err(|_| RoomEntryError::Store)? {
         return Err(RoomEntryError::Excluded);
     }

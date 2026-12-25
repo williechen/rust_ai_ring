@@ -3,7 +3,7 @@ use crate::common::domain::ChatMessage;
 use crate::msg::msg2001::web_service::history::merge_history;
 use crate::msg::msg2001::web_ui::author::author_label;
 #[cfg(target_arch = "wasm32")]
-use crate::rom::rom2001::web_ui::heading::room_heading;
+use crate::msg::msg2001::web_ui::heading::room_heading;
 use leptos::prelude::*;
 use std::rc::Rc;
 
@@ -126,7 +126,8 @@ pub(crate) fn ChatPage(room_id: String) -> impl IntoView {
             let requested = name_target.get_value();
             let alive = name_flag.get_value();
             wasm_bindgen_futures::spawn_local(async move {
-                let result = crate::rdi::rdi2001::web_service::http::room_name(&requested).await;
+                let result =
+                    crate::msg::msg2001::web_service::room_http::room_name(&requested).await;
                 if !alive.load(std::sync::atomic::Ordering::Relaxed) {
                     return;
                 }
@@ -352,7 +353,8 @@ pub(crate) fn MemberList(room_id: String) -> impl IntoView {
             let alive = poll_alive.clone();
             let room_id = room_id.clone();
             wasm_bindgen_futures::spawn_local(async move {
-                let result = crate::rdi::rdi2001::web_service::http::room_members(&room_id).await;
+                let result =
+                    crate::msg::msg2001::web_service::room_http::room_members(&room_id).await;
                 if !alive.load(std::sync::atomic::Ordering::Relaxed) {
                     return;
                 }

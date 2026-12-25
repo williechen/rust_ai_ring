@@ -8,7 +8,7 @@ pub(crate) fn room_heading(id: &str, result: Result<String, String>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::rom::rom2001::web_ui::heading::room_heading;
+    use crate::msg::msg2001::web_ui::heading::room_heading;
 
     #[test]
     fn success_and_failure_preserve_existing_visible_contract() {

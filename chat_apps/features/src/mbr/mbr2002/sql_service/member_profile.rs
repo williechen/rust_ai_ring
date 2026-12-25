@@ -1,4 +1,4 @@
-use crate::rom::rom2001::api_service::owned_room_access::{AccessError, PasswordStatus};
+use crate::common::member_access::{AccessError, PasswordStatus};
 use async_trait::async_trait;
 use sqlx::SqlitePool;
 

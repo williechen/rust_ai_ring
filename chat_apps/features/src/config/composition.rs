@@ -82,7 +82,7 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
                 rooms: state.room_repository.clone(),
                 access: crate::config::state::MemberAccessState::new(db.clone()),
             },
-            crate::rom::rom2001::api_router::authorization::require_room_member,
+            crate::msg::msg2001::api_router::authorization::require_member,
         ));
 
     let guarded_ws = Router::new()
@@ -94,7 +94,7 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
         .layer(axum::Extension(db.clone()))
         .route_layer(axum::middleware::from_fn_with_state(
             crate::config::state::MemberAccessState::new(db.clone()),
-            crate::rom::rom2001::api_router::authorization::require_member,
+            crate::msg::msg2001::api_router::authorization::require_room_member,
         ));
 
     // 建立房間需要有效會員；公開列表保持可讀。
@@ -117,16 +117,19 @@ pub async fn application() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route(
             "/api/rooms/{id}",
-            get(crate::rdi::rdi2001::api_router::directory::get_room),
+            get(crate::msg::msg2001::api_router::room_http::get_room),
         )
         .route(
             "/api/rooms/{id}/messages",
-            get(crate::rdi::rdi2001::api_router::directory::room_history)
-                .layer(axum::Extension(db.clone())),
+            get(crate::msg::msg2001::api_router::room_http::room_history)
+                .layer::<_, std::convert::Infallible>(axum::Extension(db.clone()))
+                .layer::<_, std::convert::Infallible>(axum::Extension(
+                    crate::config::state::MemberAccessState::new(db.clone()),
+                )),
         )
         .route(
             "/api/rooms/{id}/members",
-            get(crate::rdi::rdi2001::api_router::directory::room_members)
+            get(crate::msg::msg2001::api_router::room_http::room_members)
                 .layer(axum::Extension(db.clone())),
         )
         .route("/signin", get(crate::common::web::ssr::app_handler))

@@ -18,7 +18,7 @@ use serde::Deserialize;
 use shared::auth::token_digest;
 use sqlx::SqlitePool;
 
-use crate::rom::rom2001::api_router::path::canonical_room_id;
+use crate::common::web::room_path::canonical_room_id;
 
 #[derive(Deserialize)]
 struct Credentials {

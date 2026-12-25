@@ -8,7 +8,8 @@ use axum::{
 use sqlx::SqlitePool;
 use std::sync::Arc;
 
-use super::super::api_service::owned_room_access::{AccessError, MemberIdentity, PasswordStatus};
+use crate::common::member_access::{AccessError, PasswordStatus};
+use crate::common::web::member_identity::MemberIdentity;
 
 #[derive(Clone)]
 pub struct OwnedRoomsState {

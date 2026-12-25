@@ -72,7 +72,7 @@ pub(crate) async fn authorize_socket(
     if crate::mbr::mbr2002::api_router::profile::initial(pool, &member).await? {
         return Err(StatusCode::FORBIDDEN);
     }
-    if crate::rom::rom2001::sql_service::room_access::is_excluded(pool, &member, room)
+    if crate::msg::msg2001::sql_service::room_access::is_excluded(pool, &member, room)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
     {

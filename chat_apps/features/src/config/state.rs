@@ -1,8 +1,9 @@
+use crate::common::member_access::PasswordStatus;
 use crate::common::sql_mapper::room_message::MessageRepository;
 use crate::common::sql_mapper::room_message::RoomRepository;
+use crate::common::web::member_identity::MemberIdentity;
 use crate::msg::msg2001::api_router::hub::RoomHub;
 use crate::msg::msg2001::api_service::catalog::ChatService;
-use crate::rom::rom2001::api_service::owned_room_access::{MemberIdentity, PasswordStatus};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -53,7 +54,7 @@ impl MemberAccessState {
     }
 }
 
-/// 房間導覽使用 ROM2001 房間資料及已注入的會員身分契約。
+/// 房間導覽使用 MSG2001 房間資料及已注入的會員身分契約。
 #[derive(Clone)]
 pub struct RoomAdmissionState {
     pub db: sqlx::SqlitePool,
@@ -64,7 +65,7 @@ pub struct RoomAdmissionState {
 impl RoomAdmissionState {
     /// 以既有 SQLite 連線讀取該會員、該房間的排除狀態。
     pub(crate) async fn excluded(&self, member: &str, room: &str) -> Result<bool, sqlx::Error> {
-        crate::rom::rom2001::sql_service::room_access::is_excluded(&self.db, member, room).await
+        crate::msg::msg2001::sql_service::room_access::is_excluded(&self.db, member, room).await
     }
 
     #[cfg(test)]

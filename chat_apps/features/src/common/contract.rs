@@ -2,6 +2,18 @@ use crate::common::domain::ChatMessage;
 use serde::Deserialize;
 use serde::Serialize;
 
+/// 公開目錄與房間詳情共用的既有 HTTP 房間資料形狀。
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct RoomDetails {
+    pub id: String,
+    pub category_room_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category_label: Option<String>,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub online_count: Option<usize>,
+}
+
 /* 訊息契約範例；欄位名稱保留協定識別字。
 {
   "type": "send_message",

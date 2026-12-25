@@ -4,9 +4,9 @@ use sqlx::SqlitePool;
 pub async fn is_excluded(pool: &SqlitePool, member: &str, room: &str) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
         r#"SELECT EXISTS(
-            SELECT 1 
-            FROM mbr_exclude 
-            WHERE mbr_user_id=?1 
+            SELECT 1
+            FROM mbr_exclude
+            WHERE mbr_user_id=?1
                 AND room_id=?2
         )"#,
     )

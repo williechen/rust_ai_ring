@@ -7,7 +7,7 @@ pub(crate) fn canonical_room_id(path: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use crate::rom::rom2001::api_router::path::*;
+    use crate::common::web::room_path::*;
     #[test]
     fn canonical_room_path_is_fail_closed() {
         let id = "00000000-0000-0000-0000-000000000001";

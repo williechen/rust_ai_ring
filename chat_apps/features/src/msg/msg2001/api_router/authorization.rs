@@ -1,5 +1,5 @@
-use crate::rom::rom2001::api_router::path::canonical_room_id;
-use crate::rom::rom2001::api_service::owned_room_access::AccessError;
+use crate::common::member_access::AccessError;
+use crate::common::web::room_path::canonical_room_id;
 use axum::extract::Request;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -14,6 +14,7 @@ fn status(error: AccessError) -> StatusCode {
         AccessError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
+
 /// 驗證目前會員工作階段，尚未完成首次密碼設定時拒絕受保護操作。
 pub async fn require_member(
     State(access): State<crate::config::state::MemberAccessState>,
@@ -50,10 +51,10 @@ pub async fn require_room_member(
         .map_err(status)
     {
         Ok(member) => {
-            use crate::rom::rom2001::api_service::details::{self, RoomEntryError};
+            use crate::msg::msg2001::api_service::room_entry::{self, RoomEntryError};
             let id = canonical_room_id(request.uri().path());
             let excluded = state.excluded(&member, id.as_deref().unwrap_or_default());
-            match details::authorize_room_entry(
+            match room_entry::authorize_room_entry(
                 state.rooms.as_ref(),
                 id.as_deref(),
                 state.access.password.requires_change(&member),
@@ -83,7 +84,7 @@ pub async fn require_room_member(
 #[cfg(test)]
 mod tests {
 
-    use crate::rom::rom2001::api_router::authorization::*;
+    use crate::msg::msg2001::api_router::authorization::*;
     use axum::Router;
     use axum::body::Body;
     use axum::http::Request;
@@ -160,7 +161,7 @@ mod tests {
 
 #[cfg(test)]
 mod room_return_tests {
-    use crate::rom::rom2001::api_router::authorization::*;
+    use crate::msg::msg2001::api_router::authorization::*;
     use axum::Router;
     use axum::body::Body;
     use axum::http::Request;
@@ -207,7 +208,7 @@ mod room_return_tests {
 
 #[cfg(test)]
 mod room_page_requires_active_sqlite_session_cases {
-    use crate::rom::rom2001::api_router::authorization::*;
+    use crate::msg::msg2001::api_router::authorization::*;
     use axum::Router;
     use axum::body::Body;
     use axum::http::Request;
@@ -248,7 +249,7 @@ mod room_page_requires_active_sqlite_session_cases {
         let app = Router::new()
             .route("/room/{room_id}", get(|| async { StatusCode::OK }))
             .route_layer(axum::middleware::from_fn_with_state(
-                db.clone(),
+                crate::config::state::MemberAccessState::new(db.clone()),
                 require_member,
             ));
         for (cookie, expected) in [
@@ -346,7 +347,7 @@ mod room_page_requires_active_sqlite_session_cases {
 
 #[cfg(test)]
 mod existing_room_gate_tests {
-    use crate::rom::rom2001::api_router::authorization::*;
+    use crate::msg::msg2001::api_router::authorization::*;
     use axum::Router;
     use axum::body::Body;
     use axum::http::Request;
