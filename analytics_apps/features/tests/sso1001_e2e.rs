@@ -33,7 +33,7 @@ async fn sso1001_e2e_001_expired_report_login_restores_query_and_rejects_externa
     let login = |pass: &str| {
         b.fill("[name=username]", "admin");
         b.fill("[name=password]", pass);
-        b.click("form[action='/login'] button");
+        b.click("form[action='/login'] button[type=submit]");
     };
     b.go("http://127.0.0.1:3100/login");
     login("admin");
