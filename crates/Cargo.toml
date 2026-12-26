@@ -3,7 +3,7 @@ resolver = "3"
 members = ["ai_core", "ring_test", "shared", "telemetry"]
 
 [workspace.package]
-version = "0.3.6"
+version = "0.3.9"
 edition = "2024"
 
 [workspace.dependencies]
@@ -34,7 +34,7 @@ sqlx = { version = "0.9", features = [
 ] }
 
 thiserror = "2.0"
-tokio = { version = "1.54", features = ["full"] }
+tokio = { version = "1.55", features = ["full"] }
 tracing = "0.1"
 
-uuid = { version = "1.29", features = ["serde", "v4", "js"] }
+uuid = { version = "1.30", features = ["serde", "v4", "js"] }
