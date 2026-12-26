@@ -781,34 +781,7 @@ pub fn build(state: IngestState) -> Router {
             "/settings/session",
             get(session_settings_page).post(update_session_settings),
         )
-        .route(
-            "/accounts/new",
-            get(crate::usr::usr1001::api_router::accounts::page),
-        )
-        .route(
-            "/accounts",
-            post(crate::usr::usr1001::api_router::accounts::create),
-        )
-        .route(
-            "/accounts/{id}/disable",
-            post(crate::usr::usr1001::api_router::accounts::disable),
-        )
-        .route(
-            "/accounts/{id}/sources",
-            post(crate::usr::usr1001::api_router::accounts::update_sources),
-        )
-        .route(
-            "/accounts/viewer-detail",
-            get(crate::usr::usr1001::api_router::accounts::viewer_detail),
-        )
-        .route(
-            "/accounts/viewer-audit",
-            get(crate::usr::usr1001::api_router::accounts::viewer_audit),
-        )
-        .route(
-            "/accounts/viewer-report-access",
-            get(crate::usr::usr1001::api_router::accounts::viewer_report_access),
-        )
+        .route_service("/usr", crate::usr::usr_router(state.clone()))
         .merge(crate::sdm::sdm1001::api_router::routes(state.pool.clone()))
         .merge(crate::acl::acl1001::web_router::routes(
             crate::acl::acl1001::sql_service::permissions::PgPermissionCatalog(state.pool.clone()),
