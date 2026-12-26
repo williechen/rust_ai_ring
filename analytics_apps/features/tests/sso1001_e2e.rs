@@ -16,6 +16,12 @@ async fn sso1001_e2e_001_expired_report_login_restores_query_and_rejects_externa
     let root = PathBuf::from(required("RING_ARTIFACTS")).join("sso1001_e2e_001");
     std::fs::create_dir_all(&root).unwrap();
     let database = pool.connect_options().to_url_lossy().to_string();
+    let site_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("target/site")
+        .to_string_lossy()
+        .into_owned();
     let _server = Process::spawn(
         &required("RING_ANALYTICS_BINARY"),
         &[],
@@ -23,6 +29,7 @@ async fn sso1001_e2e_001_expired_report_login_restores_query_and_rejects_externa
             ("ANALYTICS_DATABASE_URL", database.clone()),
             ("ANALYTICS_CHAT_TOKEN", "fixture-chat".into()),
             ("ANALYTICS_PET_TOKEN", "fixture-pet".into()),
+            ("LEPTOS_SITE_ROOT", site_root),
         ],
         &root.join("server.log"),
     );
@@ -36,6 +43,17 @@ async fn sso1001_e2e_001_expired_report_login_restores_query_and_rejects_externa
         b.click("form[action='/login'] button[type=submit]");
     };
     b.go("http://127.0.0.1:3100/login");
+    b.until("登入頁載入", "return document.readyState==='complete';");
+    b.click("#analytics-password-visibility");
+    b.until(
+        "水合後顯示密碼",
+        "return document.querySelector('#analytics-password')?.type==='text'&&document.querySelector('#analytics-password-visibility')?.textContent.includes('隱藏密碼');",
+    );
+    b.click("#analytics-password-visibility");
+    b.until(
+        "水合後隱藏密碼",
+        "return document.querySelector('#analytics-password')?.type==='password'&&document.querySelector('#analytics-password-visibility')?.textContent.includes('顯示密碼');",
+    );
     login("admin");
     b.until(
         "首次改密碼",
