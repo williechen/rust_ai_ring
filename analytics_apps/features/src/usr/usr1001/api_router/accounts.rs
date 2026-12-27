@@ -61,7 +61,7 @@ pub(crate) async fn page(
     let can_delete = crate::acl::acl1001::api_router::acl::allowed(
         &state,
         &raw,
-        "/accounts/new",
+        "/usr/usr1001/page",
         crate::acl::acl1001::api_router::acl::Crud::Delete,
     )
     .await
@@ -70,7 +70,7 @@ pub(crate) async fn page(
     let can_update = crate::acl::acl1001::api_router::acl::allowed(
         &state,
         &raw,
-        "/accounts/new",
+        "/usr/usr1001/page",
         crate::acl::acl1001::api_router::acl::Crud::Update,
     )
     .await
@@ -79,7 +79,7 @@ pub(crate) async fn page(
     let can_read = crate::acl::acl1001::api_router::acl::allowed(
         &state,
         &raw,
-        "/accounts/new",
+        "/usr/usr1001/page",
         crate::acl::acl1001::api_router::acl::Crud::Read,
     )
     .await
@@ -96,9 +96,9 @@ pub(crate) async fn page(
     let viewer_forms = viewers
         .into_iter()
         .map(|(id, username, chat, pet)| {
-            let delete_action = format!("/accounts/{id}/disable");
+            let delete_action = format!("/usr/usr1001/update-account-status/{id}");
             let delete_token = digest(&format!("disable-account:{raw}:{id}"));
-            let update_action = format!("/accounts/{id}/sources");
+            let update_action = format!("/usr/usr1001/update-source-permission/{id}");
             let update_token = digest(&format!("update-sources:{raw}:{id}"));
 
             let delete_form = can_delete.then(|| {
@@ -145,7 +145,7 @@ pub(crate) async fn page(
             });
             let detail = can_read.then(|| {
                 view! {
-                    <form method="get" action="/accounts/viewer-detail">
+                    <form method="get" action="/usr/usr1001/page/viewer-detail">
                         <input type="hidden" name="id" value=id/>
                         <button type="submit">"檢視者詳情"</button>
                     </form>
@@ -158,7 +158,7 @@ pub(crate) async fn page(
     let can_create = crate::acl::acl1001::api_router::acl::allowed(
         &state,
         &raw,
-        "/accounts/new",
+        "/usr/usr1001/page",
         crate::acl::acl1001::api_router::acl::Crud::Create,
     )
     .await
@@ -179,7 +179,7 @@ pub(crate) async fn page(
                     <p role="status">{message}</p>
                     {if can_create {
                         view! {
-                        <form method="post" action="/accounts">
+                        <form method="post" action="/usr/usr1001/create-account">
                             <input type="hidden"
                                 name="csrf"
                                 value=csrf/>
@@ -275,7 +275,7 @@ pub(crate) async fn disable(
     let allowed: bool =
         sqlx::query_scalar(crate::acl::acl1001::sql_service::permissions::PERMISSION_SQL)
             .bind(digest(&raw))
-            .bind("/accounts/new")
+            .bind("/usr/usr1001/page")
             .bind("delete")
             .fetch_one(&mut *tx)
             .await
@@ -317,7 +317,7 @@ pub(crate) async fn disable(
         .execute(&mut *tx).await.map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
     Ok(renewed(
-        Redirect::to("/accounts/new?disabled=1"),
+        Redirect::to("/usr/usr1001/page?disabled=1"),
         &raw,
         seconds,
     ))
@@ -413,7 +413,7 @@ async fn create_inner(
     let permitted: bool =
         sqlx::query_scalar(crate::acl::acl1001::sql_service::permissions::PERMISSION_SQL)
             .bind(digest(raw))
-            .bind("/accounts/new")
+            .bind("/usr/usr1001/page")
             .bind("create")
             .fetch_one(&mut *tx)
             .await
@@ -446,7 +446,7 @@ async fn create_inner(
         .bind(uuid::Uuid::new_v4().to_string()).bind(actor).bind(&id).execute(&mut *tx).await.map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
     Ok(renewed(
-        Redirect::to("/accounts/new?created=1"),
+        Redirect::to("/usr/usr1001/page?created=1"),
         &raw,
         seconds,
     ))
@@ -498,7 +498,7 @@ pub(crate) async fn update_sources(
         AccessError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     })?;
     Ok(renewed(
-        Redirect::to("/accounts/new?updated=1"),
+        Redirect::to("/usr/usr1001/page?updated=1"),
         &raw,
         seconds,
     ))
@@ -610,8 +610,8 @@ mod inspection_tests {
             .unwrap();
         let tokens =
             Arc::new(IngestTokens::new("fixture-chat".into(), "fixture-pet".into()).unwrap());
-        let app = crate::sso::sso1001::api_router::login::build(IngestState { pool, tokens });
-        let request = Request::get("/accounts/viewer-detail?id=fixture")
+        let app = crate::routes(IngestState { pool, tokens });
+        let request = Request::get("/usr/usr1001/page/viewer-detail?id=fixture")
             .header(header::AUTHORIZATION, "Bearer fixture-chat")
             .body(Body::empty())
             .unwrap();
@@ -636,8 +636,8 @@ mod audit_entry_tests {
             .unwrap();
         let tokens =
             Arc::new(IngestTokens::new("fixture-chat".into(), "fixture-pet".into()).unwrap());
-        let app = crate::sso::sso1001::api_router::login::build(IngestState { pool, tokens });
-        let request = Request::get("/accounts/viewer-audit?id=fixture")
+        let app = crate::routes(IngestState { pool, tokens });
+        let request = Request::get("/usr/usr1001/page/viewer-audit?id=fixture")
             .header(header::AUTHORIZATION, "Bearer fixture-chat")
             .body(Body::empty())
             .unwrap();
@@ -662,8 +662,8 @@ mod viewer_report_access_tests {
             .unwrap();
         let tokens =
             Arc::new(IngestTokens::new("fixture-chat".into(), "fixture-pet".into()).unwrap());
-        let app = crate::sso::sso1001::api_router::login::build(IngestState { pool, tokens });
-        let request = Request::get("/accounts/viewer-report-access?id=fixture")
+        let app = crate::routes(IngestState { pool, tokens });
+        let request = Request::get("/usr/usr1001/page/viewer-report-access?id=fixture")
             .header(header::AUTHORIZATION, "Bearer fixture-chat")
             .body(Body::empty())
             .unwrap();

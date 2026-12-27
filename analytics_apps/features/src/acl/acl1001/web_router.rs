@@ -8,19 +8,20 @@ pub(crate) fn routes(
         std::sync::Arc::new(catalog);
     Router::new()
         .route(
-            "/acls/index",
+            "/page/permissions",
             get(super::api_router::catalog::list).layer(axum::Extension(catalog.clone())),
         )
         .route(
-            "/roles/permissions",
+            "/page/roles/permissions",
             get(super::api_router::catalog::role_grants).layer(axum::Extension(catalog)),
         )
         .route(
-            "/roles/rename",
+            "/update-role-name",
             axum::routing::post(super::api_router::roles::rename),
         )
+        .route("/page/roles", get(super::api_router::roles::list))
         .route(
-            "/roles/index",
-            get(super::api_router::roles::list).post(super::api_router::roles::create),
+            "/create-role",
+            axum::routing::post(super::api_router::roles::create),
         )
 }

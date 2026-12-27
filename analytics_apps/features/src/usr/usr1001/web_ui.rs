@@ -17,13 +17,13 @@ pub(crate) fn detail(
             </head>
             <body>
                 <ManagementShell pages logout_csrf>
-                    <a href="/accounts/new">"返回帳號管理"</a>
+                   <a href="/usr/usr1001/page">"返回帳號管理"</a>
                     <h2>"檢視者詳情"</h2>
-                    <form method="get" action="/accounts/viewer-audit">
+                   <form method="get" action="/usr/usr1001/page/viewer-audit">
                         <input type="hidden" name="id" value=viewer.id.clone()/>
                         <button type="submit">"帳號稽核"</button>
                     </form>
-                    <form method="get" action="/accounts/viewer-report-access">
+                     <form method="get" action="/usr/usr1001/page/viewer-report-access">
                         <input type="hidden" name="id" value=viewer.id/>
                         <button type="submit">"查看報表讀取權限"</button>
                     </form>
@@ -57,7 +57,7 @@ pub(crate) fn audit(
             </head>
             <body>
                 <ManagementShell pages logout_csrf>
-                    <a href="/accounts/new">"返回帳號管理"</a>
+                     <a href="/usr/usr1001/page">"返回帳號管理"</a>
                     <h2>"檢視者帳號稽核"</h2>
                     <p>{viewer.account}</p>
                     {empty.then(||view!{<p role="status">"尚無帳號稽核紀錄"</p>})}
@@ -100,7 +100,7 @@ pub(crate) fn report_access(
                 </head>
                 <body>
                     <ManagementShell pages logout_csrf>
-                        <a href="/accounts/new">"返回帳號管理"</a>
+                        <a href="/usr/usr1001/page">"返回帳號管理"</a>
                         <h2>"報表讀取權限"</h2>
                         <p>{viewer.account}</p>
                         <ul>{rows.into_iter().map(|(source,allowed)|view!{

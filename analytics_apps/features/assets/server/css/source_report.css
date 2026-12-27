@@ -73,7 +73,7 @@ body:has(.report-unavailable) {
     text-decoration: none;
 }
 
-.analytics-shell:has(.source-report) .analytics-sidebar a[href="/dashboard"] {
+.analytics-shell:has(.source-report) .analytics-sidebar a[href="/rpt/rpt1001/page"] {
     background: var(--report-tint);
     font-weight: 700;
 }

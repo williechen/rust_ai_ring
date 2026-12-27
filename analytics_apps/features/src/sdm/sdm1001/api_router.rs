@@ -12,8 +12,12 @@ use axum::{Extension, Form, Router, routing::get};
 
 pub(crate) fn routes(pool: sqlx::PgPool) -> Router<IngestState> {
     Router::new()
-        .route(PAGE_PATH, get(list).post(register))
-        .route("/sources/{id}/registration-audit", get(registration_audit))
+        .route("/page", get(list))
+        .route("/register-source", axum::routing::post(register))
+        .route(
+            "/list-source-registration-audit/{id}",
+            get(registration_audit),
+        )
         .layer(Extension(PgSources(pool)))
 }
 
@@ -90,7 +94,7 @@ async fn register(
             Html(web_router::notice(
                 "來源已登錄",
                 "此來源仍未配對，沒有上報資格。",
-                "/dashboard",
+                "/rpt/rpt1001/page",
             )),
         )
             .into_response(),
@@ -185,12 +189,15 @@ mod tests {
             .unwrap();
         let tokens =
             Arc::new(IngestTokens::new("fixture-chat".into(), "fixture-pet".into()).unwrap());
-        let app = routes(pool.clone()).with_state(IngestState { pool, tokens });
-        let request =
-            Request::get("/sources/00000000-0000-0000-0000-000000000001/registration-audit")
-                .header(header::AUTHORIZATION, "Bearer fixture-chat")
-                .body(Body::empty())
-                .unwrap();
+        let app = Router::new()
+            .nest("/sdm", crate::sdm::routes(pool.clone()))
+            .with_state(IngestState { pool, tokens });
+        let request = Request::get(
+            "/sdm/sdm1001/list-source-registration-audit/00000000-0000-0000-0000-000000000001",
+        )
+        .header(header::AUTHORIZATION, "Bearer fixture-chat")
+        .body(Body::empty())
+        .unwrap();
         let response = app.oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         assert!(!response.headers().contains_key(header::SET_COOKIE));

@@ -164,7 +164,7 @@ fn DashboardView(
                         <h3 id="report-filters-title">"查詢條件"</h3>
                         <form class="report-filters"
                             method="get"
-                            action="/dashboard">
+                            action="/rpt/rpt1001/page">
                             <div class="report-field">
                                 <label for="analytics-source">"來源"</label>
                                 <select id="analytics-source"
@@ -420,7 +420,7 @@ pub fn render_dashboard_with_rows_csrf(
         category_name: "會員管理".into(),
         page_id: "snapshot-password".into(),
         page_name: "修改密碼".into(),
-        path: "/change-password".into(),
+        path: "/sso/sso1002/page".into(),
     }];
     render_dashboard_authorized(
         source_label,
@@ -613,8 +613,7 @@ fn ChangePasswordView(
             <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>"修改密碼"</title><style data-project-style="analytics">{include_str!("../../../../assets/server/css/dashboard.css")}</style></head>
             <body><ManagementShell pages logout_csrf>
                 <h1>{heading}</h1>
-                {if can_update { view! { <form method="post" action="/change-password">
-                    <input type="hidden" name="csrf" value=csrf/>
+                 {if can_update { view! { <form method="post" action="/sso/sso1002/update-password">                    <input type="hidden" name="csrf" value=csrf/>
                     <p>
                         <label for="change-current">"目前密碼"</label>
                         <input id="change-current" type="password" name="current_password"
@@ -689,7 +688,7 @@ fn SessionSettingsView(
                     <h1 id="session-settings-title">"管理工作階段閒置秒數"</h1>
                     <p>"範圍 60 至 86400 秒；有效登入與續期套用目前設定。"</p>
                     {if can_update {
-                        view! { <form method="post" action="/settings/session">
+                        view! { <form method="post" action="/sam/sam1001/update-session-settings">
                             <input type="hidden" name="csrf" value=csrf/>
                             <label for="session-seconds">"閒置秒數"</label>
                             <input id="session-seconds" type="number" name="idle_seconds"
@@ -735,7 +734,7 @@ mod results_jump_tests {
         assert!(html.contains("for=\"report-start\""));
         assert!(html.contains("for=\"report-end\""));
         assert!(html.contains("清除篩選"));
-        assert!(html.contains("action=\"/dashboard\""));
+        assert!(html.contains("action=\"/rpt/rpt1001/page\""));
     }
 }
 
@@ -845,7 +844,7 @@ mod filter_tests {
         );
         assert_eq!(html.matches("<!doctype html>").count(), 1);
         assert!(html.contains("method=\"get\""));
-        assert!(html.contains("action=\"/dashboard\""));
+        assert!(html.contains("action=\"/rpt/rpt1001/page\""));
         assert!(html.contains("name=\"source\""));
         assert!(html.contains("value=\"web_chat\""));
         assert!(html.contains("for=\"event-type\""));
@@ -854,7 +853,7 @@ mod filter_tests {
         assert!(html.contains("&quot;"));
         assert!(!html.contains("value=\"chat.\" onfocus="));
         assert!(html.contains("沒有符合條件的已提交事件"));
-        assert!(html.contains("/dashboard?source=web_chat"));
+        assert!(html.contains("/rpt/rpt1001/page?source=web_chat"));
     }
 }
 
@@ -905,10 +904,10 @@ mod csv_filter_ui_tests {
             "a%20%26%E4%B8%AD%E6%96%87"
         );
         let html = render_dashboard_filtered("Chat", 1, "web_chat", "x&y");
-        assert!(html.contains("/api/v1/events/web_chat/export.csv?event_type=x%26y"));
+        assert!(html.contains("/rpt/rpt1001/export-summary/web_chat?event_type=x%26y"));
         assert!(!html.contains("event_type=x&y"));
         let empty = render_dashboard_filtered("Chat", 0, "web_chat", "");
-        assert!(empty.contains("/api/v1/events/web_chat/export.csv"));
+        assert!(empty.contains("/rpt/rpt1001/export-summary/web_chat"));
     }
 }
 
@@ -951,7 +950,7 @@ mod logout_form_tests {
     #[test]
     fn dashboard_includes_logout_form_with_csrf() {
         let html = render_dashboard_with_rows_csrf("Pet", 0, "desktop_pet", "", &[], "logout-hex");
-        assert!(html.contains("action=\"/logout\""));
+        assert!(html.contains("action=\"/sso/sso1001/delete-session\""));
         assert!(html.contains("name=\"csrf\" value=\"logout-hex\""));
     }
 }
@@ -962,12 +961,18 @@ mod logout_csrf_ssr_tests {
     #[test]
     fn both_leptos_forms_include_distinct_logout_csrf_without_leaking_raw_cookie() {
         let html = render_dashboard_with_rows_csrf("Chat", 0, "web_chat", "", &[], "logout-hex");
-        let logout = html.split("action=\"/logout\"").nth(1).unwrap();
+        let logout = html
+            .split("action=\"/sso/sso1001/delete-session\"")
+            .nth(1)
+            .unwrap();
         assert!(logout.contains("name=\"csrf\" value=\"logout-hex\""));
         let change =
             render_change_password_with_logout(true, "change-hex".into(), "logout-hex".into());
         assert!(change.contains("name=\"csrf\" value=\"change-hex\""));
-        let logout = change.split("action=\"/logout\"").nth(1).unwrap();
+        let logout = change
+            .split("action=\"/sso/sso1001/delete-session\"")
+            .nth(1)
+            .unwrap();
         assert!(logout.contains("name=\"csrf\" value=\"logout-hex\""));
     }
 }
@@ -1034,7 +1039,7 @@ mod grid_layout_tests {
             html.find("<main class=\"analytics-content\"").unwrap()
                 < html.find("<footer class=\"analytics-footer\"").unwrap()
         );
-        assert!(html.contains("action=\"/dashboard\""));
+        assert!(html.contains("action=\"/rpt/rpt1001/page\""));
         assert!(html.contains("已提交事件類型明細"));
     }
 }
@@ -1054,8 +1059,8 @@ mod component_acl_revision_tests {
             false,
             false,
         );
-        assert!(!html.contains("href=\"/accounts/new\""));
-        assert!(!html.contains("href=\"/change-password\""));
+        assert!(!html.contains("href=\"/usr/usr1001/page\""));
+        assert!(!html.contains("href=\"/sso/sso1002/page\""));
         assert!(!html.contains("source=desktop_pet"));
         assert!(html.contains("analytics-shell"));
     }
@@ -1074,7 +1079,11 @@ mod component_acl_revision_tests {
             assert!(html.contains(marker), "缺少 {marker}");
         }
         assert_eq!(html.matches("<html").count(), 1);
-        assert_eq!(html.matches("action=\"/logout\"").count(), 1);
+        assert_eq!(
+            html.matches("action=\"/sso/sso1001/delete-session\"")
+                .count(),
+            1
+        );
     }
     #[test]
     fn protected_rendering_never_patches_serialized_html() {
@@ -1099,7 +1108,7 @@ mod authorized_view_tests {
             category_name: "<會員>".into(),
             page_id: "password".into(),
             page_name: "自身密碼".into(),
-            path: "/change-password".into(),
+            path: "/sso/sso1002/page".into(),
         }];
         let html = render_dashboard_authorized(
             "Chat",
@@ -1113,9 +1122,9 @@ mod authorized_view_tests {
             pages.clone(),
             false,
         );
-        assert!(html.contains("href=\"/change-password\""));
+        assert!(html.contains("href=\"/sso/sso1002/page\""));
         assert!(html.contains("&lt;會員&gt;"));
-        assert!(!html.contains("href=\"/accounts/new\""));
+        assert!(!html.contains("href=\"/usr/usr1001/page\""));
         assert!(!html.contains("匯出目前篩選 CSV"));
         assert!(!html.contains("data-acl-action"));
         let denied = render_change_password_authorized(
@@ -1125,9 +1134,9 @@ mod authorized_view_tests {
             pages,
             false,
         );
-        assert!(!denied.contains("action=\"/change-password\""));
+        assert!(!denied.contains("action=\"/sso/sso1002/update-password\""));
         assert!(denied.contains("沒有修改密碼 action"));
-        assert!(denied.contains("action=\"/logout\""));
+        assert!(denied.contains("action=\"/sso/sso1001/delete-session\""));
     }
 }
 #[cfg(test)]
@@ -1141,7 +1150,7 @@ mod page_jump_tests {
             "kind.\"&<",
         );
         assert!(html.contains("report-page-number"));
-        assert!(html.contains("action=\"/dashboard\""));
+        assert!(html.contains("action=\"/rpt/rpt1001/page\""));
         assert!(html.contains("name=\"page_size\""));
         assert!(html.contains("name=\"event_type\""));
         assert!(!html.contains("value=\"kind.\"&<\""));
@@ -1180,11 +1189,11 @@ mod report_navigation_tests {
             25,
         );
         let decoded = html.replace("&amp;", "&");
-        assert!(
-            decoded.contains("href=\"/dashboard?source=web_chat&event_type=&page=1&page_size=25\"")
-        );
-        assert!(decoded.contains("href=\"/dashboard?source=web_chat&event_type=chat.%E4%B8%AD%E6%96%87%20%26&page=1&page_size=25\""));
-        assert!(decoded.contains("action=\"/dashboard\""));
+        assert!(decoded.contains(
+            "href=\"/rpt/rpt1001/page?source=web_chat&event_type=&page=1&page_size=25\""
+        ));
+        assert!(decoded.contains("href=\"/rpt/rpt1001/page?source=web_chat&event_type=chat.%E4%B8%AD%E6%96%87%20%26&page=1&page_size=25\""));
+        assert!(decoded.contains("action=\"/rpt/rpt1001/page\""));
         assert!(decoded.contains("第 2 / 2 頁 · 共 27 個事件類型"));
         assert!(!decoded.contains("下一頁"));
         assert!(!html.contains("source=desktop_pet"));
@@ -1205,9 +1214,9 @@ mod report_navigation_tests {
             25,
         )
         .replace("&amp;", "&");
-        assert!(
-            first.contains("href=\"/dashboard?source=web_chat&event_type=&page=2&page_size=25\"")
-        );
+        assert!(first.contains(
+            "href=\"/rpt/rpt1001/page?source=web_chat&event_type=&page=2&page_size=25\""
+        ));
         assert!(!first.contains("上一頁"));
     }
 }
@@ -1370,7 +1379,7 @@ mod refresh_range_tests {
     #[test]
     fn recent_week_refresh_is_relative_and_explicit_dates_remain_fixed() {
         let dates = Some(("2026-11-26".into(), "2026-12-03".into()));
-        let base = "/dashboard?source=desktop_pet&event_type=a%26b&page=2&page_size=25";
+        let base = "/rpt/rpt1001/page?source=desktop_pet&event_type=a%26b&page=2&page_size=25";
         assert_eq!(
             report_view_url("desktop_pet", "a&b", 2, 25, &dates, true),
             format!("{base}&range=week"),

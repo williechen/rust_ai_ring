@@ -12,29 +12,29 @@ use axum::{
 
 use crate::evi::evi1001::api_router::ingestion::IngestState;
 
-pub fn usr1001_router(state: IngestState) -> Router {
+/// USR1001 僅定義功能碼內的頁面與 Action。
+pub(crate) fn routes() -> Router<IngestState> {
     Router::new()
-        .route("/new", get(crate::usr::usr1001::api_router::accounts::page))
+        .route("/page", get(api_router::accounts::page))
         .route(
-            "/{id}/disable",
-            post(crate::usr::usr1001::api_router::accounts::disable),
+            "/update-account-status/{id}",
+            post(api_router::accounts::disable),
         )
         .route(
-            "/{id}/sources",
-            post(crate::usr::usr1001::api_router::accounts::update_sources),
+            "/update-source-permission/{id}",
+            post(api_router::accounts::update_sources),
         )
         .route(
-            "/viewer-detail",
-            get(crate::usr::usr1001::api_router::accounts::viewer_detail),
+            "/page/viewer-detail",
+            get(api_router::accounts::viewer_detail),
         )
         .route(
-            "/viewer-audit",
-            get(crate::usr::usr1001::api_router::accounts::viewer_audit),
+            "/page/viewer-audit",
+            get(api_router::accounts::viewer_audit),
         )
         .route(
-            "/viewer-report-access",
-            get(crate::usr::usr1001::api_router::accounts::viewer_report_access),
+            "/page/viewer-report-access",
+            get(api_router::accounts::viewer_report_access),
         )
-        .route("/", post(crate::usr::usr1001::api_router::accounts::create))
-        .with_state(state)
+        .route("/create-account", post(api_router::accounts::create))
 }

@@ -199,18 +199,20 @@ mod default_tests {
     #[sqlx::test(migrations = "./migrations")]
     async fn real_login_change_and_restart_never_reset_password(pool: sqlx::PgPool) {
         ensure_default(&pool).await.unwrap();
-        let app = crate::sso::sso1001::api_router::login::build(
-            crate::evi::evi1001::api_router::ingestion::IngestState {
-                pool: pool.clone(),
-                tokens: Arc::new(crate::evi::evi1001::api_router::ingestion::IngestTokens {
-                    chat: "fixture-chat".into(),
-                    pet: "fixture-pet".into(),
-                }),
-            },
-        );
+        let app = crate::routes(crate::evi::evi1001::api_router::ingestion::IngestState {
+            pool: pool.clone(),
+            tokens: Arc::new(crate::evi::evi1001::api_router::ingestion::IngestTokens {
+                chat: "fixture-chat".into(),
+                pet: "fixture-pet".into(),
+            }),
+        });
         let login_page = app
             .clone()
-            .oneshot(Request::get("/login").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::get("/sso/sso1001/page")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(login_page.status(), StatusCode::OK);
@@ -224,7 +226,7 @@ mod default_tests {
         let login = app
             .clone()
             .oneshot(
-                Request::post("/login")
+                Request::post("/sso/sso1001/create-session")
                     .header("origin", "http://127.0.0.1:3100")
                     .header("content-type", "application/x-www-form-urlencoded")
                     .body(Body::from("username=admin&password=admin"))
@@ -233,7 +235,7 @@ mod default_tests {
             .await
             .unwrap();
         assert_eq!(login.status(), StatusCode::SEE_OTHER);
-        assert_eq!(login.headers()["location"], "/change-password");
+        assert_eq!(login.headers()["location"], "/sso/sso1002/page");
         let cookie = login.headers()["set-cookie"]
             .to_str()
             .unwrap()
@@ -250,7 +252,7 @@ mod default_tests {
         let denied = app
             .clone()
             .oneshot(
-                Request::get("/dashboard")
+                Request::get("/rpt/rpt1001/page")
                     .header("cookie", &cookie)
                     .body(Body::empty())
                     .unwrap(),
@@ -258,11 +260,11 @@ mod default_tests {
             .await
             .unwrap();
         assert_eq!(denied.status(), StatusCode::SEE_OTHER);
-        assert_eq!(denied.headers()["location"], "/change-password");
+        assert_eq!(denied.headers()["location"], "/sso/sso1002/page");
         let change_page = app
             .clone()
             .oneshot(
-                Request::get("/change-password")
+                Request::get("/sso/sso1002/page")
                     .header("cookie", &cookie)
                     .body(Body::empty())
                     .unwrap(),
@@ -277,14 +279,14 @@ mod default_tests {
                 .contains("change-current")
         );
 
-        let changed = app.clone().oneshot(Request::post("/change-password")
+        let changed = app.clone().oneshot(Request::post("/sso/sso1002/update-password")
             .header("origin", "http://127.0.0.1:3100")
             .header("cookie", &cookie)
             .header("content-type", "application/x-www-form-urlencoded")
             .body(Body::from(format!("current_password=admin&new_password=changed-pass-34&confirm_password=changed-pass-34&email=admin%40example.test&csrf={csrf}"))).unwrap()
         ).await.unwrap();
         assert_eq!(changed.status(), StatusCode::SEE_OTHER);
-        assert_eq!(changed.headers()["location"], "/login");
+        assert_eq!(changed.headers()["location"], "/sso/sso1001/page");
         let before: (String, String, bool) = sqlx::query_as(
             "SELECT user_pd,user_email,is_init_pd FROM uac_user WHERE user_acnt='admin'",
         )
@@ -304,7 +306,7 @@ mod default_tests {
         let stale = app
             .clone()
             .oneshot(
-                Request::get("/api/v1/events/web_chat/summary")
+                Request::get("/rpt/rpt1001/read-summary/web_chat")
                     .header("cookie", &cookie)
                     .body(Body::empty())
                     .unwrap(),
@@ -324,7 +326,7 @@ mod default_tests {
             let result = app
                 .clone()
                 .oneshot(
-                    Request::post("/login")
+                    Request::post("/sso/sso1001/create-session")
                         .header("origin", "http://127.0.0.1:3100")
                         .header("content-type", "application/x-www-form-urlencoded")
                         .body(Body::from(format!("username=admin&password={password}")))
@@ -334,7 +336,7 @@ mod default_tests {
                 .unwrap();
             assert_eq!(result.status(), expected);
             if expected == StatusCode::SEE_OTHER {
-                assert_eq!(result.headers()["location"], "/dashboard");
+                assert_eq!(result.headers()["location"], "/rpt/rpt1001/page");
             }
         }
     }

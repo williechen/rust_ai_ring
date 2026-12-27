@@ -18,7 +18,7 @@ pub(crate) fn dashboard_url(
     page_size: usize,
 ) -> String {
     format!(
-        "/dashboard?source={}&event_type={}&page={page}&page_size={page_size}",
+        "/rpt/rpt1001/page?source={}&event_type={}&page={page}&page_size={page_size}",
         encode_query_component(source),
         encode_query_component(event_type)
     )
@@ -27,10 +27,10 @@ pub(crate) fn dashboard_url(
 /// 以相同查詢編碼規則建立受人員授權保護的 CSV 匯出連結。
 pub(crate) fn export_csv_url(source: &str, event_type: &str) -> String {
     if event_type.is_empty() {
-        format!("/api/v1/events/{source}/export.csv")
+        format!("/rpt/rpt1001/export-summary/{source}")
     } else {
         format!(
-            "/api/v1/events/{source}/export.csv?event_type={}",
+            "/rpt/rpt1001/export-summary/{source}?event_type={}",
             encode_query_component(event_type)
         )
     }
@@ -94,7 +94,7 @@ pub(crate) fn report_export_url(
     range: &Option<(String, String)>,
 ) -> String {
     let url = if daily {
-        let base = format!("/api/v1/events/{source}/daily.csv");
+        let base = format!("/rpt/rpt1001/export-daily-report/{source}");
         if kind.is_empty() {
             base
         } else {
@@ -149,7 +149,7 @@ pub(crate) fn daily_report_links(
     (0..report.rows.len()).map(|index| {
         let (start, end) = crate::rpt::rpt1001::api_service::daily::day_window(report, index)
             .expect("每日列存在");
-        format!("/dashboard?source={source}&event_type={kind}&start={start}&end={end}&page=1&page_size={page_size}#daily-chart-title")
+        format!("/rpt/rpt1001/page?source={source}&event_type={kind}&start={start}&end={end}&page=1&page_size={page_size}#daily-chart-title")
     }).collect()
 }
 

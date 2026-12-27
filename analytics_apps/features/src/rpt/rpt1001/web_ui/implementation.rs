@@ -28,7 +28,7 @@ pub(crate) fn InvalidDateForm(
 ) -> impl IntoView {
     view! {
         <form class="report-filters"
-            action="/dashboard"
+            action="/rpt/rpt1001/page"
             method="get"
             aria-label=label>
             <input type="hidden" name="source" value=source/>
@@ -66,7 +66,7 @@ pub(crate) fn SourceForbidden() -> impl IntoView {
             <section class="report-card" role="alert">
                 <h1>"無法檢視此來源"</h1>
                 <p>"您沒有此來源的檢視權限。可返回報表，由伺服器重新確認可用來源；若皆未授權，請聯絡管理員。"</p>
-                <a class="report-export" href="/dashboard">"返回可用報表"</a>
+                <a class="report-export" href="/rpt/rpt1001/page">"返回可用報表"</a>
             </section>
         </main>
     }
@@ -82,7 +82,7 @@ pub(crate) fn InvalidPaginationForm(
     end: String,
 ) -> impl IntoView {
     view! {
-        <form class="report-filters" action="/dashboard" method="get" aria-label="修正分頁查詢">
+        <form class="report-filters" action="/rpt/rpt1001/page" method="get" aria-label="修正分頁查詢">
             <input type="hidden" name="source" value=source/>
             <div class="report-field">
                 <label for="event-type">"事件類型（模糊查詢）"</label>

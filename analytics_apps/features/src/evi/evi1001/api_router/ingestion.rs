@@ -5,7 +5,6 @@ use crate::evi::evi1001::sql_service::storage::summary_for_source_and_type;
 use crate::rpt::rpt1001::web_service as dashboard_url;
 use crate::usr::usr1001::api_service::rules as account_rules;
 use axum::Json;
-use axum::Router;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
@@ -108,10 +107,6 @@ pub async fn ingest(
         Err(IngestError::Unauthorized) => StatusCode::UNAUTHORIZED,
         Err(IngestError::Unavailable) => StatusCode::SERVICE_UNAVAILABLE,
     }
-}
-
-pub fn build_app(state: IngestState) -> Router {
-    crate::sso::sso1001::api_router::login::build(state)
 }
 
 #[cfg(test)]
@@ -682,14 +677,14 @@ pub(crate) async fn live_router_requires_person_session_not_source_token(pool: P
             .unwrap(),
         PersistOutcome::Stored
     );
-    let app = crate::evi::evi1001::api_router::ingestion::build_app(IngestState {
+    let app = crate::routes(IngestState {
         pool: pool.clone(),
         tokens: Arc::new(IngestTokens {
             chat: "fixture-chat-only".into(),
             pet: "fixture-pet-only".into(),
         }),
     });
-    let path = "/api/v1/events/web_chat/summary/chat.message.persisted";
+    let path = "/rpt/rpt1001/read-event-summary/web_chat/chat.message.persisted";
     for token in ["fixture-chat-only", "fixture-pet-only"] {
         let denied = app
             .clone()
@@ -727,7 +722,7 @@ pub(crate) async fn live_router_requires_person_session_not_source_token(pool: P
     let bad = app
         .clone()
         .oneshot(
-            Request::get("/api/v1/events/web_chat/summary/%20")
+            Request::get("/rpt/rpt1001/read-event-summary/web_chat/%20")
                 .header(header::COOKIE, &cookie)
                 .body(Body::empty())
                 .unwrap(),
@@ -768,7 +763,7 @@ mod daily_ingest_tests {
                 pet: "fixture-pet".into(),
             }),
         };
-        let response=build_app(state).oneshot(Request::post("/api/v1/events").header("content-type","application/json").header("authorization","Bearer fixture-chat")
+        let response=crate::routes(state).oneshot(Request::post("/evi/evi1001/create-event").header("content-type","application/json").header("authorization","Bearer fixture-chat")
            .body(Body::from(format!(r#"{{"schema_version":1,"event_id":"{}","source_app":"web_chat","event_type":"message.persisted","occurred_at":"2026-11-08T23:59:59Z"}}"#,Uuid::new_v4()))).unwrap()).await.unwrap();
         assert_eq!(response.status(), StatusCode::CREATED);
     }
@@ -789,7 +784,7 @@ mod timestamp_identity_tests {
                 pet: "fixture-pet".into(),
             }),
         };
-        let app = build_app(state);
+        let app = crate::routes(state);
         let id = Uuid::new_v4();
         for (time, expected) in [
             (Some("2026-11-08T23:59:59Z"), 201),
@@ -804,7 +799,7 @@ mod timestamp_identity_tests {
             let response = app
                 .clone()
                 .oneshot(
-                    Request::post("/api/v1/events")
+                    Request::post("/evi/evi1001/create-event")
                         .header("content-type", "application/json")
                         .header("authorization", "Bearer fixture-chat")
                         .body(Body::from(body.to_string()))
@@ -819,7 +814,7 @@ mod timestamp_identity_tests {
             let response = app
                 .clone()
                 .oneshot(
-                    Request::post("/api/v1/events")
+                    Request::post("/evi/evi1001/create-event")
                         .header("content-type", "application/json")
                         .header("authorization", "Bearer fixture-chat")
                         .body(Body::from(body.to_string()))

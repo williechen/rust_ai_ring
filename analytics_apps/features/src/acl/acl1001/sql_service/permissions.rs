@@ -104,7 +104,7 @@ impl PermissionReadPort for sqlx::Transaction<'_, sqlx::Postgres> {
     async fn can_read_accounts(&mut self, token_hash: &str) -> Result<bool, ()> {
         sqlx::query_scalar(PERMISSION_SQL)
             .bind(token_hash)
-            .bind("/accounts/new")
+            .bind("/usr/usr1001/page")
             .bind("read")
             .fetch_one(&mut **self)
             .await
@@ -113,9 +113,9 @@ impl PermissionReadPort for sqlx::Transaction<'_, sqlx::Postgres> {
 
     async fn can_read_report(&mut self, viewer_id: &str, report: ReportRead) -> Result<bool, ()> {
         let path = match report {
-            ReportRead::Summary => "/api/v1/events/{source}/summary",
-            ReportRead::Chat => "/api/v1/events/web_chat",
-            ReportRead::Pet => "/api/v1/events/desktop_pet",
+            ReportRead::Summary => "/rpt/rpt1001/read-summary/{source}",
+            ReportRead::Chat => "/rpt/rpt1001/page?source=web_chat",
+            ReportRead::Pet => "/rpt/rpt1001/page?source=desktop_pet",
         };
         sqlx::query_scalar(VIEWER_PERMISSION_SQL)
             .bind(viewer_id)
@@ -161,7 +161,7 @@ impl super::super::sql_mapper::CatalogReader for PgPermissionCatalog {
             async {
                 let mut tx=self.0.begin().await?;
                 sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;
-                let allowed: bool=sqlx::query_scalar(PERMISSION_SQL).bind(digest).bind("/acls/index").bind("read").fetch_one(&mut *tx).await?;
+                let allowed: bool=sqlx::query_scalar(PERMISSION_SQL).bind(digest).bind("/acl/acl1001/page/permissions").bind("read").fetch_one(&mut *tx).await?;
                 if !allowed {return Ok(None);}
                 let rows=sqlx::query_as::<_,(String,String,String)>("SELECT acl_name,acl_category,acl_path FROM uac_acl WHERE acl_status='active' ORDER BY acl_category,acl_path,id").fetch_all(&mut *tx).await?;
                 tx.commit().await?;
@@ -187,7 +187,7 @@ impl super::super::sql_mapper::CatalogReader for PgPermissionCatalog {
                 let mut tx = self.0.begin().await?;
                 sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
                     .execute(&mut *tx).await?;
-                for page in ["/roles/index", "/acls/index"] {
+                for page in ["/acl/acl1001/page/roles", "/acl/acl1001/page/permissions"] {
                     let allowed: bool = sqlx::query_scalar(PERMISSION_SQL)
                         .bind(digest).bind(page).bind("read")
                         .fetch_one(&mut *tx).await?;

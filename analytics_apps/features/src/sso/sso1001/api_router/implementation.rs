@@ -63,7 +63,7 @@ pub(crate) async fn login(
     }
 
     let return_to = crate::common::application::return_target::checked(&form.next)
-        .unwrap_or("/dashboard")
+        .unwrap_or("/rpt/rpt1001/page")
         .to_owned();
     let username = form.username.trim().to_owned();
     if !crate::sso::sso1001::api_service::input::valid(&form.username, "admin") {
@@ -159,7 +159,7 @@ pub(crate) async fn login(
 
     Ok(renewed(
         Redirect::to(if restricted {
-            "/change-password"
+            "/sso/sso1002/page"
         } else {
             &return_to
         }),

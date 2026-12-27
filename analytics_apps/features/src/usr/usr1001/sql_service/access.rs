@@ -52,7 +52,7 @@ impl ViewerAccessStore for PgViewerAccess {
         let allowed: bool =
             sqlx::query_scalar(crate::acl::acl1001::sql_service::permissions::PERMISSION_SQL)
                 .bind(&actor.token_hash)
-                .bind("/accounts/new")
+                .bind("/usr/usr1001/page")
                 .bind("update")
                 .fetch_one(&mut *tx)
                 .await

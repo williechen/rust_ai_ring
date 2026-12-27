@@ -13,7 +13,6 @@ env:
     CARGO_INCREMENTAL: 0
     CARGO_PROFILE_DEV_DEBUG: 0
     CARGO_PROFILE_TEST_DEBUG: 0
-    LEPTOS_OUTPUT_NAME: rust_ai_chat
 
 jobs:
     core:
@@ -135,6 +134,7 @@ jobs:
                 working-directory: chat_apps
         env:
             RING_ARTIFACTS: ${{ github.workspace }}/artifacts/chat
+            LEPTOS_OUTPUT_NAME: rust_ai_chat
         steps:
             - uses: actions/checkout@v4
             - uses: dtolnay/rust-toolchain@stable
@@ -232,6 +232,7 @@ jobs:
         env:
             RING_ARTIFACTS: ${{ github.workspace }}/artifacts/analytics
             DATABASE_URL: postgres://ring_test:synthetic-ci-only@127.0.0.1:5432/ring_requirements
+            LEPTOS_OUTPUT_NAME: rust_ai_chat
         steps:
             - uses: actions/checkout@v4
             - uses: dtolnay/rust-toolchain@stable
@@ -283,6 +284,8 @@ jobs:
               run: cargo install cargo-leptos --version 0.3.11 --locked
             - name: Build paired app
               run: 'cargo leptos build --cargo-locked
+
+                  test -s target/site/pkg/rust_ai_analytics.js
 
                   cp target/debug/analytics-features "$RUNNER_TEMP/analytics-features-e2e"
 

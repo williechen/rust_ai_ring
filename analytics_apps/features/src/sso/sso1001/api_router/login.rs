@@ -10,8 +10,6 @@ use argon2::PasswordHasher;
 use argon2::PasswordVerifier;
 use axum::Form;
 use axum::Json;
-use axum::Router;
-use axum::extract::DefaultBodyLimit;
 use axum::extract::Path;
 use axum::extract::Query;
 use axum::extract::Request;
@@ -24,15 +22,11 @@ use axum::response::Html;
 use axum::response::IntoResponse;
 use axum::response::Redirect;
 use axum::response::Response;
-use axum::routing::get;
-use axum::routing::post;
 use serde::Deserialize;
 use sha2::Digest;
 use sha2::Sha256;
 
 use crate::config::authentication::auth::ORIGIN;
-use crate::sso::sso1001::api_router::implementation::login;
-use crate::sso::sso1001::api_router::implementation::login_page;
 
 pub(crate) fn digest(value: &str) -> String {
     Sha256::digest(value.as_bytes())
@@ -77,7 +71,7 @@ pub(crate) async fn session(
 /// 僅在處理器回傳已授權結果後提交續期。
 /// 處理器以相同 Session Cookie 表示續期；登入與登出的 Cookie 值不同，
 /// 由各自的交易處理，不在這裡重複續期。
-async fn renew_authorized_session(
+pub(crate) async fn renew_authorized_session(
     State(state): State<IngestState>,
     request: Request,
     next: Next,
@@ -145,8 +139,8 @@ pub(crate) async fn require_source_session(
     }
 
     let path = match source {
-        "web_chat" => "/api/v1/events/web_chat",
-        "desktop_pet" => "/api/v1/events/desktop_pet",
+        "web_chat" => "/rpt/rpt1001/page?source=web_chat",
+        "desktop_pet" => "/rpt/rpt1001/page?source=desktop_pet",
         _ => unreachable!(),
     };
 
@@ -165,7 +159,7 @@ pub(crate) async fn require_source_session(
     Ok((raw, seconds))
 }
 
-async fn change_page(
+pub(crate) async fn change_page(
     State(state): State<IngestState>,
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
@@ -174,7 +168,7 @@ async fn change_page(
     let can_update = crate::acl::acl1001::api_router::acl::allowed(
         &state,
         &raw,
-        "/change-password",
+        "/sso/sso1002/page",
         crate::acl::acl1001::api_router::acl::Crud::Update,
     )
     .await
@@ -191,7 +185,7 @@ async fn change_page(
 }
 
 #[derive(Deserialize)]
-struct PasswordChange {
+pub(crate) struct PasswordChange {
     current_password: String,
     new_password: String,
     confirm_password: String,
@@ -199,7 +193,7 @@ struct PasswordChange {
     csrf: String,
 }
 
-async fn change_password(
+pub(crate) async fn change_password(
     State(state): State<IngestState>,
     headers: HeaderMap,
     Form(form): Form<PasswordChange>,
@@ -261,7 +255,7 @@ async fn change_password(
     let permit: bool =
         sqlx::query_scalar(crate::acl::acl1001::sql_service::permissions::PERMISSION_SQL)
             .bind(digest(&raw))
-            .bind("/change-password")
+            .bind("/sso/sso1002/page")
             .bind("update")
             .fetch_one(&mut *tx)
             .await
@@ -311,7 +305,7 @@ async fn change_password(
     Ok((
         StatusCode::SEE_OTHER,
         [
-            (header::LOCATION, "/login"),
+            (header::LOCATION, "/sso/sso1001/page"),
             (
                 header::SET_COOKIE,
                 "analytics_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
@@ -322,7 +316,7 @@ async fn change_password(
 }
 
 #[derive(Default, Deserialize)]
-struct DashboardSourceQuery {
+pub(crate) struct DashboardSourceQuery {
     range: Option<String>,
     source: Option<String>,
     event_type: Option<String>,
@@ -332,7 +326,7 @@ struct DashboardSourceQuery {
     end: Option<String>,
 }
 
-async fn dashboard(
+pub(crate) async fn dashboard(
     State(state): State<IngestState>,
     headers: HeaderMap,
     Query(query): Query<DashboardSourceQuery>,
@@ -349,7 +343,7 @@ async fn dashboard(
         Err(e) => return e.into_response(),
     };
     if restricted {
-        return renewed(Redirect::to("/change-password"), &raw, seconds);
+        return renewed(Redirect::to("/sso/sso1002/page"), &raw, seconds);
     }
 
     let page = query.page.unwrap_or(1);
@@ -428,7 +422,7 @@ async fn dashboard(
 
     let unavailable = || {
         let mut retry = format!(
-            "/dashboard?source={source}&event_type={}",
+            "/rpt/rpt1001/page?source={source}&event_type={}",
             crate::rpt::rpt1001::web_service::encode_query_component(kind)
         );
         if let Some(range) = query.range.as_deref() {
@@ -543,7 +537,7 @@ async fn dashboard(
     let can_export = match crate::acl::acl1001::api_router::acl::allowed(
         &state,
         &raw,
-        "/api/v1/events/{source}/export.csv",
+        "/rpt/rpt1001/export-summary/{source}",
         crate::acl::acl1001::api_router::acl::Crud::Read,
     )
     .await
@@ -589,7 +583,7 @@ async fn dashboard(
     renewed(Html(html), &raw, seconds)
 }
 
-async fn summary(
+pub(crate) async fn summary(
     State(state): State<IngestState>,
     Path(source): Path<String>,
     headers: HeaderMap,
@@ -619,11 +613,11 @@ async fn summary(
 }
 
 #[derive(Deserialize)]
-struct LogoutForm {
+pub(crate) struct LogoutForm {
     csrf: String,
 }
 
-async fn logout(
+pub(crate) async fn logout(
     State(state): State<IngestState>,
     headers: HeaderMap,
     Form(form): Form<LogoutForm>,
@@ -643,7 +637,7 @@ async fn logout(
     Ok((
         StatusCode::SEE_OTHER,
         [
-            (header::LOCATION, "/login"),
+            (header::LOCATION, "/sso/sso1001/page"),
             (
                 header::SET_COOKIE,
                 "analytics_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
@@ -655,12 +649,12 @@ async fn logout(
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SessionSettingsForm {
+pub(crate) struct SessionSettingsForm {
     idle_seconds: i64,
     csrf: String,
 }
 
-async fn session_settings_page(
+pub(crate) async fn session_settings_page(
     State(state): State<IngestState>,
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
@@ -674,7 +668,7 @@ async fn session_settings_page(
     let can_update = crate::acl::acl1001::api_router::acl::allowed(
         &state,
         &raw,
-        "/settings/session",
+        "/sam/sam1001/page",
         crate::acl::acl1001::api_router::acl::Crud::Update,
     )
     .await
@@ -690,7 +684,7 @@ async fn session_settings_page(
     Ok(renewed(Html(html), &raw, seconds))
 }
 
-async fn update_session_settings(
+pub(crate) async fn update_session_settings(
     State(state): State<IngestState>,
     headers: HeaderMap,
     Form(form): Form<SessionSettingsForm>,
@@ -733,7 +727,7 @@ async fn update_session_settings(
     let grant: bool =
         sqlx::query_scalar(crate::acl::acl1001::sql_service::permissions::PERMISSION_SQL)
             .bind(digest(&raw))
-            .bind("/settings/session")
+            .bind("/sam/sam1001/page")
             .bind("update")
             .fetch_one(&mut *tx)
             .await
@@ -758,77 +752,5 @@ async fn update_session_settings(
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     // 讀回同一政策並再次續期，使回應 Cookie 與資料庫的有效期限一致。
     let (_, raw, seconds) = session(&state, &headers).await?;
-    Ok(renewed(Redirect::to("/settings/session"), &raw, seconds))
-}
-
-pub fn build(state: IngestState) -> Router {
-    let reports = crate::rpt::rpt1001::sql_service::daily::PgDailyReport(state.pool.clone());
-    Router::new()
-        .route(
-            "/assets/source-report.css",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-                    include_str!("../../../../assets/server/css/source_report.css"),
-                )
-            }),
-        )
-        .route(
-            "/navigation",
-            get(crate::acl::acl1001::api_router::acl::navigation),
-        )
-        .route(
-            "/settings/session",
-            get(session_settings_page).post(update_session_settings),
-        )
-        .route_service("/usr", crate::usr::usr_router(state.clone()))
-        .merge(crate::sdm::sdm1001::api_router::routes(state.pool.clone()))
-        .merge(crate::acl::acl1001::web_router::routes(
-            crate::acl::acl1001::sql_service::permissions::PgPermissionCatalog(state.pool.clone()),
-        ))
-        .route("/login", get(login_page).post(login))
-        .route("/logout", post(logout))
-        .route("/change-password", get(change_page).post(change_password))
-        .route("/", get(dashboard))
-        .route("/dashboard", get(dashboard))
-        .route("/api/v1/events/{source}/summary", get(summary))
-        .route(
-            "/api/v1/events/{source}/export.csv",
-            get(crate::rpt::rpt1001::api_router::export::export_summary)
-                .layer(axum::Extension(reports.clone())),
-        )
-        .route(
-            "/api/v1/events/{source}/daily.csv",
-            get(crate::rpt::rpt1001::api_router::export::export_daily)
-                .layer(axum::Extension(reports)),
-        )
-        .route(
-            "/api/v1/events/{source}/summary/{event_type}",
-            get(crate::evi::evi1001::api_router::ingestion::source_kind_summary),
-        )
-        .route(
-            "/healthz",
-            get(crate::evi::evi1001::api_router::ingestion::health),
-        )
-        .route(
-            "/api/v1/events",
-            post(crate::evi::evi1001::api_router::ingestion::ingest),
-        )
-        .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            crate::acl::acl1001::api_router::acl::require,
-        ))
-        .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            renew_authorized_session,
-        ))
-        .layer(DefaultBodyLimit::max(4096))
-        .layer(axum::middleware::map_response(
-            |mut r: Response| async move {
-                r.headers_mut()
-                    .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
-                r
-            },
-        ))
-        .with_state(state)
+    Ok(renewed(Redirect::to("/sam/sam1001/page"), &raw, seconds))
 }
