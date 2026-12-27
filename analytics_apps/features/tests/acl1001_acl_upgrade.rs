@@ -1,12 +1,5 @@
 #![cfg(feature = "postgres-integration")]
 mod support;
-use analytics_features::evi::evi1001::api_router::ingestion::IngestState;
-use analytics_features::evi::evi1001::api_router::ingestion::IngestTokens;
-use analytics_features::sso::sso1001::api_router::bootstrap;
-use analytics_features::sso::sso1001::api_router::login as password_login;
-use axum::http::StatusCode;
-use axum::http::header;
-use std::sync::Arc;
 use support::http::body_text;
 use support::http::response_cookie;
 use support::http::send;
@@ -16,7 +9,7 @@ async fn fixture(pool: &sqlx::PgPool) -> (axum::Router, String, String) {
         .await
         .unwrap();
     sqlx::query("INSERT INTO uac_user_role(user_id,role_id,created_at) VALUES($1,'analytics-admin',now()) ON CONFLICT DO NOTHING").bind(&id).execute(pool).await.unwrap();
-    let app = password_login::build(IngestState {
+    let app = analytics_features::routes(IngestState {
         pool: pool.clone(),
         tokens: Arc::new(IngestTokens {
             chat: "chat-fixture".into(),
@@ -25,13 +18,13 @@ async fn fixture(pool: &sqlx::PgPool) -> (axum::Router, String, String) {
     });
     let response = send(
         app.clone(),
-        "/login",
+        "/sso/sso1001/create-session",
         Some("username=admin&password=final-password"),
         None,
     )
     .await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(response.headers()[header::LOCATION], "/change-password");
+    assert_eq!(response.headers()[header::LOCATION], "/sso/sso1002/page");
     (app, response_cookie(&response), id)
 }
 
@@ -51,18 +44,20 @@ async fn acl1001_integration_002_role_page_follows_session_and_current_read_gran
         .await
         .unwrap();
     assert_eq!(
-        send(app.clone(), "/roles/index", None, None).await.status(),
+        send(app.clone(), "/acl/acl1001/page/roles", None, None)
+            .await
+            .status(),
         StatusCode::UNAUTHORIZED
     );
-    let visible = send(app.clone(), "/roles/index", None, Some(&cookie)).await;
+    let visible = send(app.clone(), "/acl/acl1001/page/roles", None, Some(&cookie)).await;
     assert_eq!(visible.status(), StatusCode::OK);
     let html = body_text(visible).await;
     assert!(html.contains("system_admin"));
-    assert!(html.contains("href=\"/roles/index\""));
+    assert!(html.contains("href=\"/acl/acl1001/page/roles\""));
     sqlx::query("DELETE FROM uac_role_acl WHERE role_id='analytics-admin' AND acl_id='analytics-roles-read'")
         .execute(&pool).await.unwrap();
     assert_eq!(
-        send(app, "/roles/index", None, Some(&cookie))
+        send(app, "/acl/acl1001/page/roles", None, Some(&cookie))
             .await
             .status(),
         StatusCode::FORBIDDEN
@@ -86,9 +81,14 @@ async fn acl1001_integration_003_admin_creates_role_from_role_page(pool: sqlx::P
     let csrf = shared::auth::token_digest(&format!("create-role:{raw}"));
     let form = format!("name=reviewer&csrf={csrf}");
     assert_eq!(
-        send(app.clone(), "/roles/index", Some(&form), Some(&cookie))
-            .await
-            .status(),
+        send(
+            app.clone(),
+            "/acl/acl1001/create-role",
+            Some(&form),
+            Some(&cookie)
+        )
+        .await
+        .status(),
         StatusCode::SEE_OTHER
     );
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM uac_role WHERE role_name='reviewer'")
@@ -97,9 +97,14 @@ async fn acl1001_integration_003_admin_creates_role_from_role_page(pool: sqlx::P
         .unwrap();
     assert_eq!(count, 1);
     assert_eq!(
-        send(app.clone(), "/roles/index", Some(&form), Some(&cookie))
-            .await
-            .status(),
+        send(
+            app.clone(),
+            "/acl/acl1001/create-role",
+            Some(&form),
+            Some(&cookie)
+        )
+        .await
+        .status(),
         StatusCode::CONFLICT
     );
     sqlx::query("DELETE FROM uac_role_acl WHERE role_id='analytics-admin' AND acl_id='analytics-roles-create'")
@@ -107,7 +112,7 @@ async fn acl1001_integration_003_admin_creates_role_from_role_page(pool: sqlx::P
     assert_eq!(
         send(
             app,
-            "/roles/index",
+            "/acl/acl1001/create-role",
             Some(&format!("name=denied&csrf={csrf}")),
             Some(&cookie)
         )
@@ -142,7 +147,7 @@ async fn acl1001_integration_004_admin_renames_custom_role_with_current_grant(po
     assert_eq!(
         send(
             app.clone(),
-            "/roles/rename",
+            "/acl/acl1001/update-role-name",
             Some(&rename("old-role", "new-role")),
             Some(&cookie)
         )
@@ -158,7 +163,7 @@ async fn acl1001_integration_004_admin_renames_custom_role_with_current_grant(po
     assert_eq!(
         send(
             app.clone(),
-            "/roles/rename",
+            "/acl/acl1001/update-role-name",
             Some(&rename("new-role", "system_admin")),
             Some(&cookie)
         )
@@ -169,7 +174,7 @@ async fn acl1001_integration_004_admin_renames_custom_role_with_current_grant(po
     assert_eq!(
         send(
             app.clone(),
-            "/roles/rename",
+            "/acl/acl1001/update-role-name",
             Some(&rename("system_admin", "renamed-admin")),
             Some(&cookie)
         )
@@ -181,7 +186,7 @@ async fn acl1001_integration_004_admin_renames_custom_role_with_current_grant(po
     assert_eq!(
         send(
             app,
-            "/roles/rename",
+            "/acl/acl1001/update-role-name",
             Some(&rename("new-role", "denied")),
             Some(&cookie)
         )
@@ -205,7 +210,7 @@ async fn page_drives_category_and_actions_do_not_grant_pages(pool: sqlx::PgPool)
         .await
         .unwrap();
     sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) VALUES($1,'analytics-password','allow',now())").bind(&id).execute(&pool).await.unwrap();
-    let response = send(app.clone(), "/change-password", None, Some(&cookie)).await;
+    let response = send(app.clone(), "/sso/sso1002/page", None, Some(&cookie)).await;
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_text(response).await;
     assert!(
@@ -215,27 +220,38 @@ async fn page_drives_category_and_actions_do_not_grant_pages(pool: sqlx::PgPool)
     assert!(html.contains("data-acl-page=\"analytics-password\""));
     assert!(!html.contains("data-acl-action=\"analytics-password-update\""));
     assert!(
-        !html.contains("action=\"/change-password\""),
+        !html.contains("action=\"/sso/sso1002/update-password\""),
         "no update => no form"
     );
     assert!(!html.contains("data-acl-category=\"analytics-info\""));
     sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) VALUES($1,'analytics-password-update','allow',now())").bind(&id).execute(&pool).await.unwrap();
-    let html = body_text(send(app.clone(), "/change-password", None, Some(&cookie)).await).await;
+    let html = body_text(send(app.clone(), "/sso/sso1002/page", None, Some(&cookie)).await).await;
     assert!(!html.contains("data-acl-action=\"analytics-password-update\""));
-    assert!(html.contains("action=\"/change-password\""));
+    assert!(html.contains("action=\"/sso/sso1002/update-password\""));
     sqlx::query("UPDATE uac_user_acl SET acl_filter='deny' WHERE user_id=$1 AND acl_id='analytics-password'").bind(&id).execute(&pool).await.unwrap();
     assert_eq!(
-        send(app.clone(), "/change-password", None, Some(&cookie))
+        send(app.clone(), "/sso/sso1002/page", None, Some(&cookie))
             .await
             .status(),
         StatusCode::FORBIDDEN
     );
-    let nav = body_text(send(app.clone(), "/navigation", None, Some(&cookie)).await).await;
+    let nav = body_text(
+        send(
+            app.clone(),
+            "/acl/acl1001/list-navigation",
+            None,
+            Some(&cookie),
+        )
+        .await,
+    )
+    .await;
     assert!(!nav.contains("data-acl-page=\"analytics-password\""));
     assert!(!nav.contains("data-acl-category=\"analytics-members\""));
     assert!(!nav.contains("data-acl-action=\"analytics-password-update\""));
     assert_eq!(
-        send(app, "/dashboard", None, Some(&cookie)).await.status(),
+        send(app, "/rpt/rpt1001/page", None, Some(&cookie))
+            .await
+            .status(),
         StatusCode::SEE_OTHER,
         "mandatory change cannot be bypassed by missing grants"
     );
@@ -252,8 +268,6 @@ async fn deny_beats_roles_and_removing_override_restores_default(pool: sqlx::PgP
             .await
             .unwrap();
     let raw = cookie.strip_prefix("analytics_session=").unwrap();
-    use sha2::Digest;
-    use sha2::Sha256;
     let csrf: String = Sha256::digest(format!("change-password:{raw}").as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -262,9 +276,14 @@ async fn deny_beats_roles_and_removing_override_restores_default(pool: sqlx::PgP
         "current_password=final-password&new_password=changed-password&confirm_password=changed-password&email=admin%40example.test&csrf={csrf}"
     );
     assert_eq!(
-        send(app.clone(), "/change-password", Some(&form), Some(&cookie))
-            .await
-            .status(),
+        send(
+            app.clone(),
+            "/sso/sso1002/update-password",
+            Some(&form),
+            Some(&cookie)
+        )
+        .await
+        .status(),
         StatusCode::FORBIDDEN
     );
     let after: (String, bool) =
@@ -280,21 +299,26 @@ async fn deny_beats_roles_and_removing_override_restores_default(pool: sqlx::PgP
         .await
         .unwrap();
     assert_eq!(
-        send(app.clone(), "/change-password", Some(&form), Some(&cookie))
-            .await
-            .status(),
+        send(
+            app.clone(),
+            "/sso/sso1002/update-password",
+            Some(&form),
+            Some(&cookie)
+        )
+        .await
+        .status(),
         StatusCode::SEE_OTHER
     );
     let login = send(
         app.clone(),
-        "/login",
+        "/sso/sso1001/create-session",
         Some("username=admin&password=changed-password"),
         None,
     )
     .await;
-    assert_eq!(login.headers()[header::LOCATION], "/dashboard");
+    assert_eq!(login.headers()[header::LOCATION], "/rpt/rpt1001/page");
     assert_eq!(
-        send(app, "/change-password", None, Some(&cookie))
+        send(app, "/sso/sso1002/page", None, Some(&cookie))
             .await
             .status(),
         StatusCode::UNAUTHORIZED,
@@ -376,7 +400,7 @@ async fn upgrade_from_exact_f6_migrations_preserves_checksums_and_deny(pool: sql
             ("action".into(), "create".into()),
             ("action".into(), "read".into()),
             ("action".into(), "read-all".into()),
-            ("page".into(), "/sources".into()),
+            ("page".into(), "/sdm/sdm1001/page".into()),
         ]
     );
     let grants:i64=sqlx::query_scalar("SELECT count(*) FROM uac_role_acl WHERE role_id='analytics-admin' AND (acl_id IN('analytics-roles','analytics-acls') OR acl_id IN(SELECT id FROM uac_acl WHERE acl_parent_id IN('analytics-roles','analytics-acls')))").fetch_one(&pool).await.unwrap();
@@ -412,23 +436,23 @@ async fn active_role_union_personal_override_and_definition_state(pool: sqlx::Pg
             .await
             .unwrap();
     }
-    let html = body_text(send(app.clone(), "/change-password", None, Some(&cookie)).await).await;
-    assert!(html.contains("action=\"/change-password\""));
+    let html = body_text(send(app.clone(), "/sso/sso1002/page", None, Some(&cookie)).await).await;
+    assert!(html.contains("action=\"/sso/sso1002/update-password\""));
     sqlx::query("UPDATE uac_role SET role_status='inactive' WHERE id='action-role'")
         .execute(&pool)
         .await
         .unwrap();
-    let html = body_text(send(app.clone(), "/change-password", None, Some(&cookie)).await).await;
-    assert!(!html.contains("action=\"/change-password\""));
+    let html = body_text(send(app.clone(), "/sso/sso1002/page", None, Some(&cookie)).await).await;
+    assert!(!html.contains("action=\"/sso/sso1002/update-password\""));
     sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) VALUES($1,'analytics-password-update','allow',now())").bind(&id).execute(&pool).await.unwrap();
-    let html = body_text(send(app.clone(), "/change-password", None, Some(&cookie)).await).await;
-    assert!(html.contains("action=\"/change-password\""));
+    let html = body_text(send(app.clone(), "/sso/sso1002/page", None, Some(&cookie)).await).await;
+    assert!(html.contains("action=\"/sso/sso1002/update-password\""));
     sqlx::query("UPDATE uac_acl SET acl_status='inactive' WHERE id='analytics-password-update'")
         .execute(&pool)
         .await
         .unwrap();
-    let html = body_text(send(app.clone(), "/change-password", None, Some(&cookie)).await).await;
-    assert!(!html.contains("action=\"/change-password\""));
+    let html = body_text(send(app.clone(), "/sso/sso1002/page", None, Some(&cookie)).await).await;
+    assert!(!html.contains("action=\"/sso/sso1002/update-password\""));
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -453,7 +477,8 @@ async fn restart_does_not_restore_revoked_role_and_tree_escapes_labels(pool: sql
     .execute(&pool)
     .await
     .unwrap();
-    let html = body_text(send(app, "/navigation", None, Some(&cookie)).await).await;
+    let html =
+        body_text(send(app, "/acl/acl1001/list-navigation", None, Some(&cookie)).await).await;
     assert!(!html.contains("<script>"));
     assert!(html.contains("&lt;script&gt;"));
 }
@@ -515,8 +540,6 @@ async fn database_with_edited_28_checksum_is_not_silently_rewritten(pool: sqlx::
 // 兩份既有 SQL 檔案原本沒有結尾換行，測試資料只容許額外的一個換行。
 // 其餘位元組仍以 SHA256 精確校驗，不能掩蓋遷移內容變更。
 fn exact_historical_fixture(input: &[u8], expected: &str) -> Vec<u8> {
-    use sha2::Digest;
-    use sha2::Sha256;
     let bytes = input.strip_suffix(b"\n").unwrap_or(input);
     let hash: String = Sha256::digest(bytes)
         .iter()
@@ -529,7 +552,13 @@ fn exact_historical_fixture(input: &[u8], expected: &str) -> Vec<u8> {
 #[sqlx::test(migrations = "./migrations")]
 async fn acl1001_integration_005_permission_catalog_requires_page_and_read(pool: sqlx::PgPool) {
     let (app, cookie, id) = fixture(&pool).await;
-    let response = send(app.clone(), "/acls/index", None, Some(&cookie)).await;
+    let response = send(
+        app.clone(),
+        "/acl/acl1001/page/permissions",
+        None,
+        Some(&cookie),
+    )
+    .await;
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")
         .bind(&id)
@@ -542,20 +571,38 @@ async fn acl1001_integration_005_permission_catalog_requires_page_and_read(pool:
         .await
         .unwrap();
     assert_eq!(
-        send(app.clone(), "/acls/index", None, None).await.status(),
+        send(app.clone(), "/acl/acl1001/page/permissions", None, None)
+            .await
+            .status(),
         StatusCode::UNAUTHORIZED
     );
-    let nav = send(app.clone(), "/navigation", None, Some(&cookie)).await;
+    let nav = send(
+        app.clone(),
+        "/acl/acl1001/list-navigation",
+        None,
+        Some(&cookie),
+    )
+    .await;
     assert_eq!(nav.status(), StatusCode::OK);
-    assert!(body_text(nav).await.contains("href=\"/acls/index\""));
-    let allowed = send(app.clone(), "/acls/index", None, Some(&cookie)).await;
+    assert!(
+        body_text(nav)
+            .await
+            .contains("href=\"/acl/acl1001/page/permissions\"")
+    );
+    let allowed = send(
+        app.clone(),
+        "/acl/acl1001/page/permissions",
+        None,
+        Some(&cookie),
+    )
+    .await;
     assert_eq!(allowed.status(), StatusCode::OK);
     let contents = body_text(allowed).await;
     assert!(contents.contains("角色管理"));
-    assert!(contents.contains("/roles/index"));
+    assert!(contents.contains("/acl/acl1001/page/roles"));
     let filtered = send(
         app.clone(),
-        "/acls/index?q=%2FROLES%2FINDEX",
+        "/acl/acl1001/page/permissions?q=%2FROLES%2FINDEX",
         None,
         Some(&cookie),
     )
@@ -570,10 +617,16 @@ async fn acl1001_integration_005_permission_catalog_requires_page_and_read(pool:
     .execute(&pool)
     .await
     .unwrap();
-    let refused = send(app, "/acls/index?q=%2FROLES%2FINDEX", None, Some(&cookie)).await;
+    let refused = send(
+        app,
+        "/acl/acl1001/page/permissions?q=%2FROLES%2FINDEX",
+        None,
+        Some(&cookie),
+    )
+    .await;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
     assert!(refused.headers().get(header::SET_COOKIE).is_none());
-    assert!(!body_text(refused).await.contains("/roles/index"));
+    assert!(!body_text(refused).await.contains("/acl/acl1001/page/roles"));
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -589,17 +642,17 @@ async fn acl1001_integration_008_admin_reads_role_permission_grants(pool: sqlx::
         .execute(&pool)
         .await
         .unwrap();
-    let roles = send(app.clone(), "/roles/index", None, Some(&cookie)).await;
+    let roles = send(app.clone(), "/acl/acl1001/page/roles", None, Some(&cookie)).await;
     assert_eq!(roles.status(), StatusCode::OK);
     assert!(
         body_text(roles)
             .await
-            .contains("action=\"/roles/permissions\"")
+            .contains("action=\"/acl/acl1001/page/roles/permissions\"")
     );
     assert_eq!(
         send(
             app.clone(),
-            "/roles/permissions?role=system_admin",
+            "/acl/acl1001/page/roles/permissions?role=system_admin",
             None,
             None
         )
@@ -609,7 +662,7 @@ async fn acl1001_integration_008_admin_reads_role_permission_grants(pool: sqlx::
     );
     let allowed = send(
         app.clone(),
-        "/roles/permissions?role=system_admin",
+        "/acl/acl1001/page/roles/permissions?role=system_admin",
         None,
         Some(&cookie),
     )
@@ -621,7 +674,7 @@ async fn acl1001_integration_008_admin_reads_role_permission_grants(pool: sqlx::
     assert_eq!(
         send(
             app.clone(),
-            "/roles/permissions?role=missing",
+            "/acl/acl1001/page/roles/permissions?role=missing",
             None,
             Some(&cookie)
         )
@@ -637,7 +690,7 @@ async fn acl1001_integration_008_admin_reads_role_permission_grants(pool: sqlx::
     .unwrap();
     let denied = send(
         app.clone(),
-        "/roles/permissions?role=system_admin",
+        "/acl/acl1001/page/roles/permissions?role=system_admin",
         None,
         Some(&cookie),
     )
@@ -645,9 +698,15 @@ async fn acl1001_integration_008_admin_reads_role_permission_grants(pool: sqlx::
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
     assert!(denied.headers().get(header::SET_COOKIE).is_none());
     assert_eq!(
-        send(app, "/roles/permissions?role=missing", None, Some(&cookie))
-            .await
-            .status(),
+        send(
+            app,
+            "/acl/acl1001/page/roles/permissions?role=missing",
+            None,
+            Some(&cookie)
+        )
+        .await
+        .status(),
         StatusCode::FORBIDDEN
     );
 }
+//3012
