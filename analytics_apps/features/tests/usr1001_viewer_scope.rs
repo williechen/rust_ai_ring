@@ -3,7 +3,6 @@ mod support;
 use analytics_features::evi::evi1001::api_router::ingestion::IngestState;
 use analytics_features::evi::evi1001::api_router::ingestion::IngestTokens;
 use analytics_features::sso::sso1001::api_router::bootstrap;
-use analytics_features::sso::sso1001::api_router::login as password_login;
 use axum::http::StatusCode;
 use axum::http::header;
 use std::sync::Arc;
@@ -37,7 +36,7 @@ async fn usr1001_integration_001_report_access_follows_viewer_acl_in_one_snapsho
         .execute(&pool)
         .await
         .unwrap();
-    let app = password_login::build(IngestState {
+    let app = analytics_features::routes(IngestState {
         pool: pool.clone(),
         tokens: Arc::new(IngestTokens {
             chat: "chat-fixture".into(),
@@ -46,23 +45,29 @@ async fn usr1001_integration_001_report_access_follows_viewer_acl_in_one_snapsho
     });
     let login = send(
         app.clone(),
-        "/login",
+        "/sso/sso1001/create-session",
         Some("username=admin&password=lesson-password"),
         None,
     )
     .await;
     assert_eq!(login.status(), StatusCode::SEE_OTHER);
     let cookie = response_cookie(&login);
-    let page = send(app.clone(), "/accounts/new", None, Some(&cookie)).await;
+    let page = send(app.clone(), "/usr/usr1001/page", None, Some(&cookie)).await;
     assert_eq!(page.status(), StatusCode::OK);
-    let csrf = token(&body_text(page).await, "/accounts");
+    let html = body_text(page).await;
+    let csrf = token(&html, "/usr/usr1001/create-account");
     let form = format!(
         "username=report-reader&password=reader-password&email=reader%40example.test&chat=on&csrf={csrf}"
     );
     assert_eq!(
-        send(app.clone(), "/accounts", Some(&form), Some(&cookie))
-            .await
-            .status(),
+        send(
+            app.clone(),
+            "/usr/usr1001/create-account",
+            Some(&form),
+            Some(&cookie)
+        )
+        .await
+        .status(),
         StatusCode::SEE_OTHER
     );
     let viewer: String =
@@ -70,7 +75,7 @@ async fn usr1001_integration_001_report_access_follows_viewer_acl_in_one_snapsho
             .fetch_one(&pool)
             .await
             .unwrap();
-    let path = format!("/accounts/viewer-report-access?id={viewer}");
+    let path = format!("/usr/usr1001/page/viewer-report-access?id={viewer}");
     assert_eq!(
         send(app.clone(), &path, None, None).await.status(),
         StatusCode::UNAUTHORIZED
@@ -120,7 +125,7 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
         .execute(&pool)
         .await
         .unwrap();
-    let app = password_login::build(IngestState {
+    let app = analytics_features::routes(IngestState {
         pool: pool.clone(),
         tokens: Arc::new(IngestTokens {
             chat: "chat-fixture".into(),
@@ -129,7 +134,7 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
     });
     let login = send(
         app.clone(),
-        "/login",
+        "/sso/sso1001/create-session",
         Some("username=admin&password=lesson-password"),
         None,
     )
@@ -142,7 +147,7 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
         let response = app
             .clone()
             .oneshot(
-                axum::http::Request::delete("/accounts")
+                axum::http::Request::delete("/usr/usr1001/create-account")
                     .header(header::COOKIE, &cookie)
                     .body(axum::body::Body::empty())
                     .unwrap(),
@@ -152,16 +157,17 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
         assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
     }
 
-    let page = send(app.clone(), "/accounts/new", None, Some(&cookie)).await;
+    let page = send(app.clone(), "/usr/usr1001/page", None, Some(&cookie)).await;
     assert_eq!(page.status(), StatusCode::OK);
-    let csrf = token(&body_text(page).await, "/accounts");
+    let html = body_text(page).await;
+    let csrf = token(&html, "/usr/usr1001/create-account");
     let form = format!(
         "username=reader&password=reader-password&email=reader%40example.test&chat=on&csrf={csrf}"
     );
     assert_eq!(
         send(
             app.clone(),
-            "/accounts",
+            "/usr/usr1001/create-account",
             Some(&form.replace(&csrf, "wrong")),
             Some(&cookie)
         )
@@ -169,11 +175,17 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
         .status(),
         StatusCode::FORBIDDEN
     );
-    let created = send(app.clone(), "/accounts", Some(&form), Some(&cookie)).await;
+    let created = send(
+        app.clone(),
+        "/usr/usr1001/create-account",
+        Some(&form),
+        Some(&cookie),
+    )
+    .await;
     assert_eq!(created.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         created.headers()[header::LOCATION],
-        "/accounts/new?created=1"
+        "/usr/usr1001/page?created=1"
     );
     let encoded: String =
         sqlx::query_scalar("SELECT user_pd FROM uac_user WHERE user_acnt='reader'")
@@ -183,15 +195,20 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
     assert!(encoded.starts_with("$argon2"));
     assert!(!encoded.contains("reader-password"));
     assert_eq!(
-        send(app.clone(), "/accounts", Some(&form), Some(&cookie))
-            .await
-            .status(),
+        send(
+            app.clone(),
+            "/usr/usr1001/create-account",
+            Some(&form),
+            Some(&cookie)
+        )
+        .await
+        .status(),
         StatusCode::CONFLICT
     );
     assert_eq!(
         send(
             app.clone(),
-            "/accounts",
+            "/usr/usr1001/create-account",
             Some(&form.replace("username=reader", "username=reader2")),
             Some(&cookie)
         )
@@ -206,18 +223,18 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
     assert_eq!(orphan, 0);
     let login = send(
         app.clone(),
-        "/login",
+        "/sso/sso1001/create-session",
         Some("username=reader&password=reader-password"),
         None,
     )
     .await;
     assert_eq!(login.status(), StatusCode::SEE_OTHER);
-    assert_eq!(login.headers()[header::LOCATION], "/change-password");
+    assert_eq!(login.headers()[header::LOCATION], "/sso/sso1002/page");
     let reader = response_cookie(&login);
     assert_eq!(
         send(
             app.clone(),
-            "/api/v1/events/web_chat/summary",
+            "/rpt/rpt1001/read-summary/web_chat",
             None,
             Some(&reader)
         )
@@ -225,12 +242,12 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
         .status(),
         StatusCode::FORBIDDEN
     );
-    let page = body_text(send(app.clone(), "/change-password", None, Some(&reader)).await).await;
-    let csrf = token(&page, "/change-password");
-    let changed=send(app.clone(),"/change-password",Some(&format!("current_password=reader-password&new_password=changed-password&confirm_password=changed-password&email=reader%40example.test&csrf={csrf}")),Some(&reader)).await;
+    let page = body_text(send(app.clone(), "/sso/sso1002/page", None, Some(&reader)).await).await;
+    let csrf = token(&page, "/sso/sso1002/update-password");
+    let changed=send(app.clone(),"/sso/sso1002/update-password",Some(&format!("current_password=reader-password&new_password=changed-password&confirm_password=changed-password&email=reader%40example.test&csrf={csrf}")),Some(&reader)).await;
     assert_eq!(changed.status(), StatusCode::SEE_OTHER);
     assert_eq!(
-        send(app.clone(), "/dashboard", None, Some(&reader))
+        send(app.clone(), "/rpt/rpt1001/page", None, Some(&reader))
             .await
             .status(),
         StatusCode::SEE_OTHER
@@ -238,17 +255,17 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
     let reader = response_cookie(
         &send(
             app.clone(),
-            "/login",
+            "/sso/sso1001/create-session",
             Some("username=reader&password=changed-password"),
             None,
         )
         .await,
     );
     for path in [
-        "/dashboard?source=web_chat",
-        "/api/v1/events/web_chat/summary",
-        "/api/v1/events/web_chat/summary/chat.message.persisted",
-        "/api/v1/events/web_chat/export.csv",
+        "/rpt/rpt1001/page?source=web_chat",
+        "/rpt/rpt1001/read-summary/web_chat",
+        "/rpt/rpt1001/read-event-summary/web_chat/chat.message.persisted",
+        "/rpt/rpt1001/export-summary/web_chat",
     ] {
         assert_eq!(
             send(app.clone(), path, None, Some(&reader)).await.status(),
@@ -257,11 +274,11 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
         );
     }
     for path in [
-        "/dashboard?source=desktop_pet",
-        "/api/v1/events/desktop_pet/summary",
-        "/api/v1/events/desktop_pet/summary/pet.sleep",
-        "/api/v1/events/desktop_pet/export.csv",
-        "/accounts/new",
+        "/rpt/rpt1001/page?source=desktop_pet",
+        "/rpt/rpt1001/read-summary/desktop_pet",
+        "/rpt/rpt1001/read-event-summary/desktop_pet/pet.sleep",
+        "/rpt/rpt1001/export-summary/desktop_pet",
+        "/usr/usr1001/page",
     ] {
         assert_eq!(
             send(app.clone(), path, None, Some(&reader)).await.status(),
@@ -270,13 +287,13 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
         );
     }
     let csrf = token(
-        &body_text(send(app.clone(), "/change-password", None, Some(&reader)).await).await,
-        "/logout",
+        &body_text(send(app.clone(), "/sso/sso1002/page", None, Some(&reader)).await).await,
+        "/sso/sso1001/delete-session",
     );
     assert_eq!(
         send(
             app.clone(),
-            "/accounts",
+            "/usr/usr1001/create-account",
             Some(&format!(
                 "username=evil&password=evil-password&email=evil%40example.test&chat=on&csrf={csrf}"
             )),
@@ -295,7 +312,7 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
     assert_eq!(
         send(
             app.clone(),
-            "/api/v1/events/web_chat/export.csv",
+            "/rpt/rpt1001/export-summary/web_chat",
             None,
             Some(&reader)
         )
@@ -306,7 +323,7 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
     // 僅有 Pet 來源權限的檢視者，重新登入後也能進入預設報表。
     sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) SELECT id,'analytics-pet','allow',now() FROM uac_user WHERE user_acnt='reader'")
         .execute(&pool).await.unwrap();
-    let page = send(app.clone(), "/dashboard", None, Some(&reader)).await;
+    let page = send(app.clone(), "/rpt/rpt1001/page", None, Some(&reader)).await;
     assert_eq!(page.status(), StatusCode::OK);
     let html = body_text(page).await;
     assert!(html.contains("Pet 全部事件類型"));
@@ -315,9 +332,13 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
     assert!(!html.contains("value=\"web_chat\""));
     // 使用者個別新增的授權，可以提供角色原本不含的能力。
     sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) SELECT id,'analytics-accounts','allow',now() FROM uac_user WHERE user_acnt='reader'").execute(&pool).await.unwrap();
-    let delegated = send(app.clone(), "/accounts/new", None, Some(&reader)).await;
+    let delegated = send(app.clone(), "/usr/usr1001/page", None, Some(&reader)).await;
     assert_eq!(delegated.status(), StatusCode::OK);
-    assert!(!body_text(delegated).await.contains("action=\"/accounts\""));
+    assert!(
+        !body_text(delegated)
+            .await
+            .contains("action=\"/usr/usr1001/create-account\"")
+    );
     // 即使畫面隱藏新增入口，偽造的直接請求仍須被伺服器拒絕。
     use sha2::Digest;
     use sha2::Sha256;
@@ -327,7 +348,7 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
         .map(|b| format!("{b:02x}"))
         .collect();
     // 允許頁面不代表同時允許該頁的新增操作。
-    let denied=send(app.clone(),"/accounts",Some(&format!("username=pageonly&password=pageonly-password&email=pageonly%40example.test&pet=on&csrf={csrf}")),Some(&reader)).await;
+    let denied=send(app.clone(),"/usr/usr1001/create-account",Some(&format!("username=pageonly&password=pageonly-password&email=pageonly%40example.test&pet=on&csrf={csrf}")),Some(&reader)).await;
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM uac_user WHERE user_acnt='pageonly'")
         .fetch_one(&pool)
@@ -335,20 +356,20 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
         .unwrap();
     assert_eq!(count, 0);
     sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) SELECT id,'analytics-accounts-create','allow',now() FROM uac_user WHERE user_acnt='reader'").execute(&pool).await.unwrap();
-    let created=send(app.clone(),"/accounts",Some(&format!("username=delegated&password=delegated-password&email=delegated%40example.test&pet=on&csrf={csrf}")),Some(&reader)).await;
+    let created=send(app.clone(),"/usr/usr1001/create-account",Some(&format!("username=delegated&password=delegated-password&email=delegated%40example.test&pet=on&csrf={csrf}")),Some(&reader)).await;
     assert_eq!(created.status(), StatusCode::SEE_OTHER);
     sqlx::query("UPDATE uac_user_acl SET acl_filter='deny' WHERE acl_id='analytics-accounts' AND user_id=(SELECT id FROM uac_user WHERE user_acnt='reader')").execute(&pool).await.unwrap();
     assert_eq!(
-        send(app.clone(), "/accounts/new", None, Some(&reader))
+        send(app.clone(), "/usr/usr1001/page", None, Some(&reader))
             .await
             .status(),
         StatusCode::FORBIDDEN
     );
-    assert_eq!(send(app.clone(),"/accounts",Some(&format!("username=denied&password=denied-password&email=denied%40example.test&pet=on&csrf={csrf}")),Some(&reader)).await.status(),StatusCode::FORBIDDEN);
+    assert_eq!(send(app.clone(),"/usr/usr1001/create-account",Some(&format!("username=denied&password=denied-password&email=denied%40example.test&pet=on&csrf={csrf}")),Some(&reader)).await.status(),StatusCode::FORBIDDEN);
     // 頁面權限來自角色與存取控制清單，與來源授權分開判斷。
     sqlx::query("DELETE FROM uac_role_acl WHERE role_id='analytics-viewer' AND acl_id='analytics-dashboard'").execute(&pool).await.unwrap();
     assert_eq!(
-        send(app.clone(), "/dashboard", None, Some(&reader))
+        send(app.clone(), "/rpt/rpt1001/page", None, Some(&reader))
             .await
             .status(),
         StatusCode::FORBIDDEN
@@ -356,7 +377,7 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
     assert_eq!(
         send(
             app.clone(),
-            "/api/v1/events/desktop_pet/summary",
+            "/rpt/rpt1001/read-summary/desktop_pet",
             None,
             Some(&reader)
         )
@@ -367,7 +388,7 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
     sqlx::query("INSERT INTO uac_role_acl(role_id,acl_id,created_at) VALUES('analytics-viewer','analytics-dashboard',now())").execute(&pool).await.unwrap();
     sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) SELECT id,'analytics-dashboard','deny',now() FROM uac_user WHERE user_acnt='reader'").execute(&pool).await.unwrap();
     assert_eq!(
-        send(app.clone(), "/dashboard", None, Some(&reader))
+        send(app.clone(), "/rpt/rpt1001/page", None, Some(&reader))
             .await
             .status(),
         StatusCode::FORBIDDEN
@@ -379,7 +400,7 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
     assert_eq!(
         send(
             app.clone(),
-            "/api/v1/events/desktop_pet/summary",
+            "/rpt/rpt1001/read-summary/desktop_pet",
             None,
             Some(&reader)
         )
@@ -394,7 +415,7 @@ async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_sessio
     assert_eq!(
         send(
             app.clone(),
-            "/api/v1/events/web_chat/summary",
+            "/rpt/rpt1001/read-summary/web_chat",
             None,
             Some(&cookie)
         )

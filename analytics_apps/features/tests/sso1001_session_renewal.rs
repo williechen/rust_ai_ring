@@ -49,7 +49,7 @@ async fn rejected_csrf_preserves_database_expiry_and_cookie(pool: PgPool) {
     let (_, _, before) = fixture(&pool).await;
     let response = send(
         support::app(pool.clone(), "chat", "pet"),
-        "/settings/session",
+        "/sam/sam1001/update-session-settings",
         Some("idle_seconds=300&csrf=wrong"),
         Some(&cookie()),
     )
@@ -66,7 +66,7 @@ async fn denied_page_preserves_database_expiry_and_cookie(pool: PgPool) {
         .execute(&pool).await.unwrap();
     let response = send(
         support::app(pool.clone(), "chat", "pet"),
-        "/dashboard",
+        "/rpt/rpt1001/page",
         None,
         Some(&cookie()),
     )
@@ -81,7 +81,7 @@ async fn invalid_page_preserves_database_expiry_and_cookie(pool: PgPool) {
     let (_, _, before) = fixture(&pool).await;
     let response = send(
         support::app(pool.clone(), "chat", "pet"),
-        "/dashboard?page=0",
+        "/rpt/rpt1001/page?page=0",
         None,
         Some(&cookie()),
     )
@@ -100,7 +100,7 @@ async fn query_failure_preserves_database_expiry_and_cookie(pool: PgPool) {
         .unwrap();
     let response = send(
         support::app(pool.clone(), "chat", "pet"),
-        "/dashboard",
+        "/rpt/rpt1001/page",
         None,
         Some(&cookie()),
     )
@@ -119,7 +119,7 @@ async fn successful_page_renews_once_with_matching_database_and_cookie_ttl(pool:
         .execute(&pool).await.unwrap();
     let response = send(
         support::app(pool.clone(), "chat", "pet"),
-        "/dashboard",
+        "/rpt/rpt1001/page",
         None,
         Some(&cookie()),
     )

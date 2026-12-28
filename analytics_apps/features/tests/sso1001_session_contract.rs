@@ -2,7 +2,6 @@
 use analytics_features::evi::evi1001::api_router::ingestion::IngestState;
 use analytics_features::evi::evi1001::api_router::ingestion::IngestTokens;
 use analytics_features::sso::sso1001::api_router::bootstrap;
-use analytics_features::sso::sso1001::api_router::login as password_login;
 use axum::body::Body;
 use axum::http::Request;
 use axum::http::StatusCode;
@@ -15,7 +14,7 @@ async fn first_admin_login_has_persistent_restricted_session(pool: sqlx::PgPool)
     bootstrap::initialize(&pool, "lesson-test-password".into())
         .await
         .unwrap();
-    let app = password_login::build(IngestState {
+    let app = analytics_features::routes(IngestState {
         pool: pool.clone(),
         tokens: Arc::new(IngestTokens {
             chat: "test-chat".into(),
@@ -25,7 +24,7 @@ async fn first_admin_login_has_persistent_restricted_session(pool: sqlx::PgPool)
     let login = app
         .clone()
         .oneshot(
-            Request::post("/login")
+            Request::post("/sso/sso1001/create-session")
                 .header(header::ORIGIN, "http://127.0.0.1:3100")
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
                 .body(Body::from("username=admin&password=lesson-test-password"))
@@ -34,7 +33,7 @@ async fn first_admin_login_has_persistent_restricted_session(pool: sqlx::PgPool)
         .await
         .unwrap();
     assert_eq!(login.status(), StatusCode::SEE_OTHER);
-    assert_eq!(login.headers()[header::LOCATION], "/change-password");
+    assert_eq!(login.headers()[header::LOCATION], "/sso/sso1002/page");
     let cookie = login.headers()[header::SET_COOKIE]
         .to_str()
         .unwrap()
@@ -50,7 +49,7 @@ async fn first_admin_login_has_persistent_restricted_session(pool: sqlx::PgPool)
     let change = app
         .clone()
         .oneshot(
-            Request::get("/change-password")
+            Request::get("/sso/sso1002/page")
                 .header(header::COOKIE, &cookie)
                 .body(Body::empty())
                 .unwrap(),
@@ -60,7 +59,7 @@ async fn first_admin_login_has_persistent_restricted_session(pool: sqlx::PgPool)
     assert_eq!(change.status(), StatusCode::OK);
     let dashboard = app
         .oneshot(
-            Request::get("/dashboard")
+            Request::get("/rpt/rpt1001/page")
                 .header(header::COOKIE, &cookie)
                 .body(Body::empty())
                 .unwrap(),
@@ -68,5 +67,5 @@ async fn first_admin_login_has_persistent_restricted_session(pool: sqlx::PgPool)
         .await
         .unwrap();
     assert_eq!(dashboard.status(), StatusCode::SEE_OTHER);
-    assert_eq!(dashboard.headers()[header::LOCATION], "/change-password");
+    assert_eq!(dashboard.headers()[header::LOCATION], "/sso/sso1002/page");
 }
