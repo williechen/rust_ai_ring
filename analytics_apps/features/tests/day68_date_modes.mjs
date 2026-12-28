@@ -41,21 +41,24 @@ try {
     browser = await chromium.launch({ headless: true, executablePath: "/home/willie/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome" });
     const p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     async function login(pass, target) {
-        await p.goto(base + "/login");
+        await p.goto(base + "/sso/sso1001/page");
         await p.locator("[name=username]").fill("admin");
         await p.locator("[name=password]").fill(pass);
         await Promise.all([p.waitForURL(base + target), p.getByRole("button", { name: "登入", exact: true }).click()]);
     }
-    await login("admin", "/change-password");
+    await login("admin", "/sso/sso1002/page");
     for (const [k, v] of Object.entries({
         current_password: "admin",
         new_password: "Synthetic-open-dates",
         confirm_password: "Synthetic-open-dates",
         email: "dates@example.test",
     }))
-        await p.locator(`form[action="/change-password"] [name=${k}]`).fill(v);
-    await Promise.all([p.waitForURL(base + "/login"), p.locator('form[action="/change-password"] button[type=submit]').click()]);
-    await login("Synthetic-open-dates", "/dashboard");
+        await p.locator(`form[action="/sso/sso1002/update-password"] [name=${k}]`).fill(v);
+    await Promise.all([
+        p.waitForURL(base + "/sso/sso1001/page"),
+        p.locator('form[action="/sso/sso1002/update-password"] button[type=submit]').click(),
+    ]);
+    await login("Synthetic-open-dates", "/rpt/rpt1001/page");
     for (const [source, time] of [
         ["web_chat", "2026-01-01T00:00:00Z"],
         ["web_chat", "2026-02-10T00:00:00Z"],
@@ -67,7 +70,7 @@ try {
         if (time) data.occurred_at = time;
         assert.equal(
             (
-                await fetch(base + "/api/v1/events", {
+                await fetch(base + "/evi/evi1001/create-event", {
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
@@ -80,7 +83,7 @@ try {
         );
     }
     async function check(start, end, total, label) {
-        const url = base + "/dashboard?source=web_chat&event_type=MeSsAgE&page_size=25&start=" + start + "&end=" + end;
+        const url = base + "/rpt/rpt1001/page?source=web_chat&event_type=MeSsAgE&page_size=25&start=" + start + "&end=" + end;
         const r = await p.goto(url);
         assert.equal(r.status(), 200);
         assert.equal(await p.locator("#report-start").inputValue(), start);
@@ -98,7 +101,7 @@ try {
             total,
         );
         assert.match(await p.locator(".daily-warning").innerText(), /1 筆缺少發生時間/);
-        const summaryCSV = await p.request.get(base + "/api/v1/events/web_chat/export.csv?event_type=MeSsAgE&start=" + start + "&end=" + end);
+        const summaryCSV = await p.request.get(base + "/rpt/rpt1001/export-summary/web_chat?event_type=MeSsAgE&start=" + start + "&end=" + end);
         assert.equal(summaryCSV.status(), 200);
         const summaryLines = (await summaryCSV.text()).trim().split("\n").slice(1);
         assert.equal(
@@ -117,7 +120,7 @@ try {
     const sql = (q) => execFileSync("/usr/lib/postgresql/18/bin/psql", [dburl, "-v", "ON_ERROR_STOP=1", "-c", q]);
     sql("ALTER TABLE product_events RENAME TO fixture_hidden_events");
     try {
-        const failed = await p.goto(base + "/dashboard?source=web_chat&event_type=MeSsAgE&page_size=25&range=week");
+        const failed = await p.goto(base + "/rpt/rpt1001/page?source=web_chat&event_type=MeSsAgE&page_size=25&range=week");
         assert.equal(failed.status(), 503);
         assert((await p.getByRole("link", { name: "重試查詢", exact: true }).getAttribute("href")).includes("range=week"));
     } finally {
