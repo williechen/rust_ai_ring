@@ -10,16 +10,16 @@ pub(super) fn catalog(raw: &str, rows: Vec<PermissionDefinition>, keyword: &str)
         StatusCode::OK,
         "管理權限定義",
         view! {
-            <a href="/admin/roles">"管理角色"</a>
+             <a href="/acl/acl1001/page/roles">"管理角色"</a>
             {admin_web::logout_form(raw)}
-            <form method="get" action="/admin/permissions">
+             <form method="get" action="/acl/acl1001/page">
                 <label>"權限關鍵字"
                     <input type="search"
                         name="q"
                         value=keyword.to_owned()/>
                 </label>
                 <button type="submit">"搜尋"</button>
-                <a href="/admin/permissions">"清除搜尋"</a>
+                <a href="/acl/acl1001/page">"清除搜尋"</a>
             </form>
             {empty.then(|| view! { <p role="status">"沒有符合的權限定義。"</p> })}
             <table id="permission-catalog">
@@ -48,7 +48,7 @@ pub(super) fn role_grants(raw: &str, role: &str, rows: Vec<PermissionDefinition>
         StatusCode::OK,
         "角色授權明細",
         view! {
-            <a href="/admin/roles">"返回管理角色"</a>
+             <a href="/acl/acl1001/page/roles">"返回管理角色"</a>
             {admin_web::logout_form(raw)}
             <h1>{role.to_owned()}</h1>
             <p>"只列啟用中的直接授權；實際可用操作另依有效權限判定。"</p>
@@ -80,7 +80,7 @@ mod catalog_search_tests {
     async fn acl1001_unit_001_permission_catalog_exposes_keyword_search() {
         let rows = [
             ("讀取報表", "page", "/Reports"),
-            ("角色管理", "action", "/admin/roles"),
+            ("角色管理", "action", "/acl/acl1001/page/roles"),
         ]
         .into_iter()
         .map(|(name, kind, path)| super::PermissionDefinition {
@@ -93,7 +93,7 @@ mod catalog_search_tests {
         let body = super::catalog("fixture", rows, "REPORTS").into_body();
         let body = axum::body::to_bytes(body, 64 * 1024).await.unwrap();
         let html = String::from_utf8_lossy(&body);
-        assert!(html.contains(r#"action="/admin/permissions""#));
+        assert!(html.contains(r#"action="/acl/acl1001/page""#));
         assert!(html.contains(r#"name="q""#));
         assert!(html.contains(r#"value="REPORTS""#));
         assert!(html.contains("讀取報表"));
@@ -110,7 +110,7 @@ pub(super) fn role_members(raw: &str, role: String, members: Vec<String>) -> Res
         StatusCode::OK,
         "角色成員",
         view! {
-            <a href="/admin/roles">"回到管理角色"</a>
+             <a href="/acl/acl1001/page/roles">"回到管理角色"</a>
             {admin_web::logout_form(raw)}
             <h2>{role}</h2>
             {empty.then(|| view!{ <p role="status">"此角色尚無指派帳號"</p> })}

@@ -18,9 +18,30 @@ use axum::response::Response;
 use axum::routing::get;
 use shared::auth::token_digest;
 use sqlx::SqlitePool;
+use std::sync::Arc;
+
+use crate::mbr::mbr2002::api_dto::ProfileUpdate;
+use crate::mbr::mbr2002::api_service::profile::{self as profile_service, ProfileError};
+use crate::mbr::mbr2002::sql_mapper::ProfileStore;
 pub const ROOM: &str = "member-room-create";
-pub const PROFILE: &str = "member-profile-update";
+pub const PROFILE: &str = profile_service::ACTION;
 pub const PASSWORD: &str = "member-password-update";
+
+#[derive(Clone)]
+struct ProfileState {
+    pool: SqlitePool,
+    store: Arc<dyn ProfileStore>,
+}
+
+fn profile_status(error: ProfileError) -> StatusCode {
+    match error {
+        ProfileError::Unauthorized => StatusCode::UNAUTHORIZED,
+        ProfileError::Forbidden => StatusCode::FORBIDDEN,
+        ProfileError::InvalidInput => StatusCode::UNPROCESSABLE_ENTITY,
+        ProfileError::Conflict => StatusCode::CONFLICT,
+        ProfileError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
 
 fn db_error(e: sqlx::Error) -> StatusCode {
     match e {
@@ -89,33 +110,51 @@ async fn transaction_user(
     }
     Ok((id, hash))
 }
-pub fn routes(pool: SqlitePool) -> Router {
+
+pub fn routes(pool: SqlitePool, store: Arc<dyn ProfileStore>) -> Router {
+    let profile = Router::new()
+        .route("/page/profile", get(profile_page))
+        .route("/update-profile", axum::routing::post(profile))
+        .with_state(ProfileState {
+            pool: pool.clone(),
+            store,
+        });
     Router::new()
-        .route("/api/member-capabilities", get(capabilities))
-        .route("/account/profile", get(profile_page).post(profile))
-        .route("/account/password", get(password_page).post(password))
+        .route("/read-capabilities", get(capabilities))
+        .with_state(pool)
+        .merge(profile)
         .route_layer(axum::middleware::from_fn(reject_target_query))
         .layer(DefaultBodyLimit::max(4096))
+}
+
+/// SSO2002 的密碼操作沿用會員工作階段，路由尾段由功能碼 Router 管理。
+pub fn password_routes(pool: SqlitePool) -> Router {
+    Router::new()
+        .route("/page", get(password_page))
+        .route("/update-password", axum::routing::post(password))
         .with_state(pool)
+        .route_layer(axum::middleware::from_fn(reject_target_query))
+        .layer(DefaultBodyLimit::max(4096))
 }
 
 async fn profile_page(
-    State(pool): State<SqlitePool>,
+    State(state): State<ProfileState>,
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
-    let user = require_action(&pool, &headers, PROFILE).await?;
-    let (name, email) = crate::mbr::mbr2002::sql_service::member_profile::read(&pool, &user)
+    let digest = token_digest(&raw(&headers)?);
+    let saved = profile_service::read(state.store.as_ref(), &digest)
         .await
-        .map_err(db_error)?;
+        .map_err(profile_status)?;
     let html = crate::mbr::mbr2002::web_ui::implementation::render_profile_values(
         csrf(&headers, "member-profile")?,
-        name,
-        email,
+        saved.display_name,
+        saved.email,
         String::new(),
     );
     // 授權完成後才延長同一 Session，拒絕的請求不能續期。
     let cookie =
-        crate::sso::sso2001::api_router::session::renew_member_cookie(&pool, &headers).await?;
+        crate::sso::sso2001::api_router::session::renew_member_cookie(&state.pool, &headers)
+            .await?;
     Ok((
         [
             (header::CACHE_CONTROL, "no-store"),
@@ -169,67 +208,60 @@ fn profile_feedback(
 }
 
 async fn profile(
-    State(pool): State<SqlitePool>,
+    State(state): State<ProfileState>,
     headers: HeaderMap,
     Form(form): Form<Profile>,
 ) -> Result<Response, StatusCode> {
-    require_action(&pool, &headers, PROFILE).await?;
+    let digest = token_digest(&raw(&headers)?);
+    profile_service::read(state.store.as_ref(), &digest)
+        .await
+        .map_err(profile_status)?;
     verify_csrf(&headers, "member-profile", &form.csrf)?;
-    let name = form.display_name.trim();
-    let email = form.email.trim().to_ascii_lowercase();
-    let parts: Vec<_> = email.split('@').collect();
-    if !(1..=32).contains(&name.chars().count())
-        || name.chars().any(char::is_control)
-        || !email.is_ascii()
-        || email.len() > 254
-        || email
-            .bytes()
-            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
-        || parts.len() != 2
-        || parts[0].is_empty()
-        || !parts[1].contains('.')
-        || parts[1].starts_with('.')
-        || parts[1].ends_with('.')
-    {
-        return profile_feedback(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            &headers,
-            &form,
-            "請檢查顯示名稱與 Email 格式",
-        );
-    }
-    let mut tx = pool.begin().await.map_err(db_error)?;
-    let (id, _) = transaction_user(&mut tx, &headers, PROFILE).await?;
-    let updated = sqlx::query(
-        "UPDATE mbr_user SET user_name=?1,user_email=?2,updated_at=CURRENT_TIMESTAMP WHERE id=?3",
+
+    let saved = match profile_service::update(
+        state.store.as_ref(),
+        &digest,
+        ProfileUpdate {
+            display_name: form.display_name.clone(),
+            email: form.email.clone(),
+        },
     )
-    .bind(name)
-    .bind(&email)
-    .bind(id)
-    .execute(&mut *tx)
-    .await;
-    if let Err(error) = updated {
-        let status = db_error(error);
-        tx.rollback().await.map_err(db_error)?;
-        return profile_feedback(
-            status,
-            &headers,
-            &form,
-            if status == StatusCode::CONFLICT {
-                "這個 Email 已被使用，請換一個後再儲存"
-            } else {
-                "暫時無法儲存，輸入已保留，請稍後重試"
-            },
-        );
-    }
-    tx.commit().await.map_err(db_error)?;
+    .await
+    {
+        Ok(saved) => saved,
+        Err(ProfileError::InvalidInput) => {
+            return profile_feedback(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &headers,
+                &form,
+                "請檢查顯示名稱與 Email 格式",
+            );
+        }
+        Err(ProfileError::Conflict) => {
+            return profile_feedback(
+                StatusCode::CONFLICT,
+                &headers,
+                &form,
+                "這個 Email 已被使用，請換一個後再儲存",
+            );
+        }
+        Err(ProfileError::Unavailable) => {
+            return profile_feedback(
+                StatusCode::SERVICE_UNAVAILABLE,
+                &headers,
+                &form,
+                "暫時無法儲存，輸入已保留，請稍後重試",
+            );
+        }
+        Err(error) => return Err(profile_status(error)),
+    };
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Html(
             crate::mbr::mbr2002::web_ui::implementation::render_profile_values(
                 csrf(&headers, "member-profile")?,
-                name.to_owned(),
-                email.to_owned(),
+                saved.display_name,
+                saved.email,
                 "本人資料已儲存".to_owned(),
             ),
         ),
@@ -311,7 +343,7 @@ async fn password(
             ),
             (header::CACHE_CONTROL, "no-store"),
         ],
-        Redirect::to("/signin"),
+        Redirect::to("/sso/sso2001/page"),
     )
         .into_response())
 }
@@ -328,7 +360,8 @@ pub async fn account_markup(
         .await
         .map_err(db_error)?;
     if !allowed(pool, &user, ROOM).await? || initial {
-        if let Some(start) = html.find("<form method=\"post\" action=\"/account/rooms\"") {
+        if let Some(start) = html.find("<form method=\"post\" action=\"/rom/rom2001/create-room\"")
+        {
             if let Some(end) = html[start..].find("</form>") {
                 html.replace_range(start..start + end + 7, "");
             }
@@ -336,11 +369,11 @@ pub async fn account_markup(
     }
     let mut links = String::new();
     if !initial {
-        links.push_str("<a href=\"/account/owned-rooms\">我管理的房間</a>");
+        links.push_str("<a href=\"/mbr/mbr2002/page/owned-rooms\">我管理的房間</a>");
     }
     for (action, path, label) in [
-        (PROFILE, "/account/profile", "修改本人資料"),
-        (PASSWORD, "/account/password", "修改本人密碼"),
+        (PROFILE, "/mbr/mbr2002/page/profile", "修改本人資料"),
+        (PASSWORD, "/sso/sso2002/page", "修改本人密碼"),
     ] {
         if allowed(pool, &user, action).await? && (!initial || action == PASSWORD) {
             links.push_str(&format!("<a href=\"{path}\">{label}</a>"));

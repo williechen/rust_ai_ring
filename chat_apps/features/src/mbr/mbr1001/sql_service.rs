@@ -50,7 +50,7 @@ impl SqliteMemberList {
         if identity.restricted {
             return Ok(ReadMembers::PasswordRequired);
         }
-        if !admin_access::allows(&mut tx, &identity.id, "/admin/members", "read").await? {
+        if !admin_access::allows(&mut tx, &identity.id, "/mbr/mbr1001/page", "read").await? {
             return Ok(ReadMembers::Forbidden);
         }
         let rows = sqlx::query_as::<_, MemberRow>(
@@ -79,7 +79,7 @@ impl SqliteMemberList {
         if actor.restricted {
             return Ok(Inspection::PasswordRequired);
         }
-        if !admin_access::allows(&mut tx, &actor.id, "/admin/members", "read").await? {
+        if !admin_access::allows(&mut tx, &actor.id, "/mbr/mbr1001/page", "read").await? {
             return Ok(Inspection::Forbidden);
         }
         let member=sqlx::query_as("SELECT id,user_acnt AS account,user_status AS status,CAST(created_at AS TEXT) AS joined FROM mbr_user WHERE id=?")
@@ -108,7 +108,7 @@ impl SqliteMemberList {
         if actor.restricted {
             return Ok(Inspection::PasswordRequired);
         }
-        if !admin_access::allows(&mut tx, &actor.id, "/admin/members", "read").await? {
+        if !admin_access::allows(&mut tx, &actor.id, "/mbr/mbr1001/page", "read").await? {
             return Ok(Inspection::Forbidden);
         }
         let account: Option<String> =

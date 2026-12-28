@@ -53,9 +53,8 @@ impl AdminPolicy {
 
     pub(crate) fn set_cookie(&self, res: &mut Response, token: &str, seconds: i64) {
         let secure = if self.secure { "; Secure" } else { "" };
-        let value = format!(
-            "{COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/admin; Max-Age={seconds}{secure}"
-        );
+        let value =
+            format!("{COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={seconds}{secure}");
         res.headers_mut().insert(
             header::SET_COOKIE,
             HeaderValue::from_str(&value).expect("Cookie 由伺服器構造"),
@@ -121,13 +120,13 @@ pub(crate) fn notice(status: StatusCode, title: &'static str) -> Response {
     page(
         status,
         title,
-        view! { <a href="/admin/login">"管理登入"</a> },
+        view! { <a href="/sso/sso1001/page">"管理登入"</a> },
     )
 }
 
 pub(crate) fn logout_form(raw: &str) -> impl IntoView {
     view! {
-        <form method="post" action="/admin/logout">
+        <form method="post" action="/sso/sso1001/delete-session">
             <input type="hidden" name="csrf" value=csrf("logout",raw)/>
             <button type="submit">"管理端登出"</button>
         </form>

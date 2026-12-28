@@ -84,7 +84,7 @@ pub fn App() -> impl IntoView {
         <Router>
             <header class="site-header">
                 <div class="site-header-inner">
-                    <a class="site-brand" href="/" rel="external">
+                     <a class="site-brand" href="/rdi/rdi2001/page" rel="external">
                         <span class="site-mark" aria-hidden="true">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.7-3.3a7.5 7.5 0 1 1 13.3-4.2Z" />
@@ -100,9 +100,9 @@ pub fn App() -> impl IntoView {
                 <Routes fallback=|| view!{
                     <crate::rdi::rdi2001::web_ui::missing::MissingPage/>
                 }>
-                    <Route path=path!("/") view=HomePage />
-                    <Route path=path!("/room/:room_id") view=RoomPage />
-                    <Route path=path!("/signin") view=SignInPage />
+                    <Route path=path!("/rdi/rdi2001/page") view=HomePage />
+                    <Route path=path!("/msg/msg2001/page/:room_id") view=RoomPage />
+                    <Route path=path!("/sso/sso2001/page") view=SignInPage />
                 </Routes>
             </main>
         </Router>
@@ -156,13 +156,13 @@ fn AuthNavigation(
     // 導覽節點保持固定，登入狀態只更新文字、連結及登出區域。
     view! {
         <nav aria-label="主要導覽">
-            <a href="/" rel="external">"聊天室"</a>
-            <a href="/admin/login" rel="external">"系統管理"</a>
+            <a href="/rdi/rdi2001/page" rel="external">"聊天室"</a>
+            <a href="/sso/sso1001/page" rel="external">"系統管理"</a>
             <a class="site-session" href=move || session_entry_display(state.get()).0 rel="external">
                 {move || session_entry_display(state.get()).1}
             </a>
             <Show when=move || state.get() == SessionEntry::SignedIn && logout_csrf.with(Option::is_some)>
-                <form method="post" action="/logout">
+                <form method="post" action="/sso/sso2001/delete-session">
                     <input type="hidden" name="csrf" value=move || logout_csrf.get().unwrap_or_default()/>
                     <button type="submit">"登出"</button>
                 </form>
@@ -318,7 +318,7 @@ pub(crate) fn RoomList() -> impl IntoView {
                             }else{
                                 None
                             }
-                            href=format!("/room/{}",room.id)>
+                            href=format!("/msg/msg2001/page/{}",room.id)>
                             {room.name}
                         </a>
                         <span class="room-online">
@@ -359,7 +359,7 @@ mod account_tests {
             "<房名>".into(),
             None,
         );
-        assert!(html.contains("action=\"/account/rooms\""));
+        assert!(html.contains("action=\"/rom/rom2001/create-room\""));
         assert!(html.contains("name=\"name\""));
         assert!(html.contains("name=\"csrf\" value=\"create-token\""));
         assert!(html.contains("&lt;失敗&gt;"));
@@ -494,14 +494,17 @@ mod home_entry_tests {
     #[test]
     fn entry_does_not_claim_manage_without_confirmed_session() {
         assert_eq!(session_entry_display(SessionEntry::Checking).1, "登入");
-        assert_eq!(session_entry_display(SessionEntry::SignedOut).0, "/signin");
+        assert_eq!(
+            session_entry_display(SessionEntry::SignedOut).0,
+            "/sso/sso2001/page"
+        );
         assert_eq!(
             session_entry_display(SessionEntry::Unavailable).0,
-            "/signin"
+            "/sso/sso2001/page"
         );
         assert_eq!(
             session_entry_display(SessionEntry::SignedIn),
-            ("/account", "管理", "")
+            ("/mbr/mbr2002/page", "管理", "")
         );
     }
 }
@@ -516,8 +519,8 @@ mod room_cards_tests {
         Owner::new().with(|| {
             let html = view! { <RoomCards rooms=vec![RoomListItem { category_label: Some("<程式設計>".into()), ..test_room("room-a", "<房間>") }, test_room("room-b", "第二間")] active_room="room-b".to_owned() /> }.to_html();
             assert_eq!(html.matches(r#"class="room-card""#).count(), 2);
-            assert!(html.contains(r#"href="/room/room-a""#));
-            assert!(html.contains(r#"href="/room/room-b""#));
+            assert!(html.contains(r#"href="/msg/msg2001/page/room-a""#));
+            assert!(html.contains(r#"href="/msg/msg2001/page/room-b""#));
             assert!(html.contains("&lt;房間&gt;"));
             assert!(!html.contains("<房間>"));
             assert!(html.contains("&lt;程式設計&gt;"));
@@ -548,13 +551,13 @@ mod logout_navigation_tests {
             let logout = html.find("登出").expect("登出操作");
             assert!(management < logout);
             assert!(html.contains("method=\"post\""));
-            assert!(html.contains("action=\"/logout\""));
+            assert!(html.contains("action=\"/sso/sso2001/delete-session\""));
             assert!(html.contains("name=\"csrf\" value=\"token-hex\""));
             assert!(!html.contains("使用者選單"));
             let signed_out = view! { <AuthNavigation state=SessionEntry::SignedOut logout_csrf=Some("forged".to_owned()) /> }.to_html();
-            assert!(!signed_out.contains("action=\"/logout\""));
+            assert!(!signed_out.contains("action=\"/sso/sso2001/delete-session\""));
             let no_token = view! { <AuthNavigation state=SessionEntry::SignedIn logout_csrf=None /> }.to_html();
-            assert!(!no_token.contains("action=\"/logout\""));
+            assert!(!no_token.contains("action=\"/sso/sso2001/delete-session\""));
         });
     }
 }
