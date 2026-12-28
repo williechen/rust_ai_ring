@@ -39,6 +39,7 @@ pub(crate) struct Notice {
     created: Option<String>,
     disabled: Option<String>,
     updated: Option<String>,
+    q: Option<String>,
 }
 
 pub(crate) async fn page(
@@ -47,6 +48,10 @@ pub(crate) async fn page(
     Query(query): Query<Notice>,
 ) -> Result<Response, StatusCode> {
     let (_, raw, seconds) = account_manager(&state, &headers).await?;
+    let search = query.q.as_deref().unwrap_or("").trim().to_string();
+    if search.len() > 200 || search.chars().count() > 80 || search.chars().any(char::is_control) {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
     let csrf = digest(&format!("create-account:{raw}"));
     let message = if query.created.as_deref() == Some("1") {
         "已建立唯讀帳號；請安全交付初始密碼，首次登入須改密碼。"
@@ -86,13 +91,15 @@ pub(crate) async fn page(
     .map_err(db_error)?;
 
     let viewers: Vec<(String, String, String, String)> = if can_delete || can_update || can_read {
-        crate::usr::usr1001::sql_service::directory::active_viewers(&state.pool)
+        crate::usr::usr1001::sql_service::directory::active_viewers(&state.pool, &search)
             .await
             .map_err(db_error)?
     } else {
         Vec::new()
     };
 
+    let viewers_count = viewers.len();
+    let search_empty = search.is_empty();
     let viewer_forms = viewers
         .into_iter()
         .map(|(id, username, chat, pet)| {
@@ -217,6 +224,18 @@ pub(crate) async fn page(
                     }}
                     <section>
                         <h2>"檢視者帳號"</h2>
+                        <form method="get" action="/usr/usr1001/page">
+                            <label>"搜尋帳號"
+                                <input name="q" value=search maxlength="80"/>
+                            </label>
+                            <button type="submit">"搜尋"</button>
+                            <a href="/usr/usr1001/page">"清除搜尋"</a>
+                        </form>
+                        {if !search_empty && viewers_count == 0 {
+                            view! { <p>"沒有符合搜尋條件的檢視者。"</p> }.into_any()
+                        } else {
+                            view! { <span></span> }.into_any()
+                        }}
                         <ul>{viewer_forms}</ul>
                     </section>
                 </ManagementShell>

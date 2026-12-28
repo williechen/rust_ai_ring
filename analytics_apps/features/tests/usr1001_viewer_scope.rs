@@ -23,6 +23,68 @@ fn token(html: &str, action: &str) -> String {
         .into()
 }
 
+#[sqlx::test(migrations = "./migrations")]
+async fn usr1001_integration_002_account_search_filters_active_viewers_literally(
+    pool: sqlx::PgPool,
+) {
+    let admin = bootstrap::initialize(&pool, "lesson-password".into())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")
+        .bind(&admin)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let app = analytics_features::routes(IngestState {
+        pool: pool.clone(),
+        tokens: Arc::new(IngestTokens {
+            chat: "chat-fixture".into(),
+            pet: "pet-fixture".into(),
+        }),
+    });
+    let login = send(
+        app.clone(),
+        "/sso/sso1001/create-session",
+        Some("username=admin&password=lesson-password"),
+        None,
+    )
+    .await;
+    assert_eq!(login.status(), StatusCode::SEE_OTHER);
+    let cookie = response_cookie(&login);
+    let page = send(app.clone(), "/usr/usr1001/page", None, Some(&cookie)).await;
+    let csrf = token(&body_text(page).await, "/usr/usr1001/create-account");
+    for name in ["search-alpha", "search-beta"] {
+        let form = format!(
+            "username={name}&password=reader-password&email={name}%40example.test&chat=on&csrf={csrf}"
+        );
+        let created = send(
+            app.clone(),
+            "/usr/usr1001/create-account",
+            Some(&form),
+            Some(&cookie),
+        )
+        .await;
+        assert_eq!(created.status(), StatusCode::SEE_OTHER);
+    }
+    let page = send(
+        app.clone(),
+        "/usr/usr1001/page?q=ALPHA",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(page.status(), StatusCode::OK);
+    let html = body_text(page).await;
+    assert!(html.contains("search-alpha"));
+    assert!(!html.contains("search-beta"));
+    assert!(html.contains("name=\"q\""));
+    let page = send(app, "/usr/usr1001/page?q=%25", None, Some(&cookie)).await;
+    assert_eq!(page.status(), StatusCode::OK);
+    let html = body_text(page).await;
+    assert!(!html.contains("search-alpha"));
+    assert!(!html.contains("search-beta"));
+}
+
 /// 以獨立 PostgreSQL 測試庫走正常人員入口，驗同一檢視者的即時 ACL 變更。
 #[sqlx::test(migrations = "./migrations")]
 async fn usr1001_integration_001_report_access_follows_viewer_acl_in_one_snapshot(

@@ -17,7 +17,13 @@ pub async fn session_actor(pool: &PgPool, token_hash: &str) -> Result<Option<Str
 /// 只投影可管理且有效的檢視者，排除同時具有管理者角色的帳號。
 pub async fn active_viewers(
     pool: &PgPool,
+    search: &str,
 ) -> Result<Vec<(String, String, String, String)>, sqlx::Error> {
+    let escaped = search
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    let pattern = format!("%{escaped}%");
     sqlx::query_as(
         r#"SELECT u.id
             ,u.user_acnt
@@ -36,6 +42,7 @@ pub async fn active_viewers(
                 ON ur.user_id=u.id 
             WHERE ur.role_id='analytics-viewer' 
                 AND u.user_status='active' 
+                AND u.user_acnt ILIKE $1 ESCAPE '\'
                 AND NOT EXISTS(
                     SELECT 1 
                     FROM uac_user_role ar 
@@ -44,6 +51,7 @@ pub async fn active_viewers(
             ORDER BY u.user_acnt 
             LIMIT 100"#,
     )
+    .bind(pattern)
     .fetch_all(pool)
     .await
 }
