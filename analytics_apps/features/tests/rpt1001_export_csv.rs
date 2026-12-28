@@ -24,7 +24,7 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
             .execute(&pool).await.unwrap();
     }
     let app = support::app(pool.clone(), "fixture-chat", "fixture-pet");
-    let url = "/api/v1/events/web_chat/export.csv";
+    let url = "/rpt/rpt1001/export-summary/web_chat";
     let anonymous = get(app.clone(), url, None).await;
     assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
     let machine = get(app.clone(), url, Some("analytics_session=fixture-chat")).await;
@@ -32,7 +32,7 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
 
     let login = post_form(
         app.clone(),
-        "/login",
+        "/sso/sso1001/create-session",
         "username=admin&password=first-password-39".into(),
         None,
     )
@@ -43,7 +43,7 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
         get(app.clone(), url, Some(&first)).await.status(),
         StatusCode::FORBIDDEN
     );
-    let change = get(app.clone(), "/change-password", Some(&first)).await;
+    let change = get(app.clone(), "/sso/sso1002/page", Some(&first)).await;
     let csrf = body_text(change)
         .await
         .split("name=\"csrf\" value=\"")
@@ -53,32 +53,37 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
         .next()
         .unwrap()
         .to_owned();
-    let changed = post_form(app.clone(), "/change-password",
+    let changed = post_form(app.clone(), "/sso/sso1002/update-password",
         format!("current_password=first-password-39&new_password=next-password-39&confirm_password=next-password-39&email=day39%40example.test&csrf={csrf}"),
         Some(&first)).await;
     assert_eq!(changed.status(), StatusCode::SEE_OTHER);
     let login = post_form(
         app.clone(),
-        "/login",
+        "/sso/sso1001/create-session",
         "username=admin&password=next-password-39".into(),
         None,
     )
     .await;
     assert_eq!(login.status(), StatusCode::SEE_OTHER);
     let cookie = response_cookie(&login);
-    let page = get(app.clone(), "/dashboard?source=web_chat", Some(&cookie)).await;
+    let page = get(
+        app.clone(),
+        "/rpt/rpt1001/page?source=web_chat",
+        Some(&cookie),
+    )
+    .await;
     assert_eq!(page.status(), StatusCode::OK);
     assert!(
         body_text(page)
             .await
-            .contains("/api/v1/events/web_chat/export.csv")
+            .contains("/rpt/rpt1001/export-summary/web_chat")
     );
 
     // 兩種匯出沿用報表查詢的 NUL 拒絕規則，不能變成資料服務錯誤。
     for endpoint in ["export.csv", "daily.csv"] {
         let invalid = get(
             app.clone(),
-            &format!("/api/v1/events/web_chat/{endpoint}?event_type=chat%00message"),
+            &format!("/rpt/rpt1001/page?source=web_chat/{endpoint}?event_type=chat%00message"),
             Some(&cookie),
         )
         .await;
@@ -101,7 +106,7 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
     assert!(!body.contains("pet.sleep.started"));
     let pet = get(
         app.clone(),
-        "/api/v1/events/desktop_pet/export.csv",
+        "/rpt/rpt1001/export-summary/desktop_pet",
         Some(&cookie),
     )
     .await;
@@ -112,7 +117,7 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
     assert_eq!(
         get(
             app.clone(),
-            "/api/v1/events/unknown/export.csv",
+            "/rpt/rpt1001/export-summary/unknown",
             Some(&cookie)
         )
         .await
@@ -122,7 +127,7 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
 
     let filtered = get(
         app.clone(),
-        "/api/v1/events/web_chat/export.csv?event_type=chat.message.persisted",
+        "/rpt/rpt1001/export-summary/web_chat?event_type=chat.message.persisted",
         Some(&cookie),
     )
     .await;
@@ -133,7 +138,7 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
     assert!(!body.contains("pet.sleep.started"));
     let no_kind = get(
         app.clone(),
-        "/api/v1/events/web_chat/export.csv?event_type=missing.kind",
+        "/rpt/rpt1001/export-summary/web_chat?event_type=missing.kind",
         Some(&cookie),
     )
     .await;
@@ -141,7 +146,7 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
     assert!(!body_text(no_kind).await.contains("chat.message.persisted"));
     let normalized = get(
         app.clone(),
-        "/api/v1/events/web_chat/export.csv?event_type=%20invalid",
+        "/rpt/rpt1001/export-summary/web_chat?event_type=%20invalid",
         Some(&cookie),
     )
     .await;
@@ -154,7 +159,7 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
     let invalid = get(
         app.clone(),
         &format!(
-            "/api/v1/events/web_chat/export.csv?event_type={}",
+            "/rpt/rpt1001/export-summary/web_chat?event_type={}",
             "x".repeat(129)
         ),
         Some(&cookie),
@@ -163,13 +168,15 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
     assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
     let page = get(
         app.clone(),
-        "/dashboard?source=web_chat&event_type=chat.message.persisted",
+        "/rpt/rpt1001/page?source=web_chat&event_type=chat.message.persisted",
         Some(&cookie),
     )
     .await;
     assert_eq!(page.status(), StatusCode::OK);
     let html = body_text(page).await;
-    assert!(html.contains("/api/v1/events/web_chat/export.csv?event_type=chat.message.persisted"));
+    assert!(
+        html.contains("/rpt/rpt1001/export-summary/web_chat?event_type=chat.message.persisted")
+    );
     for (event, offset_days) in [("chat.message.persisted", 1_i32), ("chat.room.created", 30)] {
         sqlx::query("INSERT INTO product_events(source_app,event_id,schema_version,event_type,occurred_at) VALUES('web_chat',$1,1,$2,CURRENT_TIMESTAMP - $3 * INTERVAL '1 day')")
             .bind(uuid::Uuid::new_v4().to_string())
@@ -181,7 +188,7 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
     }
     let summary = get(
         app.clone(),
-        "/api/v1/events/web_chat/export.csv?range=week",
+        "/rpt/rpt1001/export-summary/web_chat?range=week",
         Some(&cookie),
     )
     .await;
@@ -194,7 +201,7 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
     );
     let daily = get(
         app.clone(),
-        "/api/v1/events/web_chat/daily.csv?range=week",
+        "/rpt/rpt1001/export-daily-report/web_chat?range=week",
         Some(&cookie),
     )
     .await;
@@ -214,14 +221,14 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
     assert!(!daily.contains(&expired_day), "每日 CSV 只列最近七日");
     let week = get(
         app.clone(),
-        "/dashboard?source=web_chat&range=week",
+        "/rpt/rpt1001/page?source=web_chat&range=week",
         Some(&cookie),
     )
     .await;
     assert_eq!(week.status(), StatusCode::OK);
     let week = body_text(week).await;
-    assert!(week.contains("/api/v1/events/web_chat/export.csv?range=week"));
-    assert!(week.contains("/api/v1/events/web_chat/daily.csv?range=week"));
+    assert!(week.contains("/rpt/rpt1001/export-summary/web_chat?range=week"));
+    assert!(week.contains("/rpt/rpt1001/export-daily-report/web_chat?range=week"));
     let current_day: String =
         sqlx::query_scalar("SELECT ((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date)::text")
             .fetch_one(&pool)
@@ -229,14 +236,14 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
             .unwrap();
     let report = get(
         app.clone(),
-        "/dashboard?source=web_chat&event_type=message&range=week",
+        "/rpt/rpt1001/page?source=web_chat&event_type=message&range=week",
         Some(&cookie),
     )
     .await;
     assert_eq!(report.status(), StatusCode::OK);
     let report = body_text(report).await.replace("&amp;", "&");
     let day_export = format!(
-        "/api/v1/events/web_chat/daily.csv?event_type=message&start={previous_day}&end={current_day}"
+        "/rpt/rpt1001/export-daily-report/web_chat?event_type=message&start={previous_day}&end={current_day}"
     );
     assert!(
         report.contains(&format!("href=\"{day_export}\""))
@@ -254,7 +261,7 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
     assert!(selected.contains(&format!(",\"{previous_day}\",1,\r\n")));
     assert!(!selected.contains(&expired_day));
     let csrf = html
-        .split("action=\"/logout\"")
+        .split("action=\"/sso/sso1001/delete-session\"")
         .nth(1)
         .unwrap()
         .split("name=\"csrf\" value=\"")
@@ -266,7 +273,7 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
 
     let logout = post_form(
         app.clone(),
-        "/logout",
+        "/sso/sso1001/delete-session",
         format!("csrf={csrf}"),
         Some(&cookie),
     )
@@ -277,3 +284,4 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
         StatusCode::UNAUTHORIZED
     );
 }
+//3906

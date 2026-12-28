@@ -2,7 +2,6 @@
 
 use analytics_features::evi::evi1001::api_router::ingestion::IngestState;
 use analytics_features::evi::evi1001::api_router::ingestion::IngestTokens;
-use analytics_features::evi::evi1001::api_router::ingestion::build_app;
 use axum::Router;
 use axum::body::Body;
 use axum::http::Request;
@@ -18,7 +17,7 @@ async fn post_event(app: &Router, source: &str, auth: &[&str]) -> StatusCode {
         "source_app": source,
         "event_type": "test.ingest.authorization"
     });
-    let mut request = Request::post("/api/v1/events")
+    let mut request = Request::post("/evi/evi1001/create-event")
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(body.to_string()))
         .unwrap();
@@ -32,7 +31,7 @@ async fn post_event(app: &Router, source: &str, auth: &[&str]) -> StatusCode {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn ambiguous_machine_authorization_is_rejected_before_db_write(pool: sqlx::PgPool) {
-    let app = build_app(IngestState {
+    let app = analytics_features::routes(IngestState {
         pool: pool.clone(),
         tokens: Arc::new(IngestTokens {
             chat: "fixture-chat".into(),
