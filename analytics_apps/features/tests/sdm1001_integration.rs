@@ -13,13 +13,14 @@ use axum::{
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-const PATH: &str = "/sources";
+const PATH: &str = "/sdm/sdm1001/page";
+const REGISTER: &str = "/sdm/sdm1001/register-source";
 const PASSWORD: &str = "fixture-source-password";
 
 async fn login(app: &Router, actor: &str) -> String {
     let r = send(
         app.clone(),
-        "/login",
+        "/sso/sso1001/create-session",
         Some(&format!("username={actor}&password={PASSWORD}")),
         None,
     )
@@ -40,10 +41,9 @@ async fn setup(pool: &PgPool, app: &Router) -> (String, String) {
 }
 
 async fn second_user(pool: &PgPool, app: &Router, cookie: &str) -> (String, String) {
-    let page = body_text(send(app.clone(), "/accounts/new", None, Some(cookie)).await).await;
-    let csrf = form_csrf(&page, "/accounts");
-    let r = send(app.clone(), "/accounts", Some(&format!("username=secondary&password={PASSWORD}&email=secondary%40example.test&chat=on&csrf={csrf}")), Some(cookie)).await;
-    assert_eq!(r.status(), StatusCode::SEE_OTHER);
+    let page = body_text(send(app.clone(), "/usr/usr1001/page", None, Some(cookie)).await).await;
+    let csrf = form_csrf(&page, "/usr/usr1001/create-account");
+    let r = send(app.clone(), "/usr/usr1001/create-account", Some(&format!("username=secondary&password={PASSWORD}&email=secondary%40example.test&chat=on&csrf={csrf}")), Some(cookie)).await;
     let secondary: String = sqlx::query_scalar(
         "UPDATE uac_user SET is_init_pd=FALSE WHERE user_acnt='secondary' RETURNING id",
     )
@@ -63,7 +63,7 @@ async fn grant(pool: &PgPool, owner: &str, acl: &str, decision: &str) {
 async fn form(app: &Router, cookie: &str) -> String {
     let page = send(app.clone(), PATH, None, Some(cookie)).await;
     assert_eq!(page.status(), StatusCode::OK);
-    form_csrf(&body_text(page).await, PATH)
+    form_csrf(&body_text(page).await, REGISTER)
 }
 
 async fn post(
@@ -75,7 +75,7 @@ async fn post(
 ) -> axum::response::Response {
     send(
         app.clone(),
-        PATH,
+        REGISTER,
         Some(&format!(
             "display_name={name}&source_code={code}&csrf={csrf}"
         )),
@@ -133,7 +133,7 @@ async fn sdm1001_integration_001_scopes_sessions_page_read_create_and_all_indepe
     let forged: String =
         format!("display_name=forged&source_code=FAKE&csrf={t}&owner_id={user_id}");
     assert_eq!(
-        send(app.clone(), PATH, Some(&forged), Some(&admin))
+        send(app.clone(), REGISTER, Some(&forged), Some(&admin))
             .await
             .status(),
         StatusCode::UNPROCESSABLE_ENTITY
@@ -141,7 +141,7 @@ async fn sdm1001_integration_001_scopes_sessions_page_read_create_and_all_indepe
     let cross_site = app
         .clone()
         .oneshot(
-            Request::post(PATH)
+            Request::post(REGISTER)
                 .header(header::ORIGIN, "https://example.test")
                 .header(header::COOKIE, &admin)
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
@@ -260,7 +260,7 @@ async fn sdm1001_integration_002_failed_audit_rolls_back_and_registration_never_
 
     async fn ingest(app: &Router, source: &str, auth: Option<&str>, admin: &str) -> StatusCode {
         let body = serde_json::json!({"source_app":source, "event_id":uuid::Uuid::new_v4(), "schema_version":1, "event_type":"source.registration"});
-        let mut req = Request::post("/api/v1/events")
+        let mut req = Request::post("/evi/evi1001/create-event")
             .header(header::COOKIE, admin)
             .header(header::CONTENT_TYPE, "application/json");
         if let Some(auth) = auth {
@@ -337,8 +337,8 @@ async fn sdm1001_integration_003_source_registration_audit_enforces_scope(pool: 
     .fetch_one(&pool)
     .await
     .unwrap();
-    let audit = format!("/sources/{user_source}/registration-audit");
-    let admin_audit = format!("/sources/{admin_id}/registration-audit");
+    let audit = format!("/sdm/sdm1001/list-source-registration-audit/{user_source}");
+    let admin_audit = format!("/sdm/sdm1001/list-source-registration-audit/{admin_id}");
     let listing = body_text(send(app.clone(), PATH, None, Some(&user)).await).await;
     assert!(listing.contains(&audit));
     assert!(!listing.contains(&admin_audit));

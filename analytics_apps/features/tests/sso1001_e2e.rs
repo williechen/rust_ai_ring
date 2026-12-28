@@ -40,9 +40,9 @@ async fn sso1001_e2e_001_expired_report_login_restores_query_and_rejects_externa
     let login = |pass: &str| {
         b.fill("[name=username]", "admin");
         b.fill("[name=password]", pass);
-        b.click("form[action='/login'] button[type=submit]");
+        b.click("form[action='/sso/sso1001/page'] button[type=submit]");
     };
-    b.go("http://127.0.0.1:3100/login");
+    b.go("http://127.0.0.1:3100/sso/sso1001/page");
     b.until("登入頁載入", "return document.readyState==='complete';");
     b.click("#analytics-password-visibility");
     b.until(
@@ -57,7 +57,7 @@ async fn sso1001_e2e_001_expired_report_login_restores_query_and_rejects_externa
     login("admin");
     b.until(
         "首次改密碼",
-        "return location.pathname==='/change-password';",
+        "return location.pathname==='/sso/sso1002/page';",
     );
     for (name, value) in [
         ("current_password", "admin"),
@@ -66,21 +66,30 @@ async fn sso1001_e2e_001_expired_report_login_restores_query_and_rejects_externa
         ("email", "sso1001@example.test"),
     ] {
         b.fill(
-            &format!("form[action='/change-password'] [name={name}]"),
+            &format!("form[action='/sso/sso1002/page'] [name={name}]"),
             value,
         );
     }
-    b.click("form[action='/change-password'] button[type=submit]");
-    b.until("改密後登入", "return location.pathname==='/login';");
+    b.click("form[action='/sso/sso1002/page'] button[type=submit]");
+    b.until(
+        "改密後登入",
+        "return location.pathname==='/sso/sso1001/page';",
+    );
     login("Synthetic-return-sso1001");
-    b.until("報表入口", "return location.pathname==='/dashboard';");
+    b.until(
+        "報表入口",
+        "return location.pathname==='/rpt/rpt1001/page';",
+    );
     sqlx::query("DELETE FROM uac_login_session")
         .execute(&pool)
         .await
         .unwrap();
-    let target = "/dashboard?source=desktop_pet&event_type=%E6%B8%AC%E8%A9%A6%20%25_%26&page_size=25&page=2&start=2026-11-01&end=";
+    let target = "/rpt/rpt1001/page?source=desktop_pet&event_type=%E6%B8%AC%E8%A9%A6%20%25_%26&page_size=25&page=2&start=2026-11-01&end=";
     b.go(&format!("http://127.0.0.1:3100{target}"));
-    b.until("過期轉登入", "return location.pathname==='/login';");
+    b.until(
+        "過期轉登入",
+        "return location.pathname==='/sso/sso1001/page';",
+    );
     assert_eq!(
         b.read(
             "return document.querySelector('input[name=next]')?.value;",
@@ -102,10 +111,13 @@ async fn sso1001_e2e_001_expired_report_login_restores_query_and_rejects_externa
     );
     tokio::time::sleep(std::time::Duration::from_secs(16)).await;
     login("Synthetic-return-sso1001");
-    b.until("返回原報表", "return location.pathname==='/dashboard';");
+    b.until(
+        "返回原報表",
+        "return location.pathname==='/rpt/rpt1001/page';",
+    );
     assert_eq!(b.read("const p=new URLSearchParams(location.search);return [p.get('source'),p.get('event_type'),p.get('page_size'),p.get('start'),p.get('end')];",json!([])),json!(["desktop_pet","測試 %_&","25","2026-11-01",""]));
     assert_eq!(b.read("return [document.querySelector('#report-start').value,document.querySelector('#report-end').value];",json!([])),json!(["2026-11-01",""]));
-    b.go("http://127.0.0.1:3100/login?next=https%3A%2F%2Fevil.example");
+    b.go("http://127.0.0.1:3100/sso/sso1001/page?next=https%3A%2F%2Fevil.example");
     assert_eq!(
         b.read(
             "return document.querySelector('input[name=next]')?.value||'';",

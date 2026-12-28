@@ -2,7 +2,6 @@
 
 use analytics_features::evi::evi1001::api_router::ingestion::IngestState;
 use analytics_features::evi::evi1001::api_router::ingestion::IngestTokens;
-use analytics_features::sso::sso1001::api_router::login as password_login;
 use axum::body::Body;
 use axum::http::Request;
 use axum::http::StatusCode;
@@ -11,7 +10,7 @@ use std::sync::Arc;
 use tower::ServiceExt;
 
 fn app(pool: sqlx::PgPool) -> axum::Router {
-    password_login::build(IngestState {
+    analytics_features::routes(IngestState {
         pool,
         tokens: Arc::new(IngestTokens {
             chat: "fixture-chat".into(),
@@ -64,17 +63,17 @@ async fn password_change_is_atomic_revokes_all_sessions_and_requires_relogin(poo
     .unwrap();
     let login = send(
         app(pool.clone()),
-        "/login",
+        "/sso/sso1001/create-session",
         Some("username=admin&password=lesson-only-password"),
         None,
     )
     .await;
     let c = cookie(&login);
     // 密碼變更必須支援受保護的 POST，不能以不支援方法回應取代。
-    let denied=send(app(pool.clone()),"/change-password",Some("current_password=lesson-only-password&new_password=new-lesson-password&confirm_password=new-lesson-password&email=learner%40example.test&csrf=wrong"),Some(&c)).await;
+    let denied=send(app(pool.clone()),"/sso/sso1002/update-password",Some("current_password=lesson-only-password&new_password=new-lesson-password&confirm_password=new-lesson-password&email=learner%40example.test&csrf=wrong"),Some(&c)).await;
     println!("Denied response: {:?}", denied);
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
-    let page = send(app(pool.clone()), "/change-password", None, Some(&c)).await;
+    let page = send(app(pool.clone()), "/sso/sso1002/page", None, Some(&c)).await;
     let html = String::from_utf8(
         axum::body::to_bytes(page.into_body(), 10000)
             .await
@@ -100,7 +99,7 @@ async fn password_change_is_atomic_revokes_all_sessions_and_requires_relogin(poo
     assert_eq!(
         send(
             app(pool.clone()),
-            "/change-password",
+            "/sso/sso1002/update-password",
             Some(&wrong),
             Some(&c)
         )
@@ -115,7 +114,7 @@ async fn password_change_is_atomic_revokes_all_sessions_and_requires_relogin(poo
     assert_eq!(
         send(
             app(pool.clone()),
-            "/change-password",
+            "/sso/sso1002/update-password",
             Some(&mismatch),
             Some(&c)
         )
@@ -125,7 +124,7 @@ async fn password_change_is_atomic_revokes_all_sessions_and_requires_relogin(poo
     );
     let foreign = app(pool.clone())
         .oneshot(
-            Request::post("/change-password")
+            Request::post("/sso/sso1002/update-password")
                 .header("origin", "https://foreign.example")
                 .header("content-type", "application/x-www-form-urlencoded")
                 .header("cookie", &c)
@@ -137,9 +136,14 @@ async fn password_change_is_atomic_revokes_all_sessions_and_requires_relogin(poo
     assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
     sqlx::query("INSERT INTO uac_user(id,user_acnt,user_pd,user_email,user_name,user_status,is_init_pd,created_at,updated_at) VALUES('other','other','unused','learner@example.test','Other','active',FALSE,now(),now())").execute(&pool).await.unwrap();
     assert_eq!(
-        send(app(pool.clone()), "/change-password", Some(&body), Some(&c))
-            .await
-            .status(),
+        send(
+            app(pool.clone()),
+            "/sso/sso1002/update-password",
+            Some(&body),
+            Some(&c)
+        )
+        .await
+        .status(),
         StatusCode::CONFLICT
     );
     let flag: bool =
@@ -151,7 +155,7 @@ async fn password_change_is_atomic_revokes_all_sessions_and_requires_relogin(poo
     assert_eq!(
         send(
             app(pool.clone()),
-            "/api/v1/events/web_chat/summary",
+            "/rpt/rpt1001/read-summary/web_chat",
             None,
             Some(&c)
         )
@@ -165,7 +169,7 @@ async fn password_change_is_atomic_revokes_all_sessions_and_requires_relogin(poo
         .unwrap();
     let second = send(
         app(pool.clone()),
-        "/login",
+        "/sso/sso1001/create-session",
         Some("username=admin&password=lesson-only-password"),
         None,
     )
@@ -177,7 +181,13 @@ async fn password_change_is_atomic_revokes_all_sessions_and_requires_relogin(poo
     .execute(&pool)
     .await
     .unwrap();
-    let done = send(app(pool.clone()), "/change-password", Some(&body), Some(&c)).await;
+    let done = send(
+        app(pool.clone()),
+        "/sso/sso1002/update-password",
+        Some(&body),
+        Some(&c),
+    )
+    .await;
     let attempts: i64 = sqlx::query_scalar("SELECT count(*) FROM uac_login_attempt")
         .fetch_one(&pool)
         .await
@@ -196,7 +206,7 @@ async fn password_change_is_atomic_revokes_all_sessions_and_requires_relogin(poo
     .await
     .unwrap();
     assert_eq!(audit, vec![(owner.clone(), owner, "changed".into(), true)]);
-    assert_eq!(done.headers()[header::LOCATION], "/login");
+    assert_eq!(done.headers()[header::LOCATION], "/sso/sso1001/page");
     assert!(
         done.headers()[header::SET_COOKIE]
             .to_str()
@@ -212,7 +222,7 @@ async fn password_change_is_atomic_revokes_all_sessions_and_requires_relogin(poo
         assert_eq!(
             send(
                 app(pool.clone()),
-                "/api/v1/events/web_chat/summary",
+                "/rpt/rpt1001/read-summary/web_chat",
                 None,
                 Some(old)
             )
@@ -233,7 +243,7 @@ async fn password_change_is_atomic_revokes_all_sessions_and_requires_relogin(poo
     assert_eq!(
         send(
             app(pool.clone()),
-            "/login",
+            "/sso/sso1001/create-session",
             Some("username=admin&password=lesson-only-password"),
             None
         )
@@ -248,16 +258,21 @@ async fn password_change_is_atomic_revokes_all_sessions_and_requires_relogin(poo
         .unwrap();
     let login = send(
         app(pool.clone()),
-        "/login",
+        "/sso/sso1001/create-session",
         Some("username=admin&password=new-lesson-password"),
         None,
     )
     .await;
-    assert_eq!(login.headers()[header::LOCATION], "/dashboard");
+    assert_eq!(login.headers()[header::LOCATION], "/rpt/rpt1001/page");
     assert_eq!(
-        send(app(pool.clone()), "/dashboard", None, Some(&cookie(&login)))
-            .await
-            .status(),
+        send(
+            app(pool.clone()),
+            "/rpt/rpt1001/page",
+            None,
+            Some(&cookie(&login))
+        )
+        .await
+        .status(),
         StatusCode::OK
     );
 }
@@ -300,13 +315,13 @@ async fn duplicate_migration_stops_and_revocation_failure_rolls_back(pool: sqlx:
     .unwrap();
     let login = send(
         app(pool.clone()),
-        "/login",
+        "/sso/sso1001/create-session",
         Some("username=admin&password=lesson-only-password"),
         None,
     )
     .await;
     let c = cookie(&login);
-    let page = send(app(pool.clone()), "/change-password", None, Some(&c)).await;
+    let page = send(app(pool.clone()), "/sso/sso1002/page", None, Some(&c)).await;
     let html = String::from_utf8(
         axum::body::to_bytes(page.into_body(), 10000)
             .await
@@ -330,9 +345,14 @@ async fn duplicate_migration_stops_and_revocation_failure_rolls_back(pool: sqlx:
         "current_password=lesson-only-password&new_password=new-lesson-password&confirm_password=new-lesson-password&email=learner%40example.test&csrf={csrf}"
     );
     assert_eq!(
-        send(app(pool.clone()), "/change-password", Some(&body), Some(&c))
-            .await
-            .status(),
+        send(
+            app(pool.clone()),
+            "/sso/sso1002/update-password",
+            Some(&body),
+            Some(&c)
+        )
+        .await
+        .status(),
         StatusCode::SERVICE_UNAVAILABLE
     );
     let row: (String, bool, String) =
@@ -349,7 +369,7 @@ async fn duplicate_migration_stops_and_revocation_failure_rolls_back(pool: sqlx:
     assert_eq!(
         send(
             app(pool.clone()),
-            "/api/v1/events/web_chat/summary",
+            "/rpt/rpt1001/read-summary/web_chat",
             None,
             Some(&c)
         )
@@ -378,7 +398,13 @@ async fn duplicate_migration_stops_and_revocation_failure_rolls_back(pool: sqlx:
     .execute(&pool)
     .await
     .unwrap();
-    let failure = send(app(pool.clone()), "/change-password", Some(&body), Some(&c)).await;
+    let failure = send(
+        app(pool.clone()),
+        "/sso/sso1002/update-password",
+        Some(&body),
+        Some(&c),
+    )
+    .await;
     assert_eq!(failure.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert!(!failure.headers().contains_key(header::SET_COOKIE));
     let after: (String, bool, String) =
@@ -413,14 +439,14 @@ async fn duplicate_migration_stops_and_revocation_failure_rolls_back(pool: sqlx:
         .unwrap();
         let login = send(
             app(pool.clone()),
-            "/login",
+            "/sso/sso1001/create-session",
             Some("username=admin&password=lesson-only-password"),
             None,
         )
         .await;
         assert_eq!(login.status(), StatusCode::SEE_OTHER);
         let c = cookie(&login);
-        let page = send(app(pool.clone()), "/change-password", None, Some(&c)).await;
+        let page = send(app(pool.clone()), "/sso/sso1002/page", None, Some(&c)).await;
         assert_eq!(page.status(), StatusCode::OK);
         assert!(page.headers().contains_key(header::SET_COOKIE));
         let bytes = axum::body::to_bytes(page.into_body(), 16000).await.unwrap();
@@ -428,7 +454,7 @@ async fn duplicate_migration_stops_and_revocation_failure_rolls_back(pool: sqlx:
         assert_eq!(html.matches("<!doctype html>").count(), 1);
         assert!(html.contains("for=\"change-current\""));
         assert!(html.contains("id=\"change-current\""));
-        assert!(html.contains("action=\"/change-password\""));
+        assert!(html.contains("action=\"/sso/sso1002/update-password\""));
         assert!(html.contains("首次登入須更換密碼與Email"));
         let csrf = html
             .split("name=\"csrf\" value=\"")
@@ -441,7 +467,7 @@ async fn duplicate_migration_stops_and_revocation_failure_rolls_back(pool: sqlx:
         assert!(csrf.bytes().all(|b| b.is_ascii_hexdigit()));
         // 沒有 Cookie 的同一個正式 router，仍不可取得表單。
         assert_eq!(
-            send(app(pool), "/change-password", None, None)
+            send(app(pool), "/sso/sso1002/page", None, None)
                 .await
                 .status(),
             StatusCode::UNAUTHORIZED
@@ -461,7 +487,7 @@ async fn sso1001_integration_011_expired_password_form_allows_fresh_login_withou
     .unwrap();
     let login = send(
         app(pool.clone()),
-        "/login",
+        "/sso/sso1001/create-session",
         Some("username=admin&password=lesson-only-password"),
         None,
     )
@@ -473,7 +499,7 @@ async fn sso1001_integration_011_expired_password_form_allows_fresh_login_withou
         .await
         .unwrap();
     for old_session in [Some(c.as_str()), None] {
-        let denied = send(app(pool.clone()), "/change-password", None, old_session).await;
+        let denied = send(app(pool.clone()), "/sso/sso1002/page", None, old_session).await;
         assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
         assert!(!denied.headers().contains_key(header::SET_COOKIE));
         let denied = String::from_utf8(
@@ -484,23 +510,25 @@ async fn sso1001_integration_011_expired_password_form_allows_fresh_login_withou
         )
         .unwrap();
         assert!(
-            denied.contains(r#"href="/login""#),
+            denied.contains(r#"href="/sso/sso1001/page""#),
             "改密有效憑證消失時須能回到登入：{denied}"
         );
         assert!(!denied.contains(r#"name="csrf""#));
-        assert!(!denied.contains(r#"action="/change-password""#));
+        assert!(!denied.contains(r#"action="/sso/sso1002/update-password""#));
     }
     assert_eq!(
-        send(app(pool.clone()), "/login", None, None).await.status(),
+        send(app(pool.clone()), "/sso/sso1001/page", None, None)
+            .await
+            .status(),
         StatusCode::OK
     );
     let relogin = send(
         app(pool),
-        "/login",
+        "/sso/sso1001/create-session",
         Some("username=admin&password=lesson-only-password"),
         None,
     )
     .await;
     assert_eq!(relogin.status(), StatusCode::SEE_OTHER);
-    assert_eq!(relogin.headers()[header::LOCATION], "/change-password");
+    assert_eq!(relogin.headers()[header::LOCATION], "/sso/sso1002/page");
 }

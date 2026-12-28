@@ -21,7 +21,7 @@ async fn bootstrapped_password_is_restricted_before_first_change(pool: sqlx::PgP
     assert_eq!(
         send(
             app(pool.clone()),
-            "/login",
+            "/sso/sso1001/create-session",
             Some("username=admin&password=wrong"),
             None
         )
@@ -41,24 +41,24 @@ async fn bootstrapped_password_is_restricted_before_first_change(pool: sqlx::PgP
         .unwrap();
     let ok = send(
         app(pool.clone()),
-        "/login",
+        "/sso/sso1001/create-session",
         Some("username=ADMIN&password=lesson-only-password"),
         None,
     )
     .await;
     assert_eq!(ok.status(), StatusCode::SEE_OTHER);
-    assert_eq!(ok.headers()[header::LOCATION], "/change-password");
+    assert_eq!(ok.headers()[header::LOCATION], "/sso/sso1002/page");
     let c = cookie(&ok);
     assert_eq!(
-        send(app(pool.clone()), "/dashboard", None, Some(&c))
+        send(app(pool.clone()), "/rpt/rpt1001/page", None, Some(&c))
             .await
             .headers()[header::LOCATION],
-        "/change-password"
+        "/sso/sso1002/page"
     );
     assert_eq!(
         send(
             app(pool.clone()),
-            "/api/v1/events/web_chat/summary",
+            "/rpt/rpt1001/read-summary/web_chat",
             None,
             Some(&c)
         )
@@ -66,7 +66,7 @@ async fn bootstrapped_password_is_restricted_before_first_change(pool: sqlx::PgP
         .status(),
         StatusCode::FORBIDDEN
     );
-    let pending = send(app(pool.clone()), "/change-password", None, Some(&c)).await;
+    let pending = send(app(pool.clone()), "/sso/sso1002/page", None, Some(&c)).await;
     assert_eq!(pending.status(), StatusCode::OK);
     let body = axum::body::to_bytes(pending.into_body(), 100000)
         .await
@@ -101,13 +101,13 @@ async fn ready_account_session_survives_new_pool_and_is_revocable(pool: sqlx::Pg
         .unwrap();
     let ok = send(
         app(pool.clone()),
-        "/login",
+        "/sso/sso1001/create-session",
         Some("username=admin&password=lesson-only-password"),
         None,
     )
     .await;
     assert_eq!(ok.status(), StatusCode::SEE_OTHER);
-    assert_eq!(ok.headers()[header::LOCATION], "/dashboard");
+    assert_eq!(ok.headers()[header::LOCATION], "/rpt/rpt1001/page");
     let set = ok.headers()[header::SET_COOKIE].to_str().unwrap();
     for attr in ["HttpOnly", "SameSite=Strict", "Max-Age=1800"] {
         assert!(set.contains(attr));
@@ -127,13 +127,13 @@ async fn ready_account_session_survives_new_pool_and_is_revocable(pool: sqlx::Pg
         .connect_with((*options).clone())
         .await
         .unwrap();
-    let ok = send(app(reopened.clone()), "/dashboard", None, Some(&c)).await;
+    let ok = send(app(reopened.clone()), "/rpt/rpt1001/page", None, Some(&c)).await;
     assert_eq!(ok.status(), StatusCode::OK);
     assert!(ok.headers().contains_key(header::SET_COOKIE));
     assert_eq!(
         send(
             app(reopened.clone()),
-            "/api/v1/events/web_chat/summary",
+            "/rpt/rpt1001/read-summary/web_chat",
             None,
             Some(&c)
         )
@@ -144,7 +144,7 @@ async fn ready_account_session_survives_new_pool_and_is_revocable(pool: sqlx::Pg
     assert_eq!(
         send(
             app(reopened.clone()),
-            "/api/v1/events/web_chat/summary",
+            "/rpt/rpt1001/read-summary/web_chat",
             None,
             None
         )
@@ -159,7 +159,7 @@ async fn ready_account_session_survives_new_pool_and_is_revocable(pool: sqlx::Pg
     assert_eq!(
         send(
             app(reopened.clone()),
-            "/api/v1/events/web_chat/summary",
+            "/rpt/rpt1001/read-summary/web_chat",
             None,
             Some(&c)
         )
@@ -178,7 +178,7 @@ async fn ready_account_session_survives_new_pool_and_is_revocable(pool: sqlx::Pg
     assert_eq!(
         send(
             app(reopened),
-            "/api/v1/events/web_chat/summary",
+            "/rpt/rpt1001/read-summary/web_chat",
             None,
             Some(&c)
         )
