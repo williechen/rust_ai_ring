@@ -19,13 +19,13 @@ const CHAT: &str = "fixture-chat";
 const PET: &str = "fixture-pet";
 const CHAT_EVENT: &str = "chat.message.persisted";
 const PET_EVENT: &str = "pet.sleep";
-const CHAT_SUMMARY: &str = "/api/v1/events/web_chat/summary";
-const PET_SUMMARY: &str = "/api/v1/events/desktop_pet/summary";
+const CHAT_SUMMARY: &str = "/rpt/rpt1001/read-summary/web_chat";
+const PET_SUMMARY: &str = "/rpt/rpt1001/read-summary/desktop_pet";
 
 async fn login(app: &Router, user: &str, password: &str, landing: &str) -> String {
     let response = post_form(
         app.clone(),
-        "/login",
+        "/sso/sso1001/create-session",
         format!("username={user}&password={password}"),
         None,
     )
@@ -40,14 +40,14 @@ async fn change_first_password(app: &Router, first: &str, current: &str, new: &s
         get(app.clone(), CHAT_SUMMARY, Some(first)).await.status(),
         StatusCode::FORBIDDEN
     );
-    let page = get(app.clone(), "/change-password", Some(first)).await;
+    let page = get(app.clone(), "/sso/sso1002/page", Some(first)).await;
     assert_eq!(page.status(), StatusCode::OK);
-    let csrf = form_csrf(&body_text(page).await, "/change-password");
-    let response = post_form(app.clone(), "/change-password",
+    let csrf = form_csrf(&body_text(page).await, "/sso/sso1002/update-password");
+    let response = post_form(app.clone(), "/sso/sso1002/update-password",
         format!("current_password={current}&new_password={new}&confirm_password={new}&email={email}&csrf={csrf}"),
         Some(first)).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(response.headers()[header::LOCATION], "/login");
+    assert_eq!(response.headers()[header::LOCATION], "/sso/sso1001/page");
     assert_eq!(
         get(app.clone(), CHAT_SUMMARY, Some(first)).await.status(),
         StatusCode::UNAUTHORIZED
@@ -66,7 +66,7 @@ async fn ingest(
         "schema_version": 1, "event_id": id, "source_app": source, "event_type": kind
     });
     let mut request =
-        Request::post("/api/v1/events").header(header::CONTENT_TYPE, "application/json");
+        Request::post("/evi/evi1001/create-event").header(header::CONTENT_TYPE, "application/json");
     if let Some(token) = token {
         request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
     }
@@ -101,7 +101,7 @@ fn assert_options(html: &str, chat: bool, pet: bool) {
 async fn first_login_source_picker_and_same_session_scope_follow_admin_changes(pool: sqlx::PgPool) {
     let admin_id = bootstrap::ensure_default(&pool).await.unwrap();
     let app = support::app(pool.clone(), CHAT, PET);
-    let first = login(&app, "admin", "admin", "/change-password").await;
+    let first = login(&app, "admin", "admin", "/sso/sso1002/page").await;
     change_first_password(
         &app,
         &first,
@@ -110,7 +110,7 @@ async fn first_login_source_picker_and_same_session_scope_follow_admin_changes(p
         "admin%40example.test",
     )
     .await;
-    let admin = login(&app, "admin", "day55-admin-password", "/dashboard").await;
+    let admin = login(&app, "admin", "day55-admin-password", "/rpt/rpt1001/page").await;
     assert_eq!(
         get(
             app.clone(),
@@ -153,13 +153,13 @@ async fn first_login_source_picker_and_same_session_scope_follow_admin_changes(p
             .unwrap(),
         2
     );
-    let admin_dashboard = get(app.clone(), "/dashboard", Some(&admin)).await;
+    let admin_dashboard = get(app.clone(), "/rpt/rpt1001/page", Some(&admin)).await;
     assert_eq!(admin_dashboard.status(), StatusCode::OK);
     assert_options(&body_text(admin_dashboard).await, true, true);
 
-    let page = body_text(get(app.clone(), "/accounts/new", Some(&admin)).await).await;
-    let csrf = form_csrf(&page, "/accounts");
-    let created = post_form(app.clone(), "/accounts",
+    let page = body_text(get(app.clone(), "/usr/usr1001/page", Some(&admin)).await).await;
+    let csrf = form_csrf(&page, "/usr/usr1001/create-account");
+    let created = post_form(app.clone(), "/usr/usr1001/create-account",
         format!("username=viewer55&password=viewer-first-password&email=viewer55%40example.test&chat=on&csrf={csrf}"),
         Some(&admin)).await;
     assert_eq!(created.status(), StatusCode::SEE_OTHER);
@@ -167,7 +167,7 @@ async fn first_login_source_picker_and_same_session_scope_follow_admin_changes(p
         &app,
         "viewer55",
         "viewer-first-password",
-        "/change-password",
+        "/sso/sso1002/page",
     )
     .await;
     change_first_password(
@@ -178,11 +178,17 @@ async fn first_login_source_picker_and_same_session_scope_follow_admin_changes(p
         "viewer55%40example.test",
     )
     .await;
-    let viewer = login(&app, "viewer55", "viewer-next-password", "/dashboard").await;
+    let viewer = login(
+        &app,
+        "viewer55",
+        "viewer-next-password",
+        "/rpt/rpt1001/page",
+    )
+    .await;
 
     let report = get(
         app.clone(),
-        "/dashboard?source=web_chat&event_type=chat.message.persisted",
+        "/rpt/rpt1001/page?source=web_chat&event_type=chat.message.persisted",
         Some(&viewer),
     )
     .await;
@@ -190,12 +196,14 @@ async fn first_login_source_picker_and_same_session_scope_follow_admin_changes(p
     let html = body_text(report).await;
     assert_options(&html, true, false);
     assert!(html.contains("1 筆已提交事件"));
-    assert!(html.contains("/api/v1/events/web_chat/export.csv?event_type=chat.message.persisted"));
+    assert!(
+        html.contains("/rpt/rpt1001/export-summary/web_chat?event_type=chat.message.persisted")
+    );
     for path in [
-        "/accounts/new",
-        "/dashboard?source=desktop_pet",
+        "/usr/usr1001/page",
+        "/rpt/rpt1001/page?source=desktop_pet",
         PET_SUMMARY,
-        "/api/v1/events/desktop_pet/export.csv",
+        "/rpt/rpt1001/export-summary/desktop_pet",
     ] {
         assert_eq!(
             get(app.clone(), path, Some(&viewer)).await.status(),
@@ -209,8 +217,8 @@ async fn first_login_source_picker_and_same_session_scope_follow_admin_changes(p
             .fetch_one(&pool)
             .await
             .unwrap();
-    let action = format!("/accounts/{viewer_id}/sources");
-    let page = body_text(get(app.clone(), "/accounts/new", Some(&admin)).await).await;
+    let action = format!("/usr/usr1001/update-source-permission/{viewer_id}");
+    let page = body_text(get(app.clone(), "/usr/usr1001/page", Some(&admin)).await).await;
     let csrf = form_csrf(&page, &action);
     let changed = post_form(
         app.clone(),
@@ -232,9 +240,9 @@ async fn first_login_source_picker_and_same_session_scope_follow_admin_changes(p
         )
     );
     for path in [
-        "/dashboard?source=web_chat",
+        "/rpt/rpt1001/page?source=web_chat",
         CHAT_SUMMARY,
-        "/api/v1/events/web_chat/export.csv",
+        "/rpt/rpt1001/export-summary/web_chat",
     ] {
         assert_eq!(
             get(app.clone(), path, Some(&viewer)).await.status(),
@@ -258,7 +266,7 @@ async fn first_login_source_picker_and_same_session_scope_follow_admin_changes(p
     let reopened = support::app(pool.clone(), CHAT, PET);
     let report = get(
         reopened.clone(),
-        "/dashboard?event_type=pet.sleep",
+        "/rpt/rpt1001/page?event_type=pet.sleep",
         Some(&viewer),
     )
     .await;
@@ -266,11 +274,11 @@ async fn first_login_source_picker_and_same_session_scope_follow_admin_changes(p
     let html = body_text(report).await;
     assert_options(&html, false, true);
     assert!(html.contains("1 筆已提交事件"));
-    let csrf = form_csrf(&html, "/logout");
+    let csrf = form_csrf(&html, "/sso/sso1001/delete-session");
     assert_eq!(
         post_form(
             reopened.clone(),
-            "/logout",
+            "/sso/sso1001/delete-session",
             format!("csrf={csrf}"),
             Some(&viewer)
         )
