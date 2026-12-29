@@ -38,7 +38,7 @@ pub(crate) fn invoke_handler()
             preview_authorized_restore,
             confirm_authorized_restore,
             compare_authorized_directory,
-            scan_file_preview,
+            run_cancellable_duplicate_scan,
             run_cancellable_file_scan,
             cancel_file_scan,
             scan_duplicate_preview,

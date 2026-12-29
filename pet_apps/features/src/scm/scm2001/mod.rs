@@ -26,6 +26,7 @@ mod duplicate_tests {
     fn scm2001_unit_002_preview_has_duplicate_scan_action() {
         let page = include_str!("web_ui.rs");
         assert!(page.contains("掃描重複檔案"));
-        assert!(page.contains("bridge::scan_duplicate_preview()"));
+        assert!(page.contains("bridge::run_cancellable_duplicate_scan(&request.to_string())"));
+        assert!(page.contains("bridge::cancel_file_scan(&request.to_string())"));
     }
 }

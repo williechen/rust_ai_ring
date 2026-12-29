@@ -316,23 +316,6 @@ pub(crate) async fn scan_file_preview(
     .map_err(|_| "掃描預覽工作中斷")?
 }
 
-/// 由主控制台在背景讀取重複檔案預覽。
-#[tauri::command]
-pub(crate) async fn scan_duplicate_preview(
-    window: tauri::WebviewWindow,
-) -> Result<crate::fil::fil2001::api_router::organizer::DuplicatePreview, String> {
-    use crate::fil::fil2001::api_router::organizer;
-    if window.label() != "main" {
-        return Err("請從控制台開啟重複檔案預覽".into());
-    }
-    tauri::async_runtime::spawn_blocking(|| {
-        let scan = organizer::scan(&authorized_root()?).map_err(|_| "無法掃描授權目錄")?;
-        Ok(organizer::duplicate_preview(&scan))
-    })
-    .await
-    .map_err(|_| "重複檔案掃描工作中斷")?
-}
-
 #[tauri::command]
 pub(crate) fn open_control_window(app: tauri::AppHandle) -> Result<(), String> {
     let window = app.get_webview_window("main").ok_or("控制視窗不存在")?;
@@ -977,6 +960,48 @@ pub(crate) async fn run_cancellable_file_scan(
     tauri::async_runtime::spawn_blocking(move || job.run(&NativeFileScan))
         .await
         .map_err(|_| "掃描工作中斷")?
+}
+
+#[tauri::command]
+pub(crate) async fn run_cancellable_duplicate_scan(
+    window: tauri::WebviewWindow,
+    jobs: tauri::State<'_, crate::scm::scm2001::api_service::scan_jobs::ScanJobs>,
+    request_id: String,
+) -> Result<Option<crate::fil::fil2001::api_router::organizer::DuplicatePreview>, String> {
+    if window.label() != "main"
+        || request_id.is_empty()
+        || request_id.len() > 20
+        || !request_id.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err("無法辨識重複檔案掃描要求".into());
+    }
+    let job = jobs.start(request_id)?;
+    tauri::async_runtime::spawn_blocking(move || job.run(&NativeDuplicateScan))
+        .await
+        .map_err(|_| "重複檔案掃描工作中斷")?
+}
+
+struct NativeDuplicateScan;
+
+impl crate::scm::scm2001::api_service::scan_jobs::ScanPort for NativeDuplicateScan {
+    type Preview = crate::fil::fil2001::api_router::organizer::DuplicatePreview;
+
+    fn scan(
+        &self,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self::Preview, crate::scm::scm2001::api_service::scan_jobs::ScanFailure> {
+        use crate::fil::fil2001::api_router::organizer::{self, FileOrganizerError};
+        use crate::scm::scm2001::api_service::scan_jobs::ScanFailure;
+        let root = authorized_root().map_err(ScanFailure::Failed)?;
+        let scan = organizer::scan_cancellable(&root, cancelled).map_err(|error| match error {
+            FileOrganizerError::Cancelled => ScanFailure::Cancelled,
+            _ => ScanFailure::Failed("無法掃描授權目錄".into()),
+        })?;
+        organizer::duplicate_preview_cancellable(&scan, cancelled).map_err(|error| match error {
+            FileOrganizerError::Cancelled => ScanFailure::Cancelled,
+            _ => ScanFailure::Failed("無法掃描重複檔案".into()),
+        })
+    }
 }
 
 struct NativeFileScan;

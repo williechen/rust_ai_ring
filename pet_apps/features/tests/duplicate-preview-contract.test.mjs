@@ -37,10 +37,10 @@ test("重複檔案 IPC 只接受後端授權 root，不傳入任意路徑", asyn
         },
     };
     vm.runInNewContext(script, { window, location, URLSearchParams });
-    assert.equal(typeof window.scanDuplicatePreview, "function");
-    const result = await window.scanDuplicatePreview("/etc");
+    assert.equal(typeof window.runCancellableDuplicateScan, "function");
+    const result = await window.runCancellableDuplicateScan("7");
     assert.equal(result.groups.length, 1);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0][0], "scan_duplicate_preview");
-    assert.equal(calls[0].length, 1, "不可把任意 path 傳給後端");
+    assert.equal(calls[0][0], "run_cancellable_duplicate_scan");
+    assert.deepEqual(JSON.parse(JSON.stringify(calls[0][1])), { requestId: "7" }, "不可把任意 path 傳給後端");
 });

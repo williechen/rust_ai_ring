@@ -278,9 +278,7 @@
             window.runCancellableFileScan = (requestId) => invoke("run_cancellable_file_scan", { requestId });
             window.cancelFileScan = (requestId) => invoke("cancel_file_scan", { requestId });
 
-            window.scanDuplicatePreview = () => {
-                return invoke("scan_duplicate_preview");
-            };
+            window.runCancellableDuplicateScan = (requestId) => invoke("run_cancellable_duplicate_scan", { requestId });
 
             window.activePet = () => (windowPetId ? invoke("saved_pet_profile", { id: windowPetId }) : invoke("active_pet"));
 

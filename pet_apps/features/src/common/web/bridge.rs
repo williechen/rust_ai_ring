@@ -24,8 +24,8 @@ extern "C" {
     #[wasm_bindgen(js_namespace = window, js_name = cancelFileScan)]
     fn cancel_file_scan_js(request_id: &str) -> Promise;
 
-    #[wasm_bindgen(js_namespace = window, js_name = scanDuplicatePreview)]
-    fn scan_duplicate_preview_js() -> Promise;
+    #[wasm_bindgen(js_namespace = window, js_name = runCancellableDuplicateScan)]
+    fn run_cancellable_duplicate_scan_js(request_id: &str) -> Promise;
 
     #[wasm_bindgen(js_namespace=window,js_name=resyncPetSettings)]
     fn resync_pet_settings_js(id: &str) -> Promise;
@@ -699,9 +699,10 @@ pub(crate) async fn scan_file_preview()
 }
 
 /// 讀取原生重複檔案掃描的呈現資料。
-pub(crate) async fn scan_duplicate_preview()
--> Result<crate::fil::fil2001::web_ui::duplicate::DuplicatePreviewView, ()> {
-    let value = JsFuture::from(scan_duplicate_preview_js())
+pub(crate) async fn run_cancellable_duplicate_scan(
+    request_id: &str,
+) -> Result<Option<crate::fil::fil2001::web_ui::duplicate::DuplicatePreviewView>, ()> {
+    let value = JsFuture::from(run_cancellable_duplicate_scan_js(request_id))
         .await
         .map_err(|_| ())?;
     serde_wasm_bindgen::from_value(value).map_err(|_| ())

@@ -212,7 +212,7 @@ pub fn scan(root: &AuthorizedRoot) -> Result<FileScan, FileOrganizerError> {
     scan_cancellable(root, || false)
 }
 
-fn scan_cancellable(
+pub(crate) fn scan_cancellable(
     root: &AuthorizedRoot,
     cancelled: impl Fn() -> bool,
 ) -> Result<FileScan, FileOrganizerError> {
@@ -316,10 +316,6 @@ fn revalidate_scanned_file(item: &ScannedFile) -> Result<(), FileOrganizerError>
     Ok(())
 }
 
-fn sha256_file(path: &Path) -> Result<String, Error> {
-    sha256_reader(fs::File::open(path)?)
-}
-
 pub(crate) fn sha256_reader(file: impl Read) -> Result<String, Error> {
     let mut reader = BufReader::new(file);
     let mut hasher = Sha256::new();
@@ -343,13 +339,26 @@ pub(crate) fn sha256_reader(file: impl Read) -> Result<String, Error> {
 }
 
 pub fn duplicate_preview(scan: &FileScan) -> DuplicatePreview {
+    duplicate_preview_cancellable(scan, || false).expect("non-cancellable duplicate preview")
+}
+
+pub(crate) fn duplicate_preview_cancellable(
+    scan: &FileScan,
+    cancelled: impl Fn() -> bool,
+) -> Result<DuplicatePreview, FileOrganizerError> {
     let mut warnings = Vec::new();
     let mut groups = Vec::new();
 
     for size_group in &scan.preview.duplicate_size_candidates {
+        if cancelled() {
+            return Err(FileOrganizerError::Cancelled);
+        }
         let mut by_digest: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
         for item_id in &size_group.item_ids {
+            if cancelled() {
+                return Err(FileOrganizerError::Cancelled);
+            }
             let Some(item) = scan.items.get(item_id) else {
                 warnings.push(ScanWarning {
                     relative_path: "<opaque-item>".to_string(),
@@ -366,10 +375,11 @@ pub fn duplicate_preview(scan: &FileScan) -> DuplicatePreview {
                 continue;
             }
 
-            match sha256_file(&item.path) {
+            match sha256_file_cancellable(&item.path, &cancelled) {
                 Ok(digest) => {
                     by_digest.entry(digest).or_default().push(item.id.clone());
                 }
+                Err(FileOrganizerError::Cancelled) => return Err(FileOrganizerError::Cancelled),
                 Err(error) => {
                     warnings.push(ScanWarning {
                         relative_path: "<opaque-item>".to_string(),
@@ -389,7 +399,37 @@ pub fn duplicate_preview(scan: &FileScan) -> DuplicatePreview {
             }
         }
     }
-    DuplicatePreview { groups, warnings }
+    if cancelled() {
+        return Err(FileOrganizerError::Cancelled);
+    }
+    Ok(DuplicatePreview { groups, warnings })
+}
+
+fn sha256_file_cancellable(
+    path: &Path,
+    cancelled: &impl Fn() -> bool,
+) -> Result<String, FileOrganizerError> {
+    let mut reader = BufReader::new(fs::File::open(path)?);
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        if cancelled() {
+            return Err(FileOrganizerError::Cancelled);
+        }
+        let read = reader.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    if cancelled() {
+        return Err(FileOrganizerError::Cancelled);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 #[cfg(test)]
@@ -441,6 +481,23 @@ mod tests {
             b"unchanged"
         );
         assert_eq!(scan_preview(&root).unwrap().files.len(), 1);
+    }
+
+    #[test]
+    fn scm2001_unit_005_cancel_during_duplicate_hashing_discards_preview() {
+        let sandbox = TestDir::new("cancel-duplicate-hash");
+        let bytes = vec![b'x'; 128 * 1024];
+        fs::write(sandbox.path.join("a.txt"), &bytes).unwrap();
+        fs::write(sandbox.path.join("b.txt"), &bytes).unwrap();
+        let root = AuthorizedRoot::new(&sandbox.path).unwrap();
+        let scan = scan(&root).unwrap();
+        let calls = std::cell::Cell::new(0);
+        let result = duplicate_preview_cancellable(&scan, || {
+            calls.set(calls.get() + 1);
+            calls.get() >= 4
+        });
+        assert!(matches!(result, Err(FileOrganizerError::Cancelled)));
+        assert_eq!(fs::read(sandbox.path.join("a.txt")).unwrap(), bytes);
     }
 
     #[test]
