@@ -16,23 +16,23 @@ pub(crate) fn routes(
     let reports = sql_service::daily::PgDailyReport(pool);
     Router::new()
         .route(
-            "/page",
+            "/index",
             get(crate::sso::sso1001::api_router::login::dashboard),
         )
         .route(
-            "/read-summary/{source}",
+            "/rat/read-summary/{source}",
             get(crate::sso::sso1001::api_router::login::summary),
         )
         .route(
-            "/read-event-summary/{source}/{event_type}",
+            "/rat/read-event-summary/{source}/{event_type}",
             get(crate::evi::evi1001::api_router::ingestion::source_kind_summary),
         )
         .route(
-            "/export-summary/{source}",
+            "/rat/export-summary/{source}",
             get(api_router::export::export_summary).layer(Extension(reports.clone())),
         )
         .route(
-            "/export-daily-report/{source}",
+            "/rat/export-daily-report/{source}",
             get(api_router::export::export_daily).layer(Extension(reports)),
         )
 }

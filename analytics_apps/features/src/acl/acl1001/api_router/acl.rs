@@ -41,14 +41,14 @@ impl Crud {
 // 由伺服器將實際協定操作對應至權限，呼叫者不能自行指定權限名稱。
 fn operation(route: &str, method: &Method) -> Option<Crud> {
     match (route, method) {
-        ("/acl/acl1001/create-role", &Method::POST) => Some(Crud::Create),
-        ("/acl/acl1001/update-role-name", &Method::POST) => Some(Crud::Update),
-        ("/sdm/sdm1001/register-source", &Method::POST) => Some(Crud::Create),
-        ("/usr/usr1001/create-account", &Method::POST) => Some(Crud::Create),
-        ("/usr/usr1001/update-source-permission/{id}", &Method::POST) => Some(Crud::Update),
-        ("/usr/usr1001/update-account-status/{id}", &Method::POST) => Some(Crud::Delete),
-        ("/sso/sso1002/update-password", &Method::POST) => Some(Crud::Update),
-        ("/sam/sam1001/update-session-settings", &Method::POST) => Some(Crud::Update),
+        ("/acl/acl1001/rat/create-role", &Method::POST) => Some(Crud::Create),
+        ("/acl/acl1001/rat/update-role-name", &Method::POST) => Some(Crud::Update),
+        ("/sdm/sdm1001/rat/register-source", &Method::POST) => Some(Crud::Create),
+        ("/usr/usr1001/rat/create-account", &Method::POST) => Some(Crud::Create),
+        ("/usr/usr1001/rat/update-source-permission/{id}", &Method::POST) => Some(Crud::Update),
+        ("/usr/usr1001/rat/update-account-status/{id}", &Method::POST) => Some(Crud::Delete),
+        ("/sso/sso1002/rat/update-password", &Method::POST) => Some(Crud::Update),
+        ("/sam/sam1001/rat/update-session-settings", &Method::POST) => Some(Crud::Update),
         (_, &Method::GET | &Method::HEAD) => Some(Crud::Read),
         _ => None,
     }
@@ -65,29 +65,30 @@ pub(crate) async fn require(
         .map(|p| p.as_str())
         .unwrap_or(request.uri().path());
     let page = match route {
-        "/rpt/rpt1001/page" => "/rpt/rpt1001/page",
-        "/usr/usr1001/create-account"
-        | "/usr/usr1001/page"
-        | "/usr/usr1001/update-account-status/{id}"
-        | "/usr/usr1001/update-source-permission/{id}"
-        | "/usr/usr1001/page/viewer-detail"
-        | "/usr/usr1001/page/viewer-audit"
-        | "/usr/usr1001/page/viewer-report-access" => "/usr/usr1001/page",
-        "/sso/sso1002/page" | "/sso/sso1002/update-password" => "/sso/sso1002/page",
-        "/sam/sam1001/page" | "/sam/sam1001/update-session-settings" => "/sam/sam1001/page",
-        "/acl/acl1001/page/roles"
-        | "/acl/acl1001/create-role"
-        | "/acl/acl1001/update-role-name"
-        | "/acl/acl1001/page/roles/permissions" => "/acl/acl1001/page/roles",
-        "/acl/acl1001/page/permissions" => "/acl/acl1001/page/permissions",
+        "/rpt/rpt1001/index" => "/rpt/rpt1001/index",
+        "/usr/usr1001/rat/create-account"
+        | "/usr/usr1001/index"
+        | "/usr/usr1001/rat/update-account-status/{id}"
+        | "/usr/usr1001/rat/update-source-permission/{id}"
+        | "/usr/usr1001/viewer-detail"
+        | "/usr/usr1001/viewer-audit"
+        | "/usr/usr1001/viewer-report-access" => "/usr/usr1001/index",
+        "/sso/sso1002/index" | "/sso/sso1002/rat/update-password" => "/sso/sso1002/index",
+        "/sam/sam1001/index" | "/sam/sam1001/rat/update-session-settings" => "/sam/sam1001/index",
+        "/acl/acl1001/roles"
+        | "/acl/acl1001/rat/create-role"
+        | "/acl/acl1001/rat/update-role-name"
+        | "/acl/acl1001/roles/permissions" => "/acl/acl1001/roles",
+        "/acl/acl1001/permissions" => "/acl/acl1001/permissions",
         crate::sdm::sdm1001::PAGE_PATH
-        | "/sdm/sdm1001/register-source"
+        | "/sdm/sdm1001/rat/register-source"
         | "/sdm/sdm1001/list-source-registration-audit/{id}" => crate::sdm::sdm1001::PAGE_PATH,
-        "/rpt/rpt1001/read-summary/{source}"
-        | "/rpt/rpt1001/read-event-summary/{source}/{event_type}"
-        | "/rpt/rpt1001/export-summary/{source}" => route,
-        "/rpt/rpt1001/export-daily-report/{source}" => "/rpt/rpt1001/export-summary/{source}",
-
+        "/rpt/rpt1001/rat/read-summary/{source}"
+        | "/rpt/rpt1001/rat/read-event-summary/{source}/{event_type}"
+        | "/rpt/rpt1001/rat/export-summary/{source}" => route,
+        "/rpt/rpt1001/rat/export-daily-report/{source}" => {
+            "/rpt/rpt1001/rat/export-summary/{source}"
+        }
         _ => return next.run(request).await,
     };
     let Some(crud) = operation(route, request.method()) else {
@@ -95,14 +96,14 @@ pub(crate) async fn require(
     };
     let (restricted, raw, _seconds) = match session(&state, request.headers()).await {
         Ok(v) => v,
-        Err(StatusCode::UNAUTHORIZED) if page == "/rpt/rpt1001/page" => {
+        Err(StatusCode::UNAUTHORIZED) if page == "/rpt/rpt1001/index" => {
             return Redirect::to(&crate::common::application::return_target::login_location(
                 &request.uri().to_string(),
             ))
             .into_response();
         }
         Err(StatusCode::UNAUTHORIZED)
-            if page == "/sso/sso1002/page" && request.method() == Method::GET =>
+            if page == "/sso/sso1002/index" && request.method() == Method::GET =>
         {
             let html =
                 crate::sso::sso1001::web_ui::implementation::render_password_login_required();
@@ -110,15 +111,15 @@ pub(crate) async fn require(
         }
         Err(e) => return e.into_response(),
     };
-    if restricted && page != "/sso/sso1002/page" {
-        return if page == "/rpt/rpt1001/page" {
-            Redirect::to("/sso/sso1002/page").into_response()
+    if restricted && page != "/sso/sso1002/index" {
+        return if page == "/rpt/rpt1001/index" {
+            Redirect::to("/sso/sso1002/index").into_response()
         } else {
             StatusCode::FORBIDDEN.into_response()
         };
     }
     let permit = if request.method() == Method::GET
-        && matches!(page, "/sso/sso1002/page" | "/usr/usr1001/page")
+        && matches!(page, "/sso/sso1002/index" | "/usr/usr1001/index")
     {
         page_allowed(&state, &raw, page).await
     } else {
@@ -126,9 +127,7 @@ pub(crate) async fn require(
     };
     match permit {
         Ok(true) => {
-            if page == "/acl/acl1001/page/permissions"
-                || route == "/acl/acl1001/page/roles/permissions"
-            {
+            if page == "/acl/acl1001/permissions" || route == "/acl/acl1001/roles/permissions" {
                 request
                     .extensions_mut()
                     .insert(super::catalog::CatalogPermit(shared::auth::token_digest(
@@ -258,48 +257,48 @@ mod hierarchy_tests {
         assert_eq!(malformed, 0);
         for op in [Crud::Create, Crud::Read, Crud::Update, Crud::Delete] {
             assert!(
-                allowed(&state, &raw, "/usr/usr1001/page", op)
+                allowed(&state, &raw, "/usr/usr1001/index", op)
                     .await
                     .unwrap()
             );
         }
         sqlx::query("DELETE FROM uac_role_acl WHERE role_id='analytics-admin' AND acl_id='analytics-accounts-delete'").execute(&pool).await.unwrap();
         assert!(
-            !allowed(&state, &raw, "/usr/usr1001/page", Crud::Delete)
+            !allowed(&state, &raw, "/usr/usr1001/index", Crud::Delete)
                 .await
                 .unwrap()
         );
         assert!(
-            allowed(&state, &raw, "/usr/usr1001/page", Crud::Read)
+            allowed(&state, &raw, "/usr/usr1001/index", Crud::Read)
                 .await
                 .unwrap()
         );
         sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) VALUES($1,'analytics-accounts-delete','allow',now())").bind(&id).execute(&pool).await.unwrap();
         assert!(
-            allowed(&state, &raw, "/usr/usr1001/page", Crud::Delete)
+            allowed(&state, &raw, "/usr/usr1001/index", Crud::Delete)
                 .await
                 .unwrap()
         );
         sqlx::query("UPDATE uac_user_acl SET acl_filter='deny' WHERE user_id=$1 AND acl_id='analytics-accounts-delete'").bind(&id).execute(&pool).await.unwrap();
         assert!(
-            !allowed(&state, &raw, "/usr/usr1001/page", Crud::Delete)
+            !allowed(&state, &raw, "/usr/usr1001/index", Crud::Delete)
                 .await
                 .unwrap()
         );
         assert!(
-            allowed(&state, &raw, "/usr/usr1001/page", Crud::Create)
+            allowed(&state, &raw, "/usr/usr1001/index", Crud::Create)
                 .await
                 .unwrap()
         );
         // Parent deny closes the subtree, leaving the other category usable.
         sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) VALUES($1,'analytics-members','deny',now())").bind(&id).execute(&pool).await.unwrap();
         assert!(
-            !allowed(&state, &raw, "/usr/usr1001/page", Crud::Read)
+            !allowed(&state, &raw, "/usr/usr1001/index", Crud::Read)
                 .await
                 .unwrap()
         );
         assert!(
-            allowed(&state, &raw, "/rpt/rpt1001/page", Crud::Read)
+            allowed(&state, &raw, "/rpt/rpt1001/index", Crud::Read)
                 .await
                 .unwrap()
         );
@@ -316,7 +315,7 @@ mod hierarchy_tests {
         .await
         .unwrap();
         assert!(
-            !allowed(&state, &raw, "/usr/usr1001/page", Crud::Read)
+            !allowed(&state, &raw, "/usr/usr1001/index", Crud::Read)
                 .await
                 .unwrap()
         );
@@ -331,13 +330,13 @@ mod hierarchy_tests {
             .await
             .unwrap();
         assert!(
-            !allowed(&state, &raw, "/sso/sso1002/page", Crud::Update)
+            !allowed(&state, &raw, "/sso/sso1002/index", Crud::Update)
                 .await
                 .unwrap()
         );
         sqlx::query("INSERT INTO uac_acl(id,acl_name,acl_path,acl_category,acl_parent_id,acl_status,created_at,updated_at) VALUES('duplicate-read','read','read','action','analytics-accounts','active',now(),now())").execute(&pool).await.unwrap();
         assert!(
-            !allowed(&state, &raw, "/usr/usr1001/page", Crud::Read)
+            !allowed(&state, &raw, "/usr/usr1001/index", Crud::Read)
                 .await
                 .unwrap()
         );
@@ -346,19 +345,19 @@ mod hierarchy_tests {
     #[test]
     fn wire_operations_do_not_trust_a_client_supplied_action() {
         assert!(matches!(
-            operation("/usr/usr1001/create-account", &Method::POST),
+            operation("/usr/usr1001/rat/create-account", &Method::POST),
             Some(Crud::Create)
         ));
         assert!(matches!(
-            operation("/sso/sso1002/update-password", &Method::POST),
+            operation("/sso/sso1002/rat/update-password", &Method::POST),
             Some(Crud::Update)
         ));
         assert!(matches!(
-            operation("/rpt/rpt1001/page", &Method::GET),
+            operation("/rpt/rpt1001/index", &Method::GET),
             Some(Crud::Read)
         ));
-        assert!(operation("/usr/usr1001/create-account", &Method::DELETE).is_none());
-        assert!(operation("/usr/usr1001/create-account", &Method::PATCH).is_none());
+        assert!(operation("/usr/usr1001/rat/create-account", &Method::DELETE).is_none());
+        assert!(operation("/usr/usr1001/rat/create-account", &Method::PATCH).is_none());
     }
 }
 
@@ -373,7 +372,7 @@ mod navigation_tests {
                 "<分類>".into(),
                 "page".into(),
                 "<頁面>".into(),
-                "/usr/usr1001/page".into(),
+                "/usr/usr1001/index".into(),
                 Some(action.into()),
                 Some("刪除".into()),
             )
@@ -383,7 +382,7 @@ mod navigation_tests {
         assert!(!html.contains("刪除"));
         assert_eq!(html.matches("data-acl-category=").count(), 1);
         assert_eq!(html.matches("data-acl-page=").count(), 1);
-        assert!(html.contains("href=\"/usr/usr1001/page\""));
+        assert!(html.contains("href=\"/usr/usr1001/index\""));
         assert!(html.contains("&lt;分類&gt;"));
         assert!(html.contains("&lt;頁面&gt;"));
     }

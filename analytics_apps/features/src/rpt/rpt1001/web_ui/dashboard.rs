@@ -164,7 +164,7 @@ fn DashboardView(
                         <h3 id="report-filters-title">"查詢條件"</h3>
                         <form class="report-filters"
                             method="get"
-                            action="/rpt/rpt1001/page">
+                            action="/rpt/rpt1001/index">
                             <div class="report-field">
                                 <label for="analytics-source">"來源"</label>
                                 <select id="analytics-source"
@@ -285,7 +285,7 @@ fn DashboardView(
                                 {next_url.map(|href| view! { <a href=href>"下一頁"</a> })}
                                 <form class="report-page-jump"
                                     method="get"
-                                    action="/dashboard">3
+                                    action="/rpt/rpt1001/index">
                                     <input type="hidden"
                                         name="source"
                                         value=source/>
@@ -420,7 +420,7 @@ pub fn render_dashboard_with_rows_csrf(
         category_name: "會員管理".into(),
         page_id: "snapshot-password".into(),
         page_name: "修改密碼".into(),
-        path: "/sso/sso1002/page".into(),
+        path: "/sso/sso1002/index".into(),
     }];
     render_dashboard_authorized(
         source_label,
@@ -610,10 +610,16 @@ fn ChangePasswordView(
     };
     view! {
         <html lang="zh-Hant">
-            <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>"修改密碼"</title><style data-project-style="analytics">{include_str!("../../../../assets/server/css/dashboard.css")}</style></head>
+            <head>
+                <meta charset="utf-8"/>
+                <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                <title>"修改密碼"</title>
+                <style data-project-style="analytics">{include_str!("../../../../assets/server/css/dashboard.css")}</style>
+            </head>
             <body><ManagementShell pages logout_csrf>
                 <h1>{heading}</h1>
-                 {if can_update { view! { <form method="post" action="/sso/sso1002/update-password">                    <input type="hidden" name="csrf" value=csrf/>
+                 {if can_update { view! {  {if can_update { view! { <form method="post" action="/sso/sso1002/rat/update-password">
+                    <input type="hidden" name="csrf" value=csrf/>
                     <p>
                         <label for="change-current">"目前密碼"</label>
                         <input id="change-current" type="password" name="current_password"
@@ -680,7 +686,9 @@ fn SessionSettingsView(
 ) -> impl IntoView {
     view! {
         <html lang="zh-Hant"><head>
-            <meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>"工作階段設定"</title>
+            <meta charset="utf-8"/>
+            <meta name="viewport" content="width=device-width, initial-scale=1"/>
+            <title>"工作階段設定"</title>
             <style data-project-style="analytics">{include_str!("../../../../assets/server/css/dashboard.css")}</style>
         </head><body>
             <ManagementShell pages logout_csrf>
@@ -734,7 +742,7 @@ mod results_jump_tests {
         assert!(html.contains("for=\"report-start\""));
         assert!(html.contains("for=\"report-end\""));
         assert!(html.contains("清除篩選"));
-        assert!(html.contains("action=\"/rpt/rpt1001/page\""));
+        assert!(html.contains("/rpt/rpt1001/index?source=web_chat"));
     }
 }
 

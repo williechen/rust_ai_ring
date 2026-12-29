@@ -21,7 +21,7 @@ pub(super) fn roles(
                     <h1>"角色管理"</h1>
                     <Navigation pages=pages />
                     {can_create.then(|| view! {
-                    <form method="post" action="/acl/acl1001/create-role">
+                     <form method="post" action="/acl/acl1001/rat/create-role">
                         <label>"角色名稱"
                             <input name="name" maxlength="80" required/>
                         </label>
@@ -45,13 +45,13 @@ pub(super) fn roles(
                                 <td>{count}</td>
                                 <td>
                                     {can_read_permissions.then(|| view! {
-                                        <form method="get" action="/acl/acl1001/page/roles/permissions">
+                                        <form method="get" action="/acl/acl1001/roles/permissions">
                                             <input type="hidden" name="role" value=name.clone()/>
                                             <button type="submit">"檢視授權"</button>
                                         </form>
                                     })}
                                     {(can_update && name != "system_admin").then(|| view! {
-                                    <form method="post" action="/acl/acl1001/update-role-name">
+                                    <form method="post" action="/acl/acl1001/rat/update-role-name">
                                         <input type="hidden" name="from" value=name.clone()/>
                                         <label>"新名稱"<input name="name" maxlength="80" required/></label>
                                         <input type="hidden" name="csrf" value=rename_csrf.clone()/>
@@ -79,11 +79,11 @@ pub(super) fn permission_catalog(
     view! {
         <main>
             <h1>"管理權限定義"</h1>
-            <a href="/acl/acl1001/page/roles">"返回角色管理"</a>
-            <form method="get" action="/acl/acl1001/page/permissions">
+            <a href="/acl/acl1001/roles">"返回角色管理"</a>
+            <form method="get" action="/acl/acl1001/permissions">
                 <label>"權限關鍵字"<input type="search" name="q" value=keyword.to_owned()/></label>
                 <button type="submit">"搜尋"</button>
-                <a href="/acl/acl1001/page/permissions">"清除搜尋"</a>
+                <a href="/acl/acl1001/permissions">"清除搜尋"</a>
             </form>
             {empty.then(|| view! { <p role="status">"沒有符合的權限定義。"</p> })}
             <table id="permission-catalog">
@@ -100,7 +100,7 @@ pub(super) fn role_grants(role: String, rows: Vec<super::sql_mapper::RoleGrantRo
     view! {
         <main>
             <h1>"角色授權明細"</h1>
-             <a href="/acl/acl1001/page/roles">"返回角色管理"</a>
+            <a href="/acl/acl1001/roles">"返回角色管理"</a>
             <h2>{role}</h2>
             <p>"此處顯示直接授權；實際可用操作另依有效權限判定。"</p>
             <table id="role-permission-grants">
@@ -120,14 +120,14 @@ mod catalog_search_tests {
     fn acl1001_unit_002_permission_catalog_exposes_keyword_search() {
         let rows = [
             ("讀取報表", "page", "/Reports"),
-            ("角色管理", "action", "/acl/acl1001/page/roles"),
+            ("角色管理", "action", "/acl/acl1001/roles"),
         ]
         .into_iter()
         .map(|(name, kind, path)| (name.into(), kind.into(), path.into()))
         .collect();
         let rows = super::super::api_service::filter_catalog(rows, " REPORTS ");
         let html = super::permission_catalog(rows, "REPORTS");
-        assert!(html.contains(r#"action="/acl/acl1001/page/permissions""#));
+        assert!(html.contains(r#"action="/acl/acl1001/permissions""#));
         assert!(html.contains(r#"name="q""#));
         assert!(html.contains(r#"value="REPORTS""#));
         assert!(html.contains("讀取報表"));

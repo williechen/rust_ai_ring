@@ -16,7 +16,7 @@ pub(crate) async fn list(
         .await?;
     let allowed: bool = sqlx::query_scalar(super::permissions::PERMISSION_SQL)
         .bind(hash)
-        .bind("/acl/acl1001/page/roles")
+        .bind("/acl/acl1001/roles")
         .bind("read")
         .fetch_one(&mut *tx)
         .await?;
@@ -74,7 +74,7 @@ pub(crate) async fn rename(
     }
     let allowed: bool = sqlx::query_scalar(super::permissions::PERMISSION_SQL)
         .bind(hash)
-        .bind("/acl/acl1001/page/roles")
+        .bind("/acl/acl1001/roles")
         .bind("update")
         .fetch_one(&mut *tx)
         .await?;
@@ -147,7 +147,7 @@ pub(crate) async fn create(
     }
     let allowed: bool = sqlx::query_scalar(super::permissions::PERMISSION_SQL)
         .bind(hash)
-        .bind("/acl/acl1001/page/roles")
+        .bind("/acl/acl1001/roles")
         .bind("create")
         .fetch_one(&mut *tx)
         .await?;

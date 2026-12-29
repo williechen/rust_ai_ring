@@ -18,7 +18,7 @@ pub(crate) fn dashboard_url(
     page_size: usize,
 ) -> String {
     format!(
-        "/rpt/rpt1001/page?source={}&event_type={}&page={page}&page_size={page_size}",
+        "/rpt/rpt1001/index?source={}&event_type={}&page={page}&page_size={page_size}",
         encode_query_component(source),
         encode_query_component(event_type)
     )
@@ -27,10 +27,10 @@ pub(crate) fn dashboard_url(
 /// 以相同查詢編碼規則建立受人員授權保護的 CSV 匯出連結。
 pub(crate) fn export_csv_url(source: &str, event_type: &str) -> String {
     if event_type.is_empty() {
-        format!("/rpt/rpt1001/export-summary/{source}")
+        format!("/rpt/rpt1001/rat/export-summary/{source}")
     } else {
         format!(
-            "/rpt/rpt1001/export-summary/{source}?event_type={}",
+            "/rpt/rpt1001/rat/export-summary/{source}?event_type={}",
             encode_query_component(event_type)
         )
     }
@@ -59,11 +59,11 @@ mod export_url_refactor_tests {
     fn csv_url_keeps_exact_kind_and_no_filter_contract() {
         assert_eq!(
             export_csv_url("web_chat", ""),
-            "/api/v1/events/web_chat/export.csv"
+            "/rpt/rpt1001/rat/export-summary/web_chat"
         );
         assert_eq!(
             export_csv_url("desktop_pet", "pet.中文 &"),
-            "/api/v1/events/desktop_pet/export.csv?event_type=pet.%E4%B8%AD%E6%96%87%20%26"
+            "/rpt/rpt1001/rat/export-summary/desktop_pet?event_type=pet.%E4%B8%AD%E6%96%87%20%26"
         );
     }
 }
@@ -94,7 +94,7 @@ pub(crate) fn report_export_url(
     range: &Option<(String, String)>,
 ) -> String {
     let url = if daily {
-        let base = format!("/rpt/rpt1001/export-daily-report/{source}");
+        let base = format!("/rpt/rpt1001/rat/export-daily-report/{source}");
         if kind.is_empty() {
             base
         } else {
@@ -149,7 +149,7 @@ pub(crate) fn daily_report_links(
     (0..report.rows.len()).map(|index| {
         let (start, end) = crate::rpt::rpt1001::api_service::daily::day_window(report, index)
             .expect("每日列存在");
-        format!("/rpt/rpt1001/page?source={source}&event_type={kind}&start={start}&end={end}&page=1&page_size={page_size}#daily-chart-title")
+        format!("/rpt/rpt1001/index?source={source}&event_type={kind}&start={start}&end={end}&page=1&page_size={page_size}#daily-chart-title")
     }).collect()
 }
 

@@ -6,7 +6,7 @@ pub mod sql_service;
 
 pub(crate) fn routes() -> axum::Router<api_router::ingestion::IngestState> {
     axum::Router::new().route(
-        "/create-event",
+        "/rat/create-event",
         axum::routing::post(api_router::ingestion::ingest),
     )
 }

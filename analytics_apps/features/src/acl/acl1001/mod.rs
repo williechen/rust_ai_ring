@@ -16,7 +16,7 @@ pub(crate) fn routes(
     pool: sqlx::PgPool,
 ) -> axum::Router<crate::evi::evi1001::api_router::ingestion::IngestState> {
     web_router::routes(sql_service::permissions::PgPermissionCatalog(pool)).route(
-        "/list-navigation",
+        "/rat/list-navigation",
         axum::routing::get(api_router::acl::navigation),
     )
 }

@@ -51,7 +51,7 @@ pub(crate) async fn rename(
     {
         Ok(RenameRole::Renamed) => {
             telemetry::business_event("analytics", "admin_role_rename", "renamed");
-            axum::response::Redirect::to("/acl/acl1001/page/roles").into_response()
+            axum::response::Redirect::to("/acl/acl1001/roles").into_response()
         }
         Ok(RenameRole::Duplicate) => StatusCode::CONFLICT.into_response(),
         Ok(RenameRole::Invalid) => StatusCode::BAD_REQUEST.into_response(),
@@ -81,7 +81,7 @@ pub(crate) async fn create(
     match super::super::sql_service::roles::create(&state.pool, &digest(&raw), &form.name).await {
         Ok(super::super::sql_service::roles::CreateRole::Created) => {
             telemetry::business_event("analytics", "admin_role_create", "created");
-            axum::response::Redirect::to("/acl/acl1001/page/roles").into_response()
+            axum::response::Redirect::to("/acl/acl1001/roles").into_response()
         }
         Ok(super::super::sql_service::roles::CreateRole::Duplicate) => {
             StatusCode::CONFLICT.into_response()
@@ -107,7 +107,7 @@ pub(crate) async fn list(State(state): State<IngestState>, headers: HeaderMap) -
     if restricted {
         return StatusCode::FORBIDDEN.into_response();
     }
-    match acl::allowed(&state, &raw, "/acl/acl1001/page/roles", Crud::Read).await {
+    match acl::allowed(&state, &raw, "/acl/acl1001/roles", Crud::Read).await {
         Ok(true) => {}
         Ok(false) => return StatusCode::FORBIDDEN.into_response(),
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
@@ -125,18 +125,16 @@ pub(crate) async fn list(State(state): State<IngestState>, headers: HeaderMap) -
         Ok(pages) => pages,
         Err(status) => return status.into_response(),
     };
-    let can_create = match acl::allowed(&state, &raw, "/acl/acl1001/page/roles", Crud::Create).await
-    {
+    let can_create = match acl::allowed(&state, &raw, "/acl/acl1001/roles", Crud::Create).await {
         Ok(value) => value,
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
-    let can_update = match acl::allowed(&state, &raw, "/acl/acl1001/page/roles", Crud::Update).await
-    {
+    let can_update = match acl::allowed(&state, &raw, "/acl/acl1001/roles", Crud::Update).await {
         Ok(value) => value,
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
     let can_read_permissions =
-        match acl::allowed(&state, &raw, "/acl/acl1001/page/permissions", Crud::Read).await {
+        match acl::allowed(&state, &raw, "/acl/acl1001/permissions", Crud::Read).await {
             Ok(value) => value,
             Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
         };

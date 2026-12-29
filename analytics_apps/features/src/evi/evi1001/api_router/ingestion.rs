@@ -684,7 +684,7 @@ pub(crate) async fn live_router_requires_person_session_not_source_token(pool: P
             pet: "fixture-pet-only".into(),
         }),
     });
-    let path = "/rpt/rpt1001/read-event-summary/web_chat/chat.message.persisted";
+    let path = "/rpt/rpt1001/rat/read-event-summary/web_chat/chat.message.persisted";
     for token in ["fixture-chat-only", "fixture-pet-only"] {
         let denied = app
             .clone()
@@ -722,7 +722,7 @@ pub(crate) async fn live_router_requires_person_session_not_source_token(pool: P
     let bad = app
         .clone()
         .oneshot(
-            Request::get("/rpt/rpt1001/read-event-summary/web_chat/%20")
+            Request::get("/rpt/rpt1001/rat/read-event-summary/web_chat/%20")
                 .header(header::COOKIE, &cookie)
                 .body(Body::empty())
                 .unwrap(),
@@ -763,7 +763,7 @@ mod daily_ingest_tests {
                 pet: "fixture-pet".into(),
             }),
         };
-        let response=crate::routes(state).oneshot(Request::post("/evi/evi1001/create-event").header("content-type","application/json").header("authorization","Bearer fixture-chat")
+        let response=crate::routes(state).oneshot(Request::post("/evi/evi1001/rat/create-event").header("content-type","application/json").header("authorization","Bearer fixture-chat")
            .body(Body::from(format!(r#"{{"schema_version":1,"event_id":"{}","source_app":"web_chat","event_type":"message.persisted","occurred_at":"2026-11-08T23:59:59Z"}}"#,Uuid::new_v4()))).unwrap()).await.unwrap();
         assert_eq!(response.status(), StatusCode::CREATED);
     }
@@ -799,7 +799,7 @@ mod timestamp_identity_tests {
             let response = app
                 .clone()
                 .oneshot(
-                    Request::post("/evi/evi1001/create-event")
+                    Request::post("/evi/evi1001/rat/create-event")
                         .header("content-type", "application/json")
                         .header("authorization", "Bearer fixture-chat")
                         .body(Body::from(body.to_string()))
@@ -814,7 +814,7 @@ mod timestamp_identity_tests {
             let response = app
                 .clone()
                 .oneshot(
-                    Request::post("/evi/evi1001/create-event")
+                    Request::post("/evi/evi1001/rat/create-event")
                         .header("content-type", "application/json")
                         .header("authorization", "Bearer fixture-chat")
                         .body(Body::from(body.to_string()))
