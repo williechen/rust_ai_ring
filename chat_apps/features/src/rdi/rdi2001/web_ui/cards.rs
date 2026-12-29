@@ -15,7 +15,7 @@ pub(crate) fn RoomCards(rooms: Vec<RoomListItem>, active_room: String) -> impl I
                 view! {
                     <li>
                         <article class="room-card">
-                            <a href=format!("/room/{id}") rel="external" aria-current=current
+                             <a href=format!("/msg/msg2001/page/{id}") rel="external" aria-current=current
                                 aria-labelledby=heading_ref aria-describedby=label_ref>
                                 <span class="room-card-icon" aria-hidden="true">
                                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">

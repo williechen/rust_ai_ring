@@ -57,12 +57,12 @@ fn render_signup_page(
         {if complete {
             view! {
                 <p>"目前保持登出，請回首頁重新選擇聊天室，再登入。"</p>
-                <a href="/">"回首頁"</a>
+                 <a href="/rdi/rdi2001/page">"回首頁"</a>
             }.into_any()
         } else {
             view! {
                 {error.map(|message| view! { <p role="alert">{message}</p> })}
-                <form class="account-form" method="post" action="/signup">
+                <form class="account-form" method="post" action="/mbr/mbr2001/create-member">
                     <label for="signup-username">"帳號"</label>
                     <input id="signup-username"
                         name="username"
@@ -94,7 +94,7 @@ fn render_signup_page(
                         maxlength="128"
                         autocomplete="new-password"/>
                     <button type="submit">"建立會員"</button>
-                </form><a href="/signin">"回登入頁"</a>
+                </form><a href="/sso/sso2001/page">"回登入頁"</a>
             }.into_any()
         }}
         </MemberDocument>}
@@ -111,7 +111,7 @@ pub fn render_password(csrf: String, initial: bool) -> String {
     format!(
         "<!doctype html>{}",
         view! { <MemberDocument title>
-            <form class="account-form" method="post" action="/account/password">
+            <form class="account-form" method="post" action="/sso/sso2002/update-password">
                 <input type="hidden" name="csrf" value=csrf/>
                 <label for="self-current-password">"目前密碼"</label>
                 <input id="self-current-password"
@@ -137,7 +137,7 @@ pub fn render_password(csrf: String, initial: bool) -> String {
                     minlength="8"
                     maxlength="128"/>
                 <button type="submit">"修改本人密碼"</button>
-            </form><a href="/account">"個人管理"</a>
+            </form><a href="/mbr/mbr2002/page">"個人管理"</a>
         </MemberDocument> }
         .to_html()
     )

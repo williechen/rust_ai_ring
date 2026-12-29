@@ -30,7 +30,7 @@ pub struct CreateRoomHttpState {
 /// 註冊既有 SSR 建房 URL；JSON URL 仍由公開目錄路由組裝。
 pub fn routes(state: CreateRoomHttpState) -> Router {
     Router::new()
-        .route("/account/rooms", axum::routing::post(account_create_room))
+        .route("/create-room", axum::routing::post(account_create_room))
         .with_state(state)
 }
 

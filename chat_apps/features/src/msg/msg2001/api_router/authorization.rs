@@ -64,7 +64,7 @@ pub async fn require_room_member(
             {
                 Ok(()) => Ok(next.run(request).await),
                 Err(RoomEntryError::PasswordChangeRequired) => {
-                    Ok(Redirect::to("/account/password").into_response())
+                    Ok(Redirect::to("/sso/sso2002/page").into_response())
                 }
                 Err(RoomEntryError::Missing) => Err(StatusCode::NOT_FOUND),
                 Err(RoomEntryError::Excluded) => {
@@ -75,7 +75,10 @@ pub async fn require_room_member(
         }
         Err(StatusCode::UNAUTHORIZED) => {
             let id = canonical_room_id(request.uri().path()).ok_or(StatusCode::UNAUTHORIZED)?;
-            Ok(Redirect::to(&format!("/signin?next=/room/{id}")).into_response())
+            Ok(
+                Redirect::to(&format!("/sso/sso2001/page?next=/msg/msg2001/page/{id}"))
+                    .into_response(),
+            )
         }
         Err(error) => Err(error),
     }
@@ -108,12 +111,12 @@ mod tests {
         sqlx::query("INSERT INTO mbr_session(id,mbr_user_id,token_hash,expires_at) VALUES('s45','u45',?,unixepoch()+60)")
             .bind(shared::auth::token_digest(&token)).execute(&db).await.unwrap();
         let app = Router::new()
-            .route("/room/{room_id}", get(|| async { "ROOM" }))
+            .route("/msg/msg2001/page/{room_id}", get(|| async { "ROOM" }))
             .route_layer(axum::middleware::from_fn_with_state(
                 crate::config::state::RoomAdmissionState::for_test(db.clone()),
                 require_room_member,
             ))
-            .route("/api/rooms", get(|| async { "PUBLIC" }));
+            .route("/rdi/rdi2001/list-room", get(|| async { "PUBLIC" }));
         for excluded in [false, true, false] {
             sqlx::query("DELETE FROM mbr_exclude WHERE mbr_user_id='u45'")
                 .execute(&db)
@@ -131,7 +134,7 @@ mod tests {
             let response = app
                 .clone()
                 .oneshot(
-                    Request::get(format!("/room/{id}"))
+                    Request::get(format!("/msg/msg2001/page/{id}"))
                         .header("cookie", format!("chat_session={token}"))
                         .body(Body::empty())
                         .unwrap(),
@@ -148,7 +151,11 @@ mod tests {
             );
             assert_eq!(
                 app.clone()
-                    .oneshot(Request::get("/api/rooms").body(Body::empty()).unwrap())
+                    .oneshot(
+                        Request::get("/rdi/rdi2001/list-room")
+                            .body(Body::empty())
+                            .unwrap()
+                    )
                     .await
                     .unwrap()
                     .status(),
@@ -174,7 +181,10 @@ mod room_return_tests {
             .connect_lazy("sqlite::memory:")
             .unwrap();
         let app = Router::new()
-            .route("/room/{room_id}", get(|| async { StatusCode::OK }))
+            .route(
+                "/msg/msg2001/page/{room_id}",
+                get(|| async { StatusCode::OK }),
+            )
             .route_layer(axum::middleware::from_fn_with_state(
                 crate::config::state::RoomAdmissionState::for_test(pool),
                 require_room_member,
@@ -183,7 +193,7 @@ mod room_return_tests {
         let response = app
             .clone()
             .oneshot(
-                Request::get(format!("/room/{id}"))
+                Request::get(format!("/msg/msg2001/page/{id}"))
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -192,11 +202,11 @@ mod room_return_tests {
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
         assert_eq!(
             response.headers()["location"],
-            format!("/signin?next=/room/{id}")
+            format!("/sso/sso2001/page?next=/msg/msg2001/page/{id}")
         );
         let bad = app
             .oneshot(
-                Request::get("/room/not-a-uuid")
+                Request::get("/msg/msg2001/page/not-a-uuid")
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -247,7 +257,10 @@ mod room_page_requires_active_sqlite_session_cases {
         sqlx::query("INSERT INTO mbr_session(id,mbr_user_id,token_hash,expires_at) VALUES('s1','m1',?1,unixepoch()+60)")
             .bind(hash).execute(&db).await.unwrap();
         let app = Router::new()
-            .route("/room/{room_id}", get(|| async { StatusCode::OK }))
+            .route(
+                "/msg/msg2001/page/{room_id}",
+                get(|| async { StatusCode::OK }),
+            )
             .route_layer(axum::middleware::from_fn_with_state(
                 crate::config::state::MemberAccessState::new(db.clone()),
                 require_member,
@@ -260,7 +273,7 @@ mod room_page_requires_active_sqlite_session_cases {
             ),
             (Some(format!("chat_session={token}")), StatusCode::OK),
         ] {
-            let mut request = Request::get("/room/real-room");
+            let mut request = Request::get("/msg/msg2001/page/real-room");
             if let Some(value) = cookie {
                 request = request.header("cookie", value);
             }
@@ -277,7 +290,7 @@ mod room_page_requires_active_sqlite_session_cases {
             .unwrap();
         let expired = app
             .oneshot(
-                Request::get("/room/real-room")
+                Request::get("/msg/msg2001/page/real-room")
                     .header("cookie", format!("chat_session={token}"))
                     .body(Body::empty())
                     .unwrap(),
@@ -308,20 +321,23 @@ mod room_page_requires_active_sqlite_session_cases {
                 ),
             ),
         );
-        let room_methods = get(crate::rdi::rdi2001::api_router::directory::list_rooms).merge(
+        let room_create =
             axum::routing::post(crate::rom::rom2001::api_router::create::create_room_api)
                 .with_state(crate::config::composition::room_create_http_state(
                     db.clone(),
-                )),
-        );
+                ));
         let app = Router::new()
-            .route("/api/rooms", room_methods)
+            .route(
+                "/rdi/rdi2001/list-room",
+                get(crate::rdi::rdi2001::api_router::directory::list_rooms),
+            )
+            .route("/rom/rom2001/create-room/api", room_create)
             .with_state(state);
 
         let anonymous = app
             .clone()
             .oneshot(
-                Request::post("/api/rooms")
+                Request::post("/rom/rom2001/create-room/api")
                     .header("content-type", "application/json")
                     .body(Body::from(r#"{"name":"anonymous"}"#))
                     .unwrap(),
@@ -336,7 +352,11 @@ mod room_page_requires_active_sqlite_session_cases {
         assert_eq!(count, 0);
 
         let public = app
-            .oneshot(Request::get("/api/rooms").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::get("/rdi/rdi2001/list-room")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(public.status(), StatusCode::OK);
@@ -385,7 +405,10 @@ mod existing_room_gate_tests {
         .await
         .unwrap();
         let app = Router::new()
-            .route("/room/{room_id}", get(|| async { StatusCode::OK }))
+            .route(
+                "/msg/msg2001/page/{room_id}",
+                get(|| async { StatusCode::OK }),
+            )
             .route_layer(axum::middleware::from_fn_with_state(
                 crate::config::state::RoomAdmissionState::for_test(db.clone()),
                 require_room_member,
@@ -397,7 +420,7 @@ mod existing_room_gate_tests {
             let response = app
                 .clone()
                 .oneshot(
-                    Request::get(format!("/room/{id}"))
+                    Request::get(format!("/msg/msg2001/page/{id}"))
                         .header("cookie", format!("chat_session={token}"))
                         .body(Body::empty())
                         .unwrap(),
@@ -409,7 +432,7 @@ mod existing_room_gate_tests {
         let anonymous = app
             .clone()
             .oneshot(
-                Request::get(format!("/room/{room_id}"))
+                Request::get(format!("/msg/msg2001/page/{room_id}"))
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -418,7 +441,7 @@ mod existing_room_gate_tests {
         assert_eq!(anonymous.status(), StatusCode::SEE_OTHER);
         assert_eq!(
             anonymous.headers()["location"],
-            format!("/signin?next=/room/{room_id}")
+            format!("/sso/sso2001/page?next=/msg/msg2001/page/{room_id}")
         );
         sqlx::query("UPDATE mbr_user SET is_init_pd=TRUE WHERE id='day44-user'")
             .execute(&db)
@@ -426,7 +449,7 @@ mod existing_room_gate_tests {
             .unwrap();
         let mandatory_change = app
             .oneshot(
-                Request::get(format!("/room/{room_id}"))
+                Request::get(format!("/msg/msg2001/page/{room_id}"))
                     .header("cookie", format!("chat_session={token}"))
                     .body(Body::empty())
                     .unwrap(),
@@ -434,7 +457,7 @@ mod existing_room_gate_tests {
             .await
             .unwrap();
         assert_eq!(mandatory_change.status(), StatusCode::SEE_OTHER);
-        assert_eq!(mandatory_change.headers()["location"], "/account/password");
+        assert_eq!(mandatory_change.headers()["location"], "/sso/sso2002/page");
         db.close().await;
     }
 }

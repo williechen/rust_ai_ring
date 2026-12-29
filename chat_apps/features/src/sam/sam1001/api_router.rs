@@ -32,7 +32,7 @@ pub(super) async fn list(
     headers: HeaderMap,
 ) -> Response {
     let Some(raw) = admin_web::token(&headers) else {
-        return admin_web::redirect("/admin/login");
+        return admin_web::redirect("/sso/sso1001/page");
     };
     let digest = shared::auth::token_digest(&raw);
     match super::api_service::list_roles(
@@ -42,8 +42,8 @@ pub(super) async fn list(
     )
     .await
     {
-        Ok(super::sql_mapper::Roles::SignedOut) => admin_web::redirect("/admin/login"),
-        Ok(super::sql_mapper::Roles::PasswordRequired) => admin_web::redirect("/admin/password"),
+        Ok(super::sql_mapper::Roles::SignedOut) => admin_web::redirect("/sso/sso1001/page"),
+        Ok(super::sql_mapper::Roles::PasswordRequired) => admin_web::redirect("/sso/sso1002/page"),
         Ok(super::sql_mapper::Roles::Forbidden) => {
             admin_web::notice(StatusCode::FORBIDDEN, "無權讀取管理角色")
         }
@@ -78,7 +78,7 @@ pub(super) async fn rename(
         return admin_web::notice(StatusCode::FORBIDDEN, "無法確認改名要求來源");
     }
     let Some(raw) = admin_web::token(&headers) else {
-        return admin_web::redirect("/admin/login");
+        return admin_web::redirect("/sso/sso1001/page");
     };
     if !admin_web::csrf_valid(&admin_web::csrf("rename-role", &raw), &form.csrf) {
         return admin_web::notice(StatusCode::FORBIDDEN, "無法確認改名要求");
@@ -94,7 +94,7 @@ pub(super) async fn rename(
     {
         Ok(super::sql_mapper::RenameRole::Renamed) => {
             telemetry::business_event("chat", "admin_role_rename", "renamed");
-            admin_web::redirect("/admin/roles")
+            admin_web::redirect("/acl/acl1001/page/roles")
         }
         Ok(super::sql_mapper::RenameRole::Duplicate) => {
             admin_web::notice(StatusCode::CONFLICT, "角色名稱已存在")
@@ -105,7 +105,7 @@ pub(super) async fn rename(
         Ok(super::sql_mapper::RenameRole::Missing) => {
             admin_web::notice(StatusCode::NOT_FOUND, "找不到角色")
         }
-        Ok(super::sql_mapper::RenameRole::SignedOut) => admin_web::redirect("/admin/login"),
+        Ok(super::sql_mapper::RenameRole::SignedOut) => admin_web::redirect("/sso/sso1001/page"),
         Ok(super::sql_mapper::RenameRole::Forbidden) => {
             admin_web::notice(StatusCode::FORBIDDEN, "無權修改管理角色")
         }
@@ -122,7 +122,7 @@ pub(super) async fn create(
         return admin_web::notice(StatusCode::FORBIDDEN, "無法確認建立要求來源");
     }
     let Some(raw) = admin_web::token(&headers) else {
-        return admin_web::redirect("/admin/login");
+        return admin_web::redirect("/sso/sso1001/page");
     };
     if !admin_web::csrf_valid(&admin_web::csrf("create-role", &raw), &form.csrf) {
         return admin_web::notice(StatusCode::FORBIDDEN, "無法確認建立要求");
@@ -137,7 +137,7 @@ pub(super) async fn create(
     {
         Ok(super::sql_mapper::CreateRole::Created) => {
             telemetry::business_event("chat", "admin_role_create", "created");
-            admin_web::redirect("/admin/roles")
+            admin_web::redirect("/acl/acl1001/page/roles")
         }
         Ok(super::sql_mapper::CreateRole::Duplicate) => {
             admin_web::notice(StatusCode::CONFLICT, "角色名稱已存在")
@@ -145,7 +145,7 @@ pub(super) async fn create(
         Ok(super::sql_mapper::CreateRole::Invalid) => {
             admin_web::notice(StatusCode::BAD_REQUEST, "角色名稱無效")
         }
-        Ok(super::sql_mapper::CreateRole::SignedOut) => admin_web::redirect("/admin/login"),
+        Ok(super::sql_mapper::CreateRole::SignedOut) => admin_web::redirect("/sso/sso1001/page"),
         Ok(super::sql_mapper::CreateRole::Forbidden) => {
             admin_web::notice(StatusCode::FORBIDDEN, "無權建立管理角色")
         }
@@ -183,17 +183,24 @@ mod tests {
         sqlx::query("INSERT INTO uac_login_session(id,user_id,token_hash,restricted,expires_at) VALUES('role-route-session',?,?,0,unixepoch()+1800)")
             .bind(&id).bind(shared::auth::token_digest(&raw)).execute(&pool).await.unwrap();
         let policy = AdminPolicy::load().unwrap();
-        let app = routes(pool.clone(), policy.clone()).merge(
-            crate::mbr::mbr1001::api_router::routes(pool.clone(), policy),
-        );
+        let app = axum::Router::new()
+            .nest("/acl/acl1001", routes(pool.clone(), policy.clone()))
+            .nest(
+                "/mbr/mbr1001",
+                crate::mbr::mbr1001::api_router::routes(pool.clone(), policy),
+            );
         let guest = app
             .clone()
-            .oneshot(Request::get("/admin/roles").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::get("/acl/acl1001/page/roles")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(guest.status(), StatusCode::SEE_OTHER);
         let request = || {
-            Request::get("/admin/roles")
+            Request::get("/acl/acl1001/page/roles")
                 .header("cookie", format!("chat_admin_session={raw}"))
                 .body(Body::empty())
                 .unwrap()
@@ -201,7 +208,7 @@ mod tests {
         let entry = app
             .clone()
             .oneshot(
-                Request::get("/admin/members")
+                Request::get("/mbr/mbr1001/page")
                     .header("cookie", format!("chat_admin_session={raw}"))
                     .body(Body::empty())
                     .unwrap(),
@@ -210,7 +217,7 @@ mod tests {
             .unwrap();
         assert_eq!(entry.status(), StatusCode::OK);
         let entry_html = to_bytes(entry.into_body(), 100_000).await.unwrap();
-        assert!(String::from_utf8_lossy(&entry_html).contains("href=\"/admin/roles\""));
+        assert!(String::from_utf8_lossy(&entry_html).contains("href=\"/acl/acl1001/page/roles\""));
         let visible = app.clone().oneshot(request()).await.unwrap();
         assert_eq!(visible.status(), StatusCode::OK);
         let html = to_bytes(visible.into_body(), 100_000).await.unwrap();
@@ -240,13 +247,17 @@ mod tests {
         let raw = "f".repeat(64);
         sqlx::query("INSERT INTO uac_login_session(id,user_id,token_hash,restricted,expires_at) VALUES('role-create-session',?,?,0,unixepoch()+1800)")
             .bind(&id).bind(shared::auth::token_digest(&raw)).execute(&pool).await.unwrap();
-        let app = routes(pool.clone(), AdminPolicy::load().unwrap());
+        let app = axum::Router::new().nest(
+            "/acl/acl1001",
+            routes(pool.clone(), AdminPolicy::load().unwrap()),
+        );
+
         let form = format!(
             "name=%E7%B7%A8%E8%BC%AF%E8%80%85&csrf={}",
             admin_web::csrf("create-role", &raw)
         );
         let request = || {
-            Request::post("/admin/roles")
+            Request::post("/acl/acl1001/create-role")
                 .header("cookie", format!("chat_admin_session={raw}"))
                 .header("origin", "http://127.0.0.1:3000")
                 .header("content-type", "application/x-www-form-urlencoded")
@@ -271,7 +282,7 @@ mod tests {
             .execute(&pool).await.unwrap();
         assert_eq!(
             app.oneshot(
-                Request::post("/admin/roles")
+                Request::post("/acl/acl1001/create-role")
                     .header("cookie", format!("chat_admin_session={raw}"))
                     .header("origin", "http://127.0.0.1:3000")
                     .header("content-type", "application/x-www-form-urlencoded")
@@ -308,14 +319,17 @@ mod tests {
         sqlx::query("INSERT INTO uac_login_session(id,user_id,token_hash,restricted,expires_at) VALUES('role-rename-session',?,?,0,unixepoch()+1800)")
             .bind(&id).bind(shared::auth::token_digest(&raw)).execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO uac_role(id,role_name,role_status,created_at,updated_at) VALUES('custom-role','原角色','active',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").execute(&pool).await.unwrap();
-        let app = routes(pool.clone(), AdminPolicy::load().unwrap());
+        let app = axum::Router::new().nest(
+            "/acl/acl1001",
+            routes(pool.clone(), AdminPolicy::load().unwrap()),
+        );
         sqlx::query("INSERT INTO uac_role(id,role_name,role_status,created_at,updated_at) VALUES('other-role','system-admin','active',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").execute(&pool).await.unwrap();
         let send = |old: &str, new: &str| {
             let body = format!(
                 "from={old}&name={new}&csrf={}",
                 admin_web::csrf("rename-role", &raw)
             );
-            Request::post("/admin/roles/rename")
+            Request::post("/acl/acl1001/update-role-name")
                 .header("cookie", format!("chat_admin_session={raw}"))
                 .header("origin", "http://127.0.0.1:3000")
                 .header("content-type", "application/x-www-form-urlencoded")

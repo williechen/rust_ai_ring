@@ -11,7 +11,7 @@ pub async fn room_name(id: &str) -> Result<String, String> {
         return Err("無效房間 ID".into());
     }
     let window = web_sys::window().ok_or("無法取得瀏覽器")?;
-    let value = JsFuture::from(window.fetch_with_str(&format!("/api/rooms/{id}")))
+    let value = JsFuture::from(window.fetch_with_str(&format!("/msg/msg2001/read-room/{id}")))
         .await
         .map_err(|_| "房間資料讀取失敗")?;
     let response: web_sys::Response = value.dyn_into().map_err(|_| "無效房間回應")?;
@@ -46,7 +46,7 @@ pub async fn room_members(id: &str) -> Result<Vec<String>, String> {
     let value = JsFuture::from(
         web_sys::window()
             .ok_or("無法取得瀏覽器")?
-            .fetch_with_str_and_init(&format!("/api/rooms/{id}/members"), &options),
+            .fetch_with_str_and_init(&format!("/msg/msg2001/list-member/{id}"), &options),
     )
     .await
     .map_err(|_| "人員名單暫時無法更新")?;

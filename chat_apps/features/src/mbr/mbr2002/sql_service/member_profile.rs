@@ -1,6 +1,124 @@
 use crate::common::member_access::{AccessError, PasswordStatus};
+use crate::mbr::mbr2002::api_dto::MemberProfile;
+use crate::mbr::mbr2002::api_service::profile::ProfileError;
+use crate::mbr::mbr2002::sql_mapper::{ProfileSession, ProfileStore};
 use async_trait::async_trait;
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
+use std::sync::Arc;
+
+/// 將本人資料更新和交易內身分重驗收斂到 MBR2002 DAO。
+pub struct SqliteProfileStore {
+    pool: SqlitePool,
+    sessions: Arc<dyn ProfileSession>,
+}
+
+impl SqliteProfileStore {
+    /// 由組裝入口提供資料庫連線池與 SSO2001 交易內身分介面。
+    pub fn new(pool: SqlitePool, sessions: Arc<dyn ProfileSession>) -> Self {
+        Self { pool, sessions }
+    }
+
+    async fn member_for_profile(
+        &self,
+        connection: &mut SqliteConnection,
+        digest: &str,
+        action: &str,
+    ) -> Result<String, ProfileError> {
+        let member = self
+            .sessions
+            .active_member(connection, digest)
+            .await
+            .map_err(profile_db_error)?
+            .ok_or(ProfileError::Unauthorized)?;
+        if !is_allowed(&mut *connection, &member, action)
+            .await
+            .map_err(profile_db_error)?
+        {
+            return Err(ProfileError::Forbidden);
+        }
+        let initial: bool = sqlx::query_scalar("SELECT is_init_pd FROM mbr_user WHERE id=?1")
+            .bind(&member)
+            .fetch_one(&mut *connection)
+            .await
+            .map_err(profile_db_error)?;
+        if initial {
+            return Err(ProfileError::Forbidden);
+        }
+        Ok(member)
+    }
+}
+
+fn profile_db_error(error: sqlx::Error) -> ProfileError {
+    match error {
+        sqlx::Error::Database(database) if database.is_unique_violation() => ProfileError::Conflict,
+        _ => ProfileError::Unavailable,
+    }
+}
+
+#[async_trait]
+impl ProfileStore for SqliteProfileStore {
+    async fn read_authorized(
+        &self,
+        digest: &str,
+        action: &str,
+    ) -> Result<MemberProfile, ProfileError> {
+        let mut connection = self.pool.acquire().await.map_err(profile_db_error)?;
+        let member = self
+            .member_for_profile(&mut connection, digest, action)
+            .await?;
+        let (display_name, email) =
+            sqlx::query_as("SELECT user_name,user_email FROM mbr_user WHERE id=?1")
+                .bind(member)
+                .fetch_one(&mut *connection)
+                .await
+                .map_err(profile_db_error)?;
+        Ok(MemberProfile {
+            display_name,
+            email,
+        })
+    }
+
+    async fn update_checked(
+        &self,
+        digest: &str,
+        action: &str,
+        name: &str,
+        email: &str,
+    ) -> Result<MemberProfile, ProfileError> {
+        let mut transaction = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(profile_db_error)?;
+        let member = self
+            .member_for_profile(&mut transaction, digest, action)
+            .await?;
+        let result = sqlx::query(
+            "UPDATE mbr_user SET user_name=?1,user_email=?2,updated_at=CURRENT_TIMESTAMP WHERE id=?3",
+        )
+        .bind(name)
+        .bind(email)
+        .bind(&member)
+        .execute(&mut *transaction)
+        .await;
+        if let Err(error) = result {
+            let failure = profile_db_error(error);
+            transaction.rollback().await.map_err(profile_db_error)?;
+            return Err(failure);
+        }
+        let (display_name, email) =
+            sqlx::query_as("SELECT user_name,user_email FROM mbr_user WHERE id=?1")
+                .bind(member)
+                .fetch_one(&mut *transaction)
+                .await
+                .map_err(profile_db_error)?;
+        transaction.commit().await.map_err(profile_db_error)?;
+        Ok(MemberProfile {
+            display_name,
+            email,
+        })
+    }
+}
 
 pub struct SqlitePasswordStatus(pub SqlitePool);
 
@@ -47,18 +165,6 @@ impl PasswordStatus for SqlitePasswordStatus {
             .await
             .map_err(|_| AccessError::Unavailable)
     }
-}
-
-pub async fn read(pool: &SqlitePool, member_id: &str) -> Result<(String, String), sqlx::Error> {
-    sqlx::query_as(
-        r#"SELECT user_name
-            ,user_email 
-        FROM mbr_user 
-        WHERE id=?1"#,
-    )
-    .bind(member_id)
-    .fetch_one(pool)
-    .await
 }
 
 /// 讀取既有會員是否仍須完成首次密碼修改。

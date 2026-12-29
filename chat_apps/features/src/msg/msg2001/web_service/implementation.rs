@@ -43,7 +43,10 @@ impl RoomConnection {
         } else {
             "ws"
         };
-        let url = format!("{protocol}://{}/ws/{room}", location.host().unwrap());
+        let url = format!(
+            "{protocol}://{}/msg/msg2001/create-message/{room}",
+            location.host().unwrap()
+        );
         let received = Rc::downgrade(self);
         let changed = Rc::downgrade(self);
         let result = crate::msg::msg2001::web_service::socket::ChatSocket::connect(

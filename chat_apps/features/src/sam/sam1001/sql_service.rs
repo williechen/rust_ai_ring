@@ -34,17 +34,19 @@ pub(super) async fn list_roles(
     if identity.restricted {
         return Ok(Roles::PasswordRequired);
     }
-    if !admin_access::allows(&mut tx, &identity.id, "/admin/roles", "read").await? {
+    if !admin_access::allows(&mut tx, &identity.id, "/acl/acl1001/page/roles", "read").await? {
         return Ok(Roles::Forbidden);
     }
     let rows = sqlx::query_as::<_, (String, String, i64, String)>(
         "SELECT r.role_name,r.role_status,COUNT(ur.user_id),r.id FROM uac_role r LEFT JOIN uac_user_role ur ON ur.role_id=r.id GROUP BY r.id ORDER BY r.role_name,r.id"
     ).fetch_all(&mut *tx).await?;
-    let can_create = admin_access::allows(&mut tx, &identity.id, "/admin/roles", "create").await?;
-    let can_update = admin_access::allows(&mut tx, &identity.id, "/admin/roles", "update").await?;
+    let can_create =
+        admin_access::allows(&mut tx, &identity.id, "/acl/acl1001/page/roles", "create").await?;
+    let can_update =
+        admin_access::allows(&mut tx, &identity.id, "/acl/acl1001/page/roles", "update").await?;
     let seconds = admin_access::renew(&mut tx, digest, idle).await?;
     let can_read_permissions =
-        admin_access::allows(&mut tx, &identity.id, "/admin/permissions", "read").await?;
+        admin_access::allows(&mut tx, &identity.id, "/acl/acl1001/page", "read").await?;
     let can_read_members =
         crate::acl::acl1001::sql_service::may_read_role_members(&mut tx, &identity.id).await?;
     tx.commit().await?;
@@ -69,7 +71,7 @@ pub(super) async fn rename_role(
         return Ok(RenameRole::SignedOut);
     };
     if identity.restricted
-        || !admin_access::allows(&mut tx, &identity.id, "/admin/roles", "update").await?
+        || !admin_access::allows(&mut tx, &identity.id, "/acl/acl1001/page/roles", "update").await?
     {
         return Ok(RenameRole::Forbidden);
     }
@@ -120,7 +122,7 @@ pub(super) async fn create_role(
         return Ok(CreateRole::SignedOut);
     };
     if identity.restricted
-        || !admin_access::allows(&mut tx, &identity.id, "/admin/roles", "create").await?
+        || !admin_access::allows(&mut tx, &identity.id, "/acl/acl1001/page/roles", "create").await?
     {
         return Ok(CreateRole::Forbidden);
     }
