@@ -26,4 +26,4 @@ ENV CHAT_BIND_ADDR=0.0.0.0:3000 \
     LEPTOS_SITE_ROOT=/app/chat/target/site \
     RING_LOG_FORMAT=json
 EXPOSE 3000
-ENTRYPOINT ["/app/chat/chat-server"]
+ENTRYPOINT ["/app/chat/chat-features"]

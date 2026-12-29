@@ -22,15 +22,21 @@ async fn failed_login_keeps_safe_room_and_username_then_retry_creates_one_sessio
     chat_features::common::database::migrate(&pool)
         .await
         .unwrap();
-    let signup = chat_features::sso::sso2002::api_router::signup::routes(pool.clone());
-    let response=signup.oneshot(form("/signup", "username=learner51&email=learner51%40example.test&display_name=learner&password=correct-password".into())).await.unwrap();
+    let signup = axum::Router::new().nest(
+        "/mbr/mbr2001",
+        chat_features::sso::sso2002::api_router::signup::routes(pool.clone()),
+    );
+    let response=signup.oneshot(form("/mbr/mbr2001/create-member", "username=learner51&email=learner51%40example.test&display_name=learner&password=correct-password".into())).await.unwrap();
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    let app = chat_features::sso::sso2001::api_router::signin::routes(pool.clone());
-    let next = "/room/00000000-0000-0000-0000-000000000051";
+    let app = axum::Router::new().nest(
+        "/sso/sso2001",
+        chat_features::sso::sso2001::api_router::signin::routes(pool.clone()),
+    );
+    let next = "/msg/msg2001/page/00000000-0000-0000-0000-000000000051";
     let response = app
         .clone()
         .oneshot(form(
-            "/login",
+            "/sso/sso2001/create-session",
             format!("username=learner51&password=wrong-secret&next={next}"),
         ))
         .await
@@ -45,7 +51,7 @@ async fn failed_login_keeps_safe_room_and_username_then_retry_creates_one_sessio
     )
     .unwrap();
     assert!(html.contains("帳號或密碼不正確"));
-    assert!(html.contains("action=\"/login\""));
+    assert!(html.contains("action=\"/sso/sso2001/create-session\""));
     assert!(html.contains("value=\"learner51\""));
     assert!(html.contains(&format!("value=\"{next}\"")));
     assert!(!html.contains("wrong-secret"));
@@ -61,7 +67,7 @@ async fn failed_login_keeps_safe_room_and_username_then_retry_creates_one_sessio
     let response = app
         .clone()
         .oneshot(form(
-            "/login",
+            "/sso/sso2001/create-session",
             format!("username=learner51&password=correct-password&next={next}"),
         ))
         .await
@@ -75,7 +81,7 @@ async fn failed_login_keeps_safe_room_and_username_then_retry_creates_one_sessio
     assert_eq!(count, 1);
     let response = app
         .oneshot(form(
-            "/login",
+            "/sso/sso2001/create-session",
             "username=%3Cscript%3E&password=wrong-secret&next=https%3A%2F%2Fevil.invalid".into(),
         ))
         .await

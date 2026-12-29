@@ -12,10 +12,27 @@ async fn actual_signup_default_role_reaches_self_service_without_fixture_grants(
     chat_features::common::database::migrate(&pool)
         .await
         .unwrap();
-    let app = chat_features::sso::sso2002::api_router::signup::routes(pool.clone()).merge(
-        chat_features::sso::sso2001::api_router::signin::routes(pool.clone()),
-    );
-    let signup=app.clone().oneshot(Request::post("/signup").header("origin","http://127.0.0.1:3000").header("content-type","application/x-www-form-urlencoded").body(Body::from("username=real_signup&email=real%40example.test&display_name=Real&password=signup-password")).unwrap()).await.unwrap();
+    let app = axum::Router::new()
+        .nest(
+            "/mbr/mbr2001",
+            chat_features::sso::sso2002::api_router::signup::routes(pool.clone()),
+        )
+        .nest(
+            "/sso/sso2001",
+            chat_features::sso::sso2001::api_router::signin::routes(pool.clone()),
+        )
+        .nest(
+            "/sso/sso2002",
+            chat_features::mbr::mbr2002::api_router::profile::password_routes(pool.clone()),
+        )
+        .nest(
+            "/mbr/mbr2002",
+            chat_features::mbr::mbr2002::api_router::profile::routes(
+                pool.clone(),
+                chat_features::config::composition::member_profile_store(pool.clone()),
+            ),
+        );
+    let signup=app.clone().oneshot(Request::post("/mbr/mbr2001/create-member").header("origin","http://127.0.0.1:3000").header("content-type","application/x-www-form-urlencoded").body(Body::from("username=real_signup&email=real%40example.test&display_name=Real&password=signup-password")).unwrap()).await.unwrap();
     assert_eq!(signup.status(), StatusCode::SEE_OTHER);
     let exceptions: i64 = sqlx::query_scalar("SELECT count(*) FROM mbr_user_perm")
         .fetch_one(&pool)
@@ -28,7 +45,7 @@ async fn actual_signup_default_role_reaches_self_service_without_fixture_grants(
     let login = app
         .clone()
         .oneshot(
-            Request::post("/login")
+            Request::post("/sso/sso2001/create-session")
                 .header("origin", "http://127.0.0.1:3000")
                 .header("content-type", "application/x-www-form-urlencoded")
                 .body(Body::from("username=real_signup&password=signup-password"))
@@ -43,7 +60,7 @@ async fn actual_signup_default_role_reaches_self_service_without_fixture_grants(
         .split(';')
         .next()
         .unwrap();
-    for path in ["/account/profile", "/account/password"] {
+    for path in ["/mbr/mbr2002/page/profile", "/sso/sso2002/page"] {
         let response = app
             .clone()
             .oneshot(

@@ -48,7 +48,7 @@ async fn sso1001_e2e_002_chat_admin_signin_uses_the_registered_http_entry(pool: 
         .unwrap();
     stream
         .write_all(
-            b"GET /admin/login HTTP/1.1\r\nHost: 127.0.0.1:3000\r\nConnection: close\r\n\r\n",
+            b"GET /sso/sso1001/page HTTP/1.1\r\nHost: 127.0.0.1:3000\r\nConnection: close\r\n\r\n",
         )
         .unwrap();
     let mut response = String::new();
@@ -60,7 +60,7 @@ async fn sso1001_e2e_002_chat_admin_signin_uses_the_registered_http_entry(pool: 
         "管理登入入口必須接通，實際回應：{status}"
     );
     let (_, body) = response.split_once("\r\n\r\n").expect("缺少 HTTP 內文");
-    assert!(body.contains("管理登入") && body.contains("action=\"/admin/login\""));
+    assert!(body.contains("管理登入") && body.contains("action=\"/sso/sso1001/create-session\""));
     assert!(body.contains("type=\"password\""));
 }
 
@@ -122,7 +122,7 @@ fn form_token(response: &str, action: &str) -> String {
 }
 fn session_cookie(response: &str) -> String {
     let cookie = field(response, "set-cookie");
-    assert!(cookie.contains("HttpOnly") && cookie.contains("Path=/admin"));
+    assert!(cookie.contains("HttpOnly") && cookie.contains("Path=/"));
     cookie.split(';').next().unwrap().to_owned()
 }
 
@@ -174,39 +174,44 @@ async fn journey(pool: SqlitePool, browser_case: Option<&str>) {
     let origin = ("Origin", "http://127.0.0.1:3000");
     let home = call("GET", "/", &[], "");
     status(&home, "200");
-    assert!(home.contains("href=\"/admin/login\""));
+    assert!(home.contains("href=\"/sso/sso1001/page\""));
     let start = call(
         "GET",
-        "/admin/members",
+        "/mbr/mbr1001/page",
         &[("Cookie", &format!("chat_session={member_token}"))],
         "",
     );
     status(&start, "303");
-    assert_eq!(field(&start, "location"), "/admin/login");
+    assert_eq!(field(&start, "location"), "/sso/sso1001/page");
 
     let login = || {
         call(
             "POST",
-            "/admin/login",
+            "/sso/sso1001/create-session",
             &[origin],
             "account=admin&password=admin",
         )
     };
     let initial = login();
     status(&initial, "303");
-    assert_eq!(field(&initial, "location"), "/admin/password");
+    assert_eq!(field(&initial, "location"), "/sso/sso1002/page");
     let restricted = session_cookie(&initial);
     let other_initial = session_cookie(&login());
-    let blocked = call("GET", "/admin/members", &[("Cookie", &restricted)], "");
-    assert_eq!(field(&blocked, "location"), "/admin/password");
+    let blocked = call("GET", "/mbr/mbr1001/page", &[("Cookie", &restricted)], "");
+    assert_eq!(field(&blocked, "location"), "/sso/sso1002/page");
     assert!(!blocked.contains("%測試會員"));
-    let page = call("GET", "/admin/password", &[("Cookie", &restricted)], "");
+    let page = call("GET", "/sso/sso1002/page", &[("Cookie", &restricted)], "");
     status(&page, "200");
-    let csrf = form_token(&page, "action=\"/admin/password\"");
+    let csrf = form_token(&page, "action=\"/sso/sso1002/update-password\"");
     let form = format!(
         "current_password=admin&new_password=N3wLocalFixture%21&confirm_password=N3wLocalFixture%21&email=owner%40example.test&csrf={csrf}"
     );
-    let no_origin = call("POST", "/admin/password", &[("Cookie", &restricted)], &form);
+    let no_origin = call(
+        "POST",
+        "/sso/sso1002/update-password",
+        &[("Cookie", &restricted)],
+        &form,
+    );
     status(&no_origin, "403");
 
     sqlx::query("CREATE TRIGGER test_password_audit_failure BEFORE INSERT ON chat_action_log WHEN NEW.action_type='admin-password-changed' BEGIN SELECT RAISE(ABORT,'fixture'); END")
@@ -214,7 +219,7 @@ async fn journey(pool: SqlitePool, browser_case: Option<&str>) {
     status(
         &call(
             "POST",
-            "/admin/password",
+            "/sso/sso1002/update-password",
             &[origin, ("Cookie", &restricted)],
             &form,
         ),
@@ -239,52 +244,57 @@ async fn journey(pool: SqlitePool, browser_case: Option<&str>) {
         .unwrap();
     let changed = call(
         "POST",
-        "/admin/password",
+        "/sso/sso1002/update-password",
         &[origin, ("Cookie", &restricted)],
         &form,
     );
     status(&changed, "303");
-    assert_eq!(field(&changed, "location"), "/admin/login");
+    assert_eq!(field(&changed, "location"), "/sso/sso1001/page");
     assert!(field(&changed, "set-cookie").contains("Max-Age=0"));
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM chat_action_log WHERE action_type='admin-password-changed' AND ref_id=created_user_id")
         .fetch_one(&pool).await.unwrap(),1);
     for old in [restricted, other_initial] {
         assert_eq!(
             field(
-                &call("GET", "/admin/members", &[("Cookie", &old)], ""),
+                &call("GET", "/mbr/mbr1001/page", &[("Cookie", &old)], ""),
                 "location"
             ),
-            "/admin/login"
+            "/sso/sso1001/page"
         );
     }
 
     let relogin = || {
         call(
             "POST",
-            "/admin/login",
+            "/sso/sso1001/create-session",
             &[origin],
             "account=admin&password=N3wLocalFixture%21",
         )
     };
     let signed_in = relogin();
-    assert_eq!(field(&signed_in, "location"), "/admin/members");
+    assert_eq!(field(&signed_in, "location"), "/mbr/mbr1001/page");
     let admin = session_cookie(&signed_in);
     let other_device = session_cookie(&relogin());
     let duplicate = format!("{admin}; {admin}");
     assert_eq!(
         field(
-            &call("GET", "/admin/members", &[("Cookie", &duplicate)], ""),
+            &call("GET", "/mbr/mbr1001/page", &[("Cookie", &duplicate)], ""),
             "location"
         ),
-        "/admin/login"
+        "/sso/sso1001/page"
     );
 
-    let list = call("GET", "/admin/members?q=%25", &[("Cookie", &admin)], "");
+    let list = call("GET", "/mbr/mbr1001/page?q=%25", &[("Cookie", &admin)], "");
     status(&list, "200");
     assert!(list.contains("%測試會員"));
     assert!(list.contains("fixture-member"));
     assert!(!list.contains("private@example.test") && !list.contains("private-hash-fixture"));
-    let empty = call("GET", "/admin/members?q=absent", &[("Cookie", &admin)], "");
+    let empty = call(
+        "GET",
+        "/mbr/mbr1001/page?q=absent",
+        &[("Cookie", &admin)],
+        "",
+    );
     assert!(empty.contains("沒有符合條件的會員"));
     let revoke = "INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) SELECT id,?,'deny',CURRENT_TIMESTAMP FROM uac_user";
     for acl in [
@@ -293,7 +303,7 @@ async fn journey(pool: SqlitePool, browser_case: Option<&str>) {
         "chat-admin-members-read",
     ] {
         sqlx::query(revoke).bind(acl).execute(&pool).await.unwrap();
-        let denied = call("GET", "/admin/members", &[("Cookie", &admin)], "");
+        let denied = call("GET", "/mbr/mbr1001/page", &[("Cookie", &admin)], "");
         status(&denied, "403");
         assert!(!denied.contains("fixture-member"));
         sqlx::query("DELETE FROM uac_user_acl WHERE acl_id=?")
@@ -302,23 +312,23 @@ async fn journey(pool: SqlitePool, browser_case: Option<&str>) {
             .await
             .unwrap();
     }
-    let csrf = form_token(&list, "action=\"/admin/logout\"");
+    let csrf = form_token(&list, "action=\"/sso/sso1001/delete-session\"");
     let logout = call(
         "POST",
-        "/admin/logout",
+        "/sso/sso1001/delete-session",
         &[origin, ("Cookie", &admin)],
         &format!("csrf={csrf}"),
     );
     status(&logout, "303");
     assert_eq!(
         field(
-            &call("GET", "/admin/members", &[("Cookie", &admin)], ""),
+            &call("GET", "/mbr/mbr1001/page", &[("Cookie", &admin)], ""),
             "location"
         ),
-        "/admin/login"
+        "/sso/sso1001/page"
     );
     status(
-        &call("GET", "/admin/members", &[("Cookie", &other_device)], ""),
+        &call("GET", "/mbr/mbr1001/page", &[("Cookie", &other_device)], ""),
         "200",
     );
     assert_eq!(
@@ -333,19 +343,19 @@ async fn journey(pool: SqlitePool, browser_case: Option<&str>) {
     if let Some(case) = browser_case {
         let browser = Browser::start(case, None);
         browser.go("http://127.0.0.1:3000/");
-        browser.click("a[href='/admin/login']");
+        browser.click("a[href='/sso/sso1001/page']");
         browser.until(
         "以瀏覽器看到管理登入表單",
-        "return location.pathname==='/admin/login' && !!document.querySelector('#admin-secret');",
+        "return location.pathname==='/sso/sso1001/page' && !!document.querySelector('#admin-secret');",
     );
         browser.fill("#admin-account", "admin");
         browser.fill("#admin-secret", "N3wLocalFixture!");
-        browser.click("form[action='/admin/login'] button[type=submit]");
-        browser.until("以瀏覽器看到 SQLite 的實際會員","return location.pathname==='/admin/members' && document.querySelector('tbody')?.textContent.includes('fixture-member');");
-        browser.click("form[action='/admin/logout'] button[type=submit]");
+        browser.click("form[action='/sso/sso1001/page'] button[type=submit]");
+        browser.until("以瀏覽器看到 SQLite 的實際會員","return location.pathname==='/mbr/mbr1001/page' && document.querySelector('tbody')?.textContent.includes('fixture-member');");
+        browser.click("form[action='/sso/sso1001/delete-session'] button[type=submit]");
         browser.until(
         "瀏覽器登出後返回管理登入",
-        "return location.pathname==='/admin/login' && !!document.querySelector('#admin-secret');",
+        "return location.pathname==='/sso/sso1001/page' && !!document.querySelector('#admin-secret');",
     );
     }
 }

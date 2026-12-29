@@ -5,11 +5,11 @@ use axum::http::StatusCode;
 use tower::ServiceExt;
 
 fn request(password: &str) -> Request<Body> {
-    Request::post("/login")
+    Request::post("/sso/sso2001/create-session")
         .header("origin", "http://127.0.0.1:3000")
         .header("content-type", "application/x-www-form-urlencoded")
         .body(Body::from(format!(
-            "username=WAIT52&password={password}&next=/room/00000000-0000-0000-0000-000000000052"
+            "username=WAIT52&password={password}&next=/msg/msg2001/page/00000000-0000-0000-0000-000000000052"
         )))
         .unwrap()
 }
@@ -24,10 +24,16 @@ async fn persistent_account_wait_blocks_correct_password_without_extending_and_s
     chat_features::common::database::migrate(&pool)
         .await
         .unwrap();
-    let signup = chat_features::sso::sso2002::api_router::signup::routes(pool.clone());
-    let response=signup.oneshot(Request::post("/signup").header("origin","http://127.0.0.1:3000").header("content-type","application/x-www-form-urlencoded").body(Body::from("username=wait52&email=wait52%40example.test&display_name=wait&password=correct-password")).unwrap()).await.unwrap();
+    let signup = axum::Router::new().nest(
+        "/mbr/mbr2001",
+        chat_features::sso::sso2002::api_router::signup::routes(pool.clone()),
+    );
+    let response=signup.oneshot(Request::post("/mbr/mbr2001/create-member").header("origin","http://127.0.0.1:3000").header("content-type","application/x-www-form-urlencoded").body(Body::from("username=wait52&email=wait52%40example.test&display_name=wait&password=correct-password")).unwrap()).await.unwrap();
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    let app = chat_features::sso::sso2001::api_router::signin::routes(pool.clone());
+    let app = axum::Router::new().nest(
+        "/sso/sso2001",
+        chat_features::sso::sso2001::api_router::signin::routes(pool.clone()),
+    );
     let bad = app
         .clone()
         .oneshot(request("wrong-password"))
@@ -45,7 +51,7 @@ async fn persistent_account_wait_blocks_correct_password_without_extending_and_s
     let html =
         String::from_utf8(to_bytes(wait.into_body(), 20000).await.unwrap().to_vec()).unwrap();
     assert!(html.contains("尚須等待"));
-    assert!(html.contains("/room/00000000-0000-0000-0000-000000000052"));
+    assert!(html.contains("/msg/msg2001/page/00000000-0000-0000-0000-000000000052"));
     assert!(!html.contains("correct-password"));
     let before: (String, String, String) =
         sqlx::query_as("SELECT failures,next_delay,blocked_until FROM mbr_login_attempt")
@@ -54,7 +60,10 @@ async fn persistent_account_wait_blocks_correct_password_without_extending_and_s
             .unwrap();
     assert_eq!(before.0, "1");
     assert_eq!(before.1, "15");
-    let fresh_router = chat_features::sso::sso2001::api_router::signin::routes(pool.clone());
+    let fresh_router = axum::Router::new().nest(
+        "/sso/sso2001",
+        chat_features::sso::sso2001::api_router::signin::routes(pool.clone()),
+    );
     assert_eq!(
         fresh_router
             .oneshot(request("wrong-password"))
@@ -100,7 +109,7 @@ async fn persistent_account_wait_blocks_correct_password_without_extending_and_s
     assert_eq!(ok.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         ok.headers()["location"],
-        "/room/00000000-0000-0000-0000-000000000052"
+        "/msg/msg2001/page/00000000-0000-0000-0000-000000000052"
     );
     let state: (String, String, String) =
         sqlx::query_as("SELECT failures,next_delay,blocked_until FROM mbr_login_attempt")

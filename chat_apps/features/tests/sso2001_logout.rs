@@ -32,10 +32,13 @@ async fn logout_revokes_only_one_session() {
             .bind(id).bind(hash(raw)).execute(&db).await.unwrap();
     }
     let app = axum::Router::new()
-        .merge(signin::routes(db.clone()))
-        .merge(logout::routes(db.clone()));
+        .nest(
+            "/sso/sso2001",
+            signin::routes(db.clone()).merge(logout::routes(db.clone())),
+        )
+        .nest("/mbr/mbr2002", signin::account_routes(db.clone()));
     let req = |raw: &str| {
-        Request::get("/account")
+        Request::get("/mbr/mbr2002/page")
             .header(header::COOKIE, format!("chat_session={raw}"))
             .body(Body::empty())
             .unwrap()
@@ -48,7 +51,7 @@ async fn logout_revokes_only_one_session() {
     let bad = app
         .clone()
         .oneshot(
-            Request::post("/logout")
+            Request::post("/sso/sso2001/delete-session")
                 .header(header::ORIGIN, "http://127.0.0.1:3000")
                 .header(header::COOKIE, format!("chat_session={a}"))
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
@@ -61,7 +64,7 @@ async fn logout_revokes_only_one_session() {
     let ok = app
         .clone()
         .oneshot(
-            Request::post("/logout")
+            Request::post("/sso/sso2001/delete-session")
                 .header(header::ORIGIN, "http://127.0.0.1:3000")
                 .header(header::COOKIE, format!("chat_session={a}"))
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")

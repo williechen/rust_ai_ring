@@ -24,4 +24,4 @@ ENV ANALYTICS_BIND_ADDR=0.0.0.0:3100 \
     LEPTOS_SITE_ROOT=/app/target/site \
     RING_LOG_FORMAT=json
 EXPOSE 3100
-ENTRYPOINT ["/app/analytics-server"]
+ENTRYPOINT ["/app/analytics-features"]
