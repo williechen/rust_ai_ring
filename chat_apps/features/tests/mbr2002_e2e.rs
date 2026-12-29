@@ -41,7 +41,7 @@ async fn mbr2002_e2e_001_profile_entry_save_cancel_and_session_scope(pool: sqlx:
     });
     let b = Browser::start("mbr2002_e2e_001", None);
 
-    b.go("http://127.0.0.1:3000/signup");
+    b.go("http://127.0.0.1:3000/mbr/mbr2001/page");
     for (name, value) in [
         ("username", "rust_mbr2002"),
         ("password", "Synthetic-profile-mbr2002"),
@@ -50,39 +50,48 @@ async fn mbr2002_e2e_001_profile_entry_save_cancel_and_session_scope(pool: sqlx:
     ] {
         b.fill(&format!("[name={name}]"), value);
     }
-    b.click("form[action='/signup'] button");
-    b.until("註冊完成", "return location.pathname==='/signup/complete';");
-    b.go("http://127.0.0.1:3000/login");
+    b.click("form[action='/mbr/mbr2001/page'] button");
+    b.until(
+        "註冊完成",
+        "return location.pathname==='/mbr/mbr2001/page/complete';",
+    );
+    b.go("http://127.0.0.1:3000/sso/sso2001/page");
     b.fill("[name=username]", "rust_mbr2002");
     b.fill("[name=password]", "Synthetic-profile-mbr2002");
-    b.click("form[action='/login'] button");
-    b.until("個人管理", "return location.pathname==='/account';");
+    b.click("form[action='/sso/sso2001/page'] button");
+    b.until(
+        "個人管理",
+        "return location.pathname==='/mbr/mbr2002/page';",
+    );
     b.until(
         "本人資料入口",
-        "return !!document.querySelector('a[href=\"/account/profile\"]');",
+        "return !!document.querySelector('a[href=\"/mbr/mbr2002/page/profile\"]');",
     );
-    b.click("a[href='/account/profile']");
+    b.click("a[href='/mbr/mbr2002/page/profile']");
     b.until(
         "預填本人",
         "return document.querySelector('#profile-display-name')?.value==='修改前';",
     );
     b.fill("#profile-display-name", "尚未儲存");
-    b.click("a[href='/account']");
-    b.until("取消回管理", "return location.pathname==='/account';");
+    b.click("a[href='/mbr/mbr2002/page']");
+    b.until(
+        "取消回管理",
+        "return location.pathname==='/mbr/mbr2002/page';",
+    );
     let name: String =
         sqlx::query_scalar("SELECT user_name FROM mbr_user WHERE user_acnt='rust_mbr2002'")
             .fetch_one(&pool)
             .await
             .unwrap();
     assert_eq!(name, "修改前");
-    b.click("a[href='/account/profile']");
+    b.click("a[href='/mbr/mbr2002/page/profile']");
     b.until(
         "重新預填",
         "return document.querySelector('#profile-display-name')?.value==='修改前';",
     );
     b.fill("#profile-display-name", "已儲存會員");
     b.fill("#profile-email", "mbr2002-updated@example.test");
-    b.click("form[action='/account/profile'] button");
+    b.click("form[action='/mbr/mbr2002/page/profile'] button");
     b.until(
         "儲存成功回饋",
         "return document.querySelector('[role=alert]')?.textContent==='本人資料已儲存';",
@@ -96,8 +105,8 @@ async fn mbr2002_e2e_001_profile_entry_save_cancel_and_session_scope(pool: sqlx:
         data,
         ("已儲存會員".into(), "mbr2002-updated@example.test".into())
     );
-    b.go("http://127.0.0.1:3000/account");
-    b.click("a[href='/account/profile']");
+    b.go("http://127.0.0.1:3000/mbr/mbr2002/page");
+    b.click("a[href='/mbr/mbr2002/page/profile']");
     b.until(
         "重讀已存資料",
         "return document.querySelector('#profile-display-name')?.value==='已儲存會員';",
@@ -106,7 +115,7 @@ async fn mbr2002_e2e_001_profile_entry_save_cancel_and_session_scope(pool: sqlx:
         .execute(&pool)
         .await
         .unwrap();
-    b.go("http://127.0.0.1:3000/account/profile");
+    b.go("http://127.0.0.1:3000/mbr/mbr2002/page/profile");
     assert!(
         !b.read(
             "return !!document.querySelector('#profile-display-name');",

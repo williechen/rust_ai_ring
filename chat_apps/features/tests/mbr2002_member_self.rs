@@ -55,25 +55,43 @@ async fn fixture() -> (sqlx::SqlitePool, Router, String) {
     }
     let raw = "a".repeat(64);
     sqlx::query("INSERT INTO mbr_session(id,mbr_user_id,token_hash,expires_at) VALUES('fixture-session','self-member',?1,unixepoch()+600)").bind(token_digest(&raw)).execute(&pool).await.unwrap();
-    let app = chat_features::sso::sso2001::api_router::signin::routes(pool.clone())
-        .merge(chat_features::rom::rom2001::api_router::create::routes(
-            chat_features::config::composition::room_create_http_state(pool.clone()),
-        ))
-        .merge(
-            chat_features::rom::rom2001::api_router::owned_rooms::routes(
-                pool.clone(),
-                std::sync::Arc::new(
-                    chat_features::sso::sso2001::api_router::session::SqliteMemberIdentity(
-                        pool.clone(),
-                    ),
-                ),
-                std::sync::Arc::new(
-                    chat_features::mbr::mbr2002::sql_service::member_profile::SqlitePasswordStatus(
-                        pool.clone(),
-                    ),
+    let room = chat_features::rom::rom2001::api_router::create::routes(
+        chat_features::config::composition::room_create_http_state(pool.clone()),
+    )
+    .merge(
+        chat_features::rom::rom2001::api_router::owned_rooms::routes(
+            pool.clone(),
+            std::sync::Arc::new(
+                chat_features::sso::sso2001::api_router::session::SqliteMemberIdentity(
+                    pool.clone(),
                 ),
             ),
-        );
+            std::sync::Arc::new(
+                chat_features::mbr::mbr2002::sql_service::member_profile::SqlitePasswordStatus(
+                    pool.clone(),
+                ),
+            ),
+        ),
+    );
+    let app = Router::new()
+        .nest(
+            "/sso/sso2001",
+            chat_features::sso::sso2001::api_router::signin::routes(pool.clone()),
+        )
+        .nest(
+            "/sso/sso2002",
+            chat_features::mbr::mbr2002::api_router::profile::password_routes(pool.clone()),
+        )
+        .nest(
+            "/mbr/mbr2002",
+            chat_features::sso::sso2001::api_router::signin::account_routes(pool.clone()).merge(
+                chat_features::mbr::mbr2002::api_router::profile::routes(
+                    pool.clone(),
+                    chat_features::config::composition::member_profile_store(pool.clone()),
+                ),
+            ),
+        )
+        .nest("/rom/rom2001", room);
     (pool, app, format!("chat_session={raw}"))
 }
 
@@ -88,7 +106,7 @@ fn csrf(cookie: &str, operation: &str) -> String {
 async fn self_profile_is_separate_and_cannot_target_another_member() {
     let (pool, app, cookie) = fixture().await;
     assert_eq!(
-        send(app.clone(), "/account/profile", None, &cookie)
+        send(app.clone(), "/mbr/mbr2002/page/profile", None, &cookie)
             .await
             .status(),
         StatusCode::OK
@@ -96,7 +114,7 @@ async fn self_profile_is_separate_and_cannot_target_another_member() {
     assert_eq!(
         send(
             app.clone(),
-            "/account/profile?user_id=other-member",
+            "/mbr/mbr2002/page/profile?user_id=other-member",
             None,
             &cookie
         )
@@ -111,7 +129,7 @@ async fn self_profile_is_separate_and_cannot_target_another_member() {
     assert_eq!(
         send(
             app.clone(),
-            "/account/profile",
+            "/mbr/mbr2002/update-profile",
             Some(format!("{payload}&user_id=other-member")),
             &cookie
         )
@@ -128,7 +146,7 @@ async fn self_profile_is_separate_and_cannot_target_another_member() {
     assert_eq!(
         send(
             app.clone(),
-            "/account/profile",
+            "/mbr/mbr2002/update-profile",
             Some(payload.clone()),
             &cookie
         )
@@ -143,13 +161,18 @@ async fn self_profile_is_separate_and_cannot_target_another_member() {
     assert_eq!(name, "Changed");
     sqlx::query("UPDATE mbr_user_perm SET perm_filter='deny' WHERE user_id='self-member' AND perm_id='member-profile-update'").execute(&pool).await.unwrap();
     assert_eq!(
-        send(app.clone(), "/account/profile", Some(payload), &cookie)
-            .await
-            .status(),
+        send(
+            app.clone(),
+            "/mbr/mbr2002/update-profile",
+            Some(payload),
+            &cookie
+        )
+        .await
+        .status(),
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        send(app, "/account/password", None, &cookie).await.status(),
+        send(app, "/sso/sso2002/page", None, &cookie).await.status(),
         StatusCode::OK,
         "profile deny must not remove password action"
     );
@@ -161,12 +184,12 @@ async fn room_creation_requires_action_and_deny_leaves_no_room() {
     sqlx::query("UPDATE mbr_user_perm SET perm_filter='deny' WHERE user_id='self-member' AND perm_id='member-room-create'").execute(&pool).await.unwrap();
     let form = format!("name=Forbidden&csrf={}", csrf(&cookie, "create-room"));
     assert_eq!(
-        send(app.clone(), "/account/rooms", Some(form), &cookie)
+        send(app.clone(), "/rom/rom2001/create-room", Some(form), &cookie)
             .await
             .status(),
         StatusCode::FORBIDDEN
     );
-    let response = send(app.clone(), "/api/member-capabilities", None, &cookie).await;
+    let response = send(app.clone(), "/mbr/mbr2002/read-capabilities", None, &cookie).await;
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
     let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -177,12 +200,14 @@ async fn room_creation_requires_action_and_deny_leaves_no_room() {
         .unwrap();
     assert_eq!(count, 0);
     let body = to_bytes(
-        send(app, "/account", None, &cookie).await.into_body(),
+        send(app, "/mbr/mbr2002/page", None, &cookie)
+            .await
+            .into_body(),
         65536,
     )
     .await
     .unwrap();
-    assert!(!String::from_utf8_lossy(&body).contains("action=\"/account/rooms\""));
+    assert!(!String::from_utf8_lossy(&body).contains("action=\"/rom/rom2001/create-room\""));
 }
 
 #[tokio::test]
@@ -195,7 +220,7 @@ async fn password_change_is_self_only_csrf_checked_salted_and_revokes_sessions()
     assert_eq!(
         send(
             app.clone(),
-            "/account/password",
+            "/sso/sso2002/update-password",
             Some(format!("{form}&user_id=other-member")),
             &cookie
         )
@@ -206,7 +231,7 @@ async fn password_change_is_self_only_csrf_checked_salted_and_revokes_sessions()
     assert_eq!(
         send(
             app.clone(),
-            "/account/password",
+            "/sso/sso2002/update-password",
             Some(form.replace(&csrf(&cookie, "member-password"), "wrong")),
             &cookie
         )
@@ -215,9 +240,14 @@ async fn password_change_is_self_only_csrf_checked_salted_and_revokes_sessions()
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        send(app.clone(), "/account/password", Some(form), &cookie)
-            .await
-            .status(),
+        send(
+            app.clone(),
+            "/sso/sso2002/update-password",
+            Some(form),
+            &cookie
+        )
+        .await
+        .status(),
         StatusCode::SEE_OTHER
     );
     let hash: String = sqlx::query_scalar("SELECT user_pd FROM mbr_user WHERE id='self-member'")
@@ -236,7 +266,7 @@ async fn password_change_is_self_only_csrf_checked_salted_and_revokes_sessions()
         .verify_password(b"member-password", &PasswordHash::new(&other).unwrap())
         .unwrap();
     assert_eq!(
-        send(app, "/account/password", None, &cookie).await.status(),
+        send(app, "/sso/sso2002/page", None, &cookie).await.status(),
         StatusCode::UNAUTHORIZED
     );
 }
@@ -299,19 +329,21 @@ async fn mandatory_change_cannot_be_bypassed_and_next_login_opens_account() {
         .unwrap();
     let response = send(
         app.clone(),
-        "/login",
+        "/sso/sso2001/create-session",
         Some("username=self-member&password=member-password".into()),
         &cookie,
     )
     .await;
-    assert_eq!(response.headers()["location"], "/account/password");
+    assert_eq!(response.headers()["location"], "/sso/sso2002/page");
     assert_eq!(
-        send(app.clone(), "/account", None, &cookie).await.status(),
+        send(app.clone(), "/mbr/mbr2002/page", None, &cookie)
+            .await
+            .status(),
         StatusCode::FORBIDDEN
     );
     sqlx::query("UPDATE mbr_user_perm SET perm_filter='deny' WHERE user_id='self-member' AND perm_id='member-password-update'").execute(&pool).await.unwrap();
     assert_eq!(
-        send(app.clone(), "/account/password", None, &cookie)
+        send(app.clone(), "/sso/sso2002/page", None, &cookie)
             .await
             .status(),
         StatusCode::FORBIDDEN
@@ -322,19 +354,24 @@ async fn mandatory_change_cannot_be_bypassed_and_next_login_opens_account() {
         csrf(&cookie, "member-password")
     );
     assert_eq!(
-        send(app.clone(), "/account/password", Some(form), &cookie)
-            .await
-            .status(),
+        send(
+            app.clone(),
+            "/sso/sso2002/update-password",
+            Some(form),
+            &cookie
+        )
+        .await
+        .status(),
         StatusCode::SEE_OTHER
     );
     let response = send(
         app,
-        "/login",
+        "/sso/sso2001/create-session",
         Some("username=self-member&password=changed-password".into()),
         &cookie,
     )
     .await;
-    assert_eq!(response.headers()["location"], "/account");
+    assert_eq!(response.headers()["location"], "/mbr/mbr2002/page");
 }
 
 #[tokio::test]
@@ -343,7 +380,7 @@ async fn json_room_route_uses_same_action_and_csrf() {
     let app = app.merge(
         Router::new()
             .route(
-                "/api/rooms",
+                "/rom/rom2001/create-room/api",
                 axum::routing::post(
                     chat_features::rom::rom2001::api_router::create::create_room_api,
                 ),
@@ -355,7 +392,7 @@ async fn json_room_route_uses_same_action_and_csrf() {
     let anonymous = app
         .clone()
         .oneshot(
-            Request::post("/api/rooms")
+            Request::post("/rom/rom2001/create-room/api")
                 .header("content-type", "application/json")
                 .body(Body::from(r#"{"name":"anonymous"}"#))
                 .unwrap(),
@@ -370,7 +407,7 @@ async fn json_room_route_uses_same_action_and_csrf() {
         let response = app
             .clone()
             .oneshot(
-                Request::post("/api/rooms")
+                Request::post("/rom/rom2001/create-room/api")
                     .header("cookie", &cookie)
                     .header("origin", "http://127.0.0.1:3000")
                     .header("content-type", "application/json")
@@ -406,7 +443,7 @@ async fn json_room_route_uses_same_action_and_csrf() {
         let response = app
             .clone()
             .oneshot(
-                Request::post("/api/rooms")
+                Request::post("/rom/rom2001/create-room/api")
                     .header("cookie", &cookie)
                     .header("origin", "http://127.0.0.1:3000")
                     .header("content-type", "application/json")
@@ -422,7 +459,7 @@ async fn json_room_route_uses_same_action_and_csrf() {
     let response = app
         .clone()
         .oneshot(
-            Request::post("/api/rooms")
+            Request::post("/rom/rom2001/create-room/api")
                 .header("cookie", &cookie)
                 .header("origin", "http://127.0.0.1:3000")
                 .header("content-type", "application/json")
@@ -441,7 +478,7 @@ async fn json_room_route_uses_same_action_and_csrf() {
     pool.close().await;
     let unavailable = app
         .oneshot(
-            Request::post("/api/rooms")
+            Request::post("/rom/rom2001/create-room/api")
                 .header("cookie", &cookie)
                 .header("origin", "http://127.0.0.1:3000")
                 .header("content-type", "application/json")
@@ -467,7 +504,7 @@ async fn failed_session_revocation_rolls_password_back() {
         csrf(&cookie, "member-password")
     );
     assert_eq!(
-        send(app, "/account/password", Some(form), &cookie)
+        send(app, "/sso/sso2002/update-password", Some(form), &cookie)
             .await
             .status(),
         StatusCode::SERVICE_UNAVAILABLE
@@ -494,7 +531,7 @@ async fn profile_get_renews_only_an_authorized_live_session() {
         .execute(&pool)
         .await
         .unwrap();
-    let response = send(app.clone(), "/account/profile", None, &cookie).await;
+    let response = send(app.clone(), "/mbr/mbr2002/page/profile", None, &cookie).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     let raw = cookie.strip_prefix("chat_session=").unwrap();
@@ -509,7 +546,7 @@ async fn profile_get_renews_only_an_authorized_live_session() {
     let body = to_bytes(response.into_body(), 65536).await.unwrap();
     let html = String::from_utf8(body.to_vec()).unwrap();
     assert!(html.contains("修改本人資料"));
-    assert!(html.contains("action=\"/account/profile\""));
+    assert!(html.contains("action=\"/mbr/mbr2002/update-profile\""));
     assert!(html.contains("name=\"csrf\""));
     assert!(html.contains(&csrf(&cookie, "member-profile")));
     assert!(html.contains("儲存本人資料"));
@@ -545,7 +582,7 @@ async fn profile_get_renews_only_an_authorized_live_session() {
     .execute(&pool)
     .await
     .unwrap();
-    let denied = send(app.clone(), "/account/profile", None, &cookie).await;
+    let denied = send(app.clone(), "/mbr/mbr2002/page/profile", None, &cookie).await;
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
     assert!(!denied.headers().contains_key(header::SET_COOKIE));
     let after_deny: i64 =
@@ -572,7 +609,7 @@ async fn profile_get_renews_only_an_authorized_live_session() {
             .fetch_one(&pool)
             .await
             .unwrap();
-    let expired = send(app.clone(), "/account/profile", None, &cookie).await;
+    let expired = send(app.clone(), "/mbr/mbr2002/page/profile", None, &cookie).await;
     assert_eq!(expired.status(), StatusCode::UNAUTHORIZED);
     assert!(!expired.headers().contains_key(header::SET_COOKIE));
     let after_expired: i64 =
@@ -582,7 +619,7 @@ async fn profile_get_renews_only_an_authorized_live_session() {
             .unwrap();
     assert_eq!(after_expired, before_expired);
 
-    let anonymous = send(app, "/account/profile", None, "").await;
+    let anonymous = send(app, "/mbr/mbr2002/page/profile", None, "").await;
     assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
     assert!(!anonymous.headers().contains_key(header::SET_COOKIE));
 }
@@ -590,7 +627,7 @@ async fn profile_get_renews_only_an_authorized_live_session() {
 #[tokio::test]
 async fn profile_prefills_self_and_conflict_preserves_input_without_writes() {
     let (pool, app, cookie) = fixture().await;
-    let response = send(app.clone(), "/account/profile", None, &cookie).await;
+    let response = send(app.clone(), "/mbr/mbr2002/page/profile", None, &cookie).await;
     let html = String::from_utf8(
         to_bytes(response.into_body(), 1_000_000)
             .await
@@ -602,7 +639,7 @@ async fn profile_prefills_self_and_conflict_preserves_input_without_writes() {
     assert!(html.contains("value=\"self-member@example.test\""));
     let response = send(
         app,
-        "/account/profile",
+        "/mbr/mbr2002/update-profile",
         Some(format!(
             "display_name=%3Cdraft%3E&email=other-member%40example.test&csrf={}",
             csrf(&cookie, "member-profile")
@@ -628,13 +665,54 @@ async fn profile_prefills_self_and_conflict_preserves_input_without_writes() {
         .unwrap();
     assert_eq!(name, "self-member");
 }
+#[tokio::test]
+async fn mbr2002_integration_001_profile_response_uses_committed_value() {
+    let (pool, app, cookie) = fixture().await;
+    sqlx::query(
+        "CREATE TRIGGER profile_saved_value AFTER UPDATE OF user_name ON mbr_user \
+         WHEN NEW.id='self-member' BEGIN \
+         UPDATE mbr_user SET user_name='資料庫 & 已保存' WHERE id=NEW.id; END",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let response = send(
+        app,
+        "/mbr/mbr2002/update-profile",
+        Some(format!(
+            "display_name=Input&email=stored%40example.test&csrf={}",
+            csrf(&cookie, "member-profile")
+        )),
+        &cookie,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = String::from_utf8(
+        to_bytes(response.into_body(), 1_000_000)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(html.contains("資料庫 &amp; 已保存"));
+    assert!(!html.contains("value=\"Input\""));
+    let saved: (String, String) =
+        sqlx::query_as("SELECT user_name,user_email FROM mbr_user WHERE id='self-member'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        saved,
+        ("資料庫 & 已保存".into(), "stored@example.test".into())
+    );
+}
 
 #[tokio::test]
 async fn invalid_profile_keeps_draft_and_status() {
     let (_, app, cookie) = fixture().await;
     let response = send(
         app,
-        "/account/profile",
+        "/mbr/mbr2002/update-profile",
         Some(format!(
             "display_name=Draft&email=invalid&csrf={}",
             csrf(&cookie, "member-profile")
@@ -658,9 +736,9 @@ async fn invalid_profile_keeps_draft_and_status() {
 async fn rom2001_integration_021_new_room_has_a_durable_owner_and_is_listed_only_for_them() {
     let (pool, app, cookie) = fixture().await;
     let form = format!("name=OwnedFixture&csrf={}", csrf(&cookie, "create-room"));
-    let response = send(app.clone(), "/account/rooms", Some(form), &cookie).await;
+    let response = send(app.clone(), "/rom/rom2001/create-room", Some(form), &cookie).await;
     assert!(response.status().is_success() || response.status() == StatusCode::SEE_OTHER);
-    let page = send(app.clone(), "/account/owned-rooms", None, &cookie).await;
+    let page = send(app.clone(), "/rom/rom2001/page/owned-rooms", None, &cookie).await;
     assert_eq!(page.status(), StatusCode::OK);
     let html = to_bytes(page.into_body(), 128 * 1024).await.unwrap();
     assert!(String::from_utf8_lossy(&html).contains("OwnedFixture"));
@@ -671,7 +749,7 @@ async fn rom2001_integration_021_new_room_has_a_durable_owner_and_is_listed_only
         .bind(token_digest(&other)).execute(&pool).await.unwrap();
     let page = send(
         app.clone(),
-        "/account/owned-rooms",
+        "/rom/rom2001/page/owned-rooms",
         None,
         &format!("chat_session={other}"),
     )
@@ -682,7 +760,7 @@ async fn rom2001_integration_021_new_room_has_a_durable_owner_and_is_listed_only
     assert_eq!(
         send(
             app.clone(),
-            "/account/owned-rooms?member=other-member",
+            "/rom/rom2001/page/owned-rooms?member=other-member",
             None,
             &cookie,
         )
@@ -695,13 +773,15 @@ async fn rom2001_integration_021_new_room_has_a_durable_owner_and_is_listed_only
         .await
         .unwrap();
     assert_eq!(
-        send(app.clone(), "/account/owned-rooms", None, &cookie)
+        send(app.clone(), "/rom/rom2001/page/owned-rooms", None, &cookie)
             .await
             .status(),
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        send(app, "/account/owned-rooms", None, "").await.status(),
+        send(app, "/rom/rom2001/page/owned-rooms", None, "")
+            .await
+            .status(),
         StatusCode::UNAUTHORIZED
     );
 }
@@ -813,7 +893,7 @@ async fn rom2001_integration_023_revocation_before_write_lock_leaves_no_room() {
     let state = chat_features::rom::rom2001::sql_service::create::CreateRoomState::new(
         pool.clone(),
         std::sync::Arc::new(
-            chat_features::sso::sso2001::sql_service::member_session::SqliteCreateRoomSession,
+             chat_features::sso::sso2001::sql_service::member_session::SqliteTransactionalMemberSession,
         ),
         std::sync::Arc::new(
             chat_features::mbr::mbr2002::sql_service::member_profile::SqliteCreateRoomPassword,
@@ -857,7 +937,7 @@ async fn rom2001_integration_024_unknown_category_keeps_escaped_draft_without_wr
         "name=%3Cdraft%3E&category=not-registered&csrf={}",
         csrf(&cookie, "create-room"),
     );
-    let response = send(app, "/account/rooms", Some(form), &cookie).await;
+    let response = send(app, "/rom/rom2001/create-room", Some(form), &cookie).await;
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     let body = to_bytes(response.into_body(), 128 * 1024).await.unwrap();
     let html = String::from_utf8(body.to_vec()).unwrap();
@@ -885,7 +965,7 @@ async fn rom2001_integration_025_ssr_requires_session_origin_and_csrf_without_wr
     let valid_csrf = csrf(&cookie, "create-room");
     let anonymous = send(
         app.clone(),
-        "/account/rooms",
+        "/rom/rom2001/create-room",
         Some(format!("name=Anonymous&csrf={valid_csrf}")),
         "",
     )
@@ -898,7 +978,7 @@ async fn rom2001_integration_025_ssr_requires_session_origin_and_csrf_without_wr
         let response = app
             .clone()
             .oneshot(
-                Request::post("/account/rooms")
+                Request::post("/rom/rom2001/create-room")
                     .header("cookie", &cookie)
                     .header("origin", origin)
                     .header("content-type", "application/x-www-form-urlencoded")

@@ -23,10 +23,16 @@ struct Signup {
 
 pub fn routes(pool: SqlitePool) -> Router {
     Router::new()
-        .route("/signup", get(page).post(signup))
-        .route("/signup/complete", get(complete))
+        .route("/page", get(page))
+        .route("/create-member", axum::routing::post(signup))
+        .route("/page/complete", get(complete))
         .layer(DefaultBodyLimit::max(4096))
         .with_state(pool)
+}
+
+#[cfg(test)]
+fn test_routes(pool: SqlitePool) -> Router {
+    Router::new().nest("/mbr/mbr2001", routes(pool))
 }
 
 async fn complete() -> impl IntoResponse {
@@ -152,7 +158,7 @@ async fn signup(
             ),
             ("cache-control", "no-store"),
         ],
-        Redirect::to("/signup/complete"),
+        Redirect::to("/mbr/mbr2001/page/complete"),
     )
         .into_response())
 }
@@ -185,7 +191,7 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let app = routes(pool.clone());
+        let app = test_routes(pool.clone());
         let body = "username=learner&email=learner%40example.test&display_name=Learner&password=lesson-only-password";
         for (input, expected) in [
             (body.to_owned(), StatusCode::SEE_OTHER),
@@ -198,7 +204,7 @@ mod tests {
             let response = app
                 .clone()
                 .oneshot(
-                    Request::post("/signup")
+                    Request::post("/mbr/mbr2001/create-member")
                         .header("origin", "http://127.0.0.1:3000")
                         .header("content-type", "application/x-www-form-urlencoded")
                         .body(Body::from(input))
@@ -208,7 +214,7 @@ mod tests {
                 .unwrap();
             assert_eq!(response.status(), expected);
             if expected == StatusCode::SEE_OTHER {
-                assert_eq!(response.headers()["location"], "/signup/complete");
+                assert_eq!(response.headers()["location"], "/mbr/mbr2001/page/complete");
             }
         }
         let (count,): (i64,) = sqlx::query_as("SELECT count(*) FROM mbr_user")
@@ -226,7 +232,7 @@ mod tests {
             .unwrap();
         let response = app
             .oneshot(
-                Request::post("/signup")
+                Request::post("/mbr/mbr2001/create-member")
                     .header("origin", "http://evil.invalid")
                     .header("content-type", "application/x-www-form-urlencoded")
                     .body(Body::from(body))
@@ -264,7 +270,7 @@ mod correction_tests {
         .execute(&pool)
         .await
         .unwrap();
-        let app = routes(pool.clone());
+        let app = test_routes(pool.clone());
         let good =
             "username=learner&email=learner%40example.test&display_name=Learner&password=12345678";
         // 沒有既存帳號時仍須回傳 422，不能以電子郵件重複的 409 掩蓋驗證錯誤。
@@ -287,7 +293,7 @@ mod correction_tests {
             let response = app
                 .clone()
                 .oneshot(
-                    Request::post("/signup")
+                    Request::post("/mbr/mbr2001/create-member")
                         .header("origin", "http://127.0.0.1:3000")
                         .header("content-type", "application/x-www-form-urlencoded")
                         .body(Body::from(bad))
@@ -305,7 +311,7 @@ mod correction_tests {
         // 下界與新版表單一致；保持 0.6 的自動隨機鹽 API。
         let response = app
             .oneshot(
-                Request::post("/signup")
+                Request::post("/mbr/mbr2001/create-member")
                     .header("origin", "http://127.0.0.1:3000")
                     .header("content-type", "application/x-www-form-urlencoded")
                     .body(Body::from(good))

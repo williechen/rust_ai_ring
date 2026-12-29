@@ -336,7 +336,7 @@ mod tests {
             .unwrap();
         assert_eq!(ok.status(), StatusCode::SEE_OTHER);
         assert_eq!(ok.headers()["location"], "/mbr/mbr2002/page");
-        // 9049
+
         let cookie = ok.headers()[axum::http::header::SET_COOKIE]
             .to_str()
             .unwrap()
@@ -348,7 +348,7 @@ mod tests {
         let allowed = app
             .clone()
             .oneshot(
-                Request::get("/account")
+                Request::get("/mbr/mbr2002/page")
                     .header(axum::http::header::COOKIE, cookie)
                     .body(Body::empty())
                     .unwrap(),
@@ -364,11 +364,11 @@ mod tests {
         assert_eq!(count, 1);
         // 未指定返回位置、密碼錯誤、Cookie 與持久化都須遵守相同登入契約。
         let id = uuid::Uuid::new_v4();
-        let next = format!("%2Froom%2F{id}");
+        let next = format!("%2Fmsg%2Fmsg2001%2Fpage%2F{id}");
         let return_login = app
             .clone()
             .oneshot(
-                Request::post("/login")
+                Request::post("/sso/sso2001/create-session")
                     .header("origin", "http://127.0.0.1:3000")
                     .header("content-type", "application/x-www-form-urlencoded")
                     .body(Body::from(format!(
@@ -379,13 +379,16 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(return_login.status(), StatusCode::SEE_OTHER);
-        assert_eq!(return_login.headers()["location"], format!("/room/{id}"));
-        let hostile = app.oneshot(Request::post("/login")
+        assert_eq!(
+            return_login.headers()["location"],
+            format!("/msg/msg2001/page/{id}")
+        );
+        let hostile = app.oneshot(Request::post("/sso/sso2001/create-session")
             .header("origin", "http://127.0.0.1:3000")
             .header("content-type", "application/x-www-form-urlencoded")
             .body(Body::from("username=LEARNER&password=lesson-only-password&next=https%3A%2F%2Fevil.invalid"))
             .unwrap()).await.unwrap();
-        assert_eq!(hostile.headers()["location"], "/account");
+        assert_eq!(hostile.headers()["location"], "/mbr/mbr2002/page");
     }
 }
 
@@ -402,12 +405,16 @@ mod login_redirect_tests {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .connect_lazy("sqlite::memory:")
             .unwrap();
-        let response = crate::sso::sso2001::api_router::signin::routes(pool)
-            .oneshot(Request::get("/login").body(Body::empty()).unwrap())
+        let response = crate::sso::sso2001::api_router::signin::test_routes(pool)
+            .oneshot(
+                Request::get("/sso/sso2001/page/login")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
-        assert_eq!(response.headers()["location"], "/signin");
+        assert_eq!(response.headers()["location"], "/sso/sso2001/page");
         let body = to_bytes(response.into_body(), 16384).await.unwrap();
         assert!(!std::str::from_utf8(&body).unwrap().contains("<form"));
     }
@@ -533,7 +540,7 @@ mod session_entry_tests {
         let disabled = app
             .clone()
             .oneshot(
-                Request::get("/api/session")
+                Request::get("/sso/sso2001/read-session")
                     .header("cookie", format!("chat_session={raw}"))
                     .body(Body::empty())
                     .unwrap(),
@@ -552,7 +559,7 @@ mod session_entry_tests {
             .unwrap();
         let expired = app
             .oneshot(
-                Request::get("/api/session")
+                Request::get("/sso/sso2001/read-session")
                     .header("cookie", format!("chat_session={raw}"))
                     .body(Body::empty())
                     .unwrap(),
@@ -582,23 +589,35 @@ mod login_return_tests {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .connect_lazy("sqlite::memory:")
             .unwrap();
-        let app = crate::sso::sso2001::api_router::signin::routes(pool);
+        let app = crate::sso::sso2001::api_router::signin::test_routes(pool);
         let id = "11111111-1111-4111-8111-111111111111";
         for (query, expected) in [
             (
-                format!("next=%2Froom%2F{id}"),
-                format!("/signin?next=%2Froom%2F{id}"),
+                format!("next=%2Fmsg%2Fmsg2001%2Fpage%2F{id}"),
+                format!("/sso/sso2001/page?next=%2Fmsg%2Fmsg2001%2Fpage%2F{id}"),
             ),
-            ("next=https%3A%2F%2Fevil.invalid".into(), "/signin".into()),
-            ("next=%2F%2Fevil.invalid".into(), "/signin".into()),
-            (format!("next=%2Froom%2F{id}%3Fadmin%3D1"), "/signin".into()),
-            (format!("next=%2Froom%2F{id}%23fragment"), "/signin".into()),
-            ("next=%2Froom%2Fnot-a-uuid".into(), "/signin".into()),
+            (
+                "next=https%3A%2F%2Fevil.invalid".into(),
+                "/sso/sso2001/page".into(),
+            ),
+            ("next=%2F%2Fevil.invalid".into(), "/sso/sso2001/page".into()),
+            (
+                format!("next=%2Fmsg%2Fmsg2001%2Fpage%2F{id}%3Fadmin%3D1"),
+                "/sso/sso2001/page".into(),
+            ),
+            (
+                format!("next=%2Fmsg%2Fmsg2001%2Fpage%2F{id}%23fragment"),
+                "/sso/sso2001/page".into(),
+            ),
+            (
+                "next=%2Fmsg%2Fmsg2001%2Fpage%2Fnot-a-uuid".into(),
+                "/sso/sso2001/page".into(),
+            ),
         ] {
             let response = app
                 .clone()
                 .oneshot(
-                    Request::get(format!("/login?{query}"))
+                    Request::get(format!("/sso/sso2001/page/login?{query}"))
                         .body(Body::empty())
                         .unwrap(),
                 )

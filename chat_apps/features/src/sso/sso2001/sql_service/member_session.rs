@@ -2,13 +2,13 @@ use sqlx::SqlitePool;
 
 use crate::sso::sso2001::sql_mapper::MemberSessionStore;
 
-/// 在 ROM2001 持有的交易連線中查核現行 Session。
+/// 在功能交易連線中查核現行會員 Session。
 #[cfg(not(target_arch = "wasm32"))]
-pub struct SqliteCreateRoomSession;
+pub struct SqliteTransactionalMemberSession;
 
 #[cfg(not(target_arch = "wasm32"))]
 #[async_trait::async_trait]
-impl crate::rom::rom2001::sql_mapper::CreateRoomSession for SqliteCreateRoomSession {
+impl crate::rom::rom2001::sql_mapper::CreateRoomSession for SqliteTransactionalMemberSession {
     async fn active_member(
         &self,
         connection: &mut sqlx::SqliteConnection,
@@ -16,6 +16,21 @@ impl crate::rom::rom2001::sql_mapper::CreateRoomSession for SqliteCreateRoomSess
     ) -> Result<Option<String>, sqlx::Error> {
         sqlx::query_scalar("SELECT u.id FROM mbr_session s JOIN mbr_user u ON u.id=s.mbr_user_id WHERE s.token_hash=?1 AND s.expires_at>unixepoch() AND u.user_status='active'")
             .bind(digest).fetch_optional(connection).await
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait::async_trait]
+impl crate::mbr::mbr2002::sql_mapper::ProfileSession for SqliteTransactionalMemberSession {
+    async fn active_member(
+        &self,
+        connection: &mut sqlx::SqliteConnection,
+        digest: &str,
+    ) -> Result<Option<String>, sqlx::Error> {
+        <Self as crate::rom::rom2001::sql_mapper::CreateRoomSession>::active_member(
+            self, connection, digest,
+        )
+        .await
     }
 }
 
