@@ -1,6 +1,6 @@
 use axum::{
     Router,
-    extract::State,
+    extract::{Query, State},
     http::{HeaderMap, StatusCode},
     response::{Html, Response},
     routing::get,
@@ -16,6 +16,12 @@ pub struct OwnedRoomsState {
     pool: SqlitePool,
     identity: Arc<dyn MemberIdentity>,
     password: Arc<dyn PasswordStatus>,
+}
+
+#[derive(Default, serde::Deserialize)]
+pub(crate) struct OwnedSearch {
+    #[serde(default)]
+    q: String,
 }
 
 pub fn routes(
@@ -37,8 +43,10 @@ async fn reject_target_query(
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Result<Response, StatusCode> {
-    if request.uri().query().is_some_and(|query| !query.is_empty()) {
-        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    if let Some(query) = request.uri().query() {
+        if !query.starts_with("q=") || query.contains('&') || query.len() > 300 {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
     }
     Ok(next.run(request).await)
 }
@@ -46,8 +54,13 @@ async fn reject_target_query(
 /// 以既有會員 Session 視為唯一身分來源，頁面沒有可自訂的會員欄位。
 pub(crate) async fn page(
     State(state): State<OwnedRoomsState>,
+    Query(search): Query<OwnedSearch>,
     headers: HeaderMap,
 ) -> Result<Html<String>, StatusCode> {
+    let query = search.q.trim();
+    if query.len() > 200 || query.chars().count() > 80 || query.chars().any(char::is_control) {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
     let member = state
         .identity
         .active_member(&headers)
@@ -61,10 +74,10 @@ pub(crate) async fn page(
     {
         return Err(StatusCode::FORBIDDEN);
     }
-    let rows = super::super::sql_service::ownership::list_owned(&state.pool, &member)
+    let rows = super::super::sql_service::ownership::list_owned(&state.pool, &member, query)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(Html(super::super::web_ui::owned_rooms::render(rows)))
+    Ok(Html(super::super::web_ui::owned_rooms::render(rows, query)))
 }
 
 fn status(error: AccessError) -> StatusCode {

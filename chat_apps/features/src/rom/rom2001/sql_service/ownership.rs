@@ -15,7 +15,13 @@ pub(crate) async fn record_owner(
 pub(crate) async fn list_owned(
     pool: &SqlitePool,
     member: &str,
+    query: &str,
 ) -> Result<Vec<(String, String)>, sqlx::Error> {
-    sqlx::query_as("SELECT r.id,r.name FROM rooms r WHERE EXISTS (SELECT 1 FROM mbr_room a WHERE a.room_id=r.id AND a.mbr_user_id=?1 AND a.room_role='owner') ORDER BY r.created_at DESC,r.id")
-        .bind(member).fetch_all(pool).await
+    let literal = query
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    let pattern = format!("%{literal}%");
+    sqlx::query_as("SELECT r.id,r.name FROM rooms r WHERE EXISTS (SELECT 1 FROM mbr_room a WHERE a.room_id=r.id AND a.mbr_user_id=?1 AND a.room_role='owner') AND (?2='' OR r.name LIKE ?3 ESCAPE '\\') ORDER BY r.created_at DESC,r.id")
+        .bind(member).bind(query).bind(pattern).fetch_all(pool).await
 }

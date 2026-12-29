@@ -786,6 +786,75 @@ async fn rom2001_integration_021_new_room_has_a_durable_owner_and_is_listed_only
     );
 }
 
+#[tokio::test]
+async fn rom2001_integration_026_owner_search_filters_literal_names_without_leaking_rooms() {
+    let (pool, app, cookie) = fixture().await;
+    for name in ["AmberNotes", "Blue%Notes"] {
+        let form = format!(
+            "name={}&csrf={}",
+            name.replace('%', "%25"),
+            csrf(&cookie, "create-room")
+        );
+        let response = send(app.clone(), "/rom/rom2001/create-room", Some(form), &cookie).await;
+        assert!(response.status().is_success() || response.status() == StatusCode::SEE_OTHER);
+    }
+    let category: String =
+        sqlx::query_scalar("SELECT code FROM codemap WHERE category='room_category' LIMIT 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO rooms(id,category_room_id,name,desc,created_at,updated_at) VALUES('other-room',?1,'SecretNotes','',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)")
+        .bind(category).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO mbr_room(id,mbr_user_id,room_role,room_id,room_status) VALUES('other-room','other-member','owner','other-room','open')")
+        .execute(&pool).await.unwrap();
+    let response = send(
+        app.clone(),
+        "/rom/rom2001/page/owned-rooms?q=amber",
+        None,
+        &cookie,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = String::from_utf8(
+        to_bytes(response.into_body(), 128 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(html.contains("AmberNotes"));
+    assert!(!html.contains("Blue%Notes"));
+    assert!(!html.contains("SecretNotes"));
+    assert!(html.contains("name=\"q\""));
+    let response = send(
+        app.clone(),
+        "/rom/rom2001/page/owned-rooms?q=%25",
+        None,
+        &cookie,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = String::from_utf8(
+        to_bytes(response.into_body(), 128 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(html.contains("Blue%Notes"));
+    assert!(!html.contains("AmberNotes"));
+    let response = send(app, "/rom/rom2001/page/owned-rooms?q=Secret", None, &cookie).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = String::from_utf8(
+        to_bytes(response.into_body(), 128 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(!html.contains("SecretNotes"));
+}
+
 async fn rom2001_file_fixture() -> (
     sqlx::SqlitePool,
     chat_features::rom::rom2001::sql_service::create::CreateRoomState,
