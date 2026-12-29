@@ -8,14 +8,14 @@ pub(super) fn signin(status: StatusCode, account: String, notice: &'static str) 
         "管理登入",
         view! {
             <p role="status">{notice}</p>
-            <form method="post" action="/admin/login">
+            <form method="post" action="/sso/sso1001/create-session">
               <label for="admin-account">"管理帳號"</label>
               <input id="admin-account" name="account" autocomplete="username" required value=account/>
               <label for="admin-secret">"密碼"</label>
               <input id="admin-secret" type="password" name="password" autocomplete="current-password" required/>
               <button type="submit">"登入"</button>
             </form>
-            <a href="/" rel="external">"回聊天室"</a>
+             <a href="/rdi/rdi2001/page" rel="external">"回聊天室"</a>
         },
     )
 }

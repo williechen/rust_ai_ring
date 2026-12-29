@@ -19,7 +19,7 @@ pub(super) struct PasswordRouteState(AdminPolicy, sqlx::SqlitePool);
 
 pub(crate) fn routes(pool: sqlx::SqlitePool, policy: AdminPolicy) -> Router {
     super::web_router::routes()
-        .route("/admin/password", post(change))
+        .route("/update-password", post(change))
         .with_state(PasswordRouteState(policy, pool))
 }
 
@@ -28,7 +28,7 @@ pub(super) async fn form(
     headers: HeaderMap,
 ) -> Response {
     let Some(raw) = admin_web::token(&headers) else {
-        return admin_web::redirect("/admin/login");
+        return admin_web::redirect("/sso/sso1001/page");
     };
     match api_service::visit(&SqlitePassword(pool), &raw, policy.idle_seconds).await {
         Ok(Lookup::Ready(seconds)) => {
@@ -36,7 +36,7 @@ pub(super) async fn form(
             policy.set_cookie(&mut res, &raw, seconds);
             res
         }
-        Ok(Lookup::SignedOut) => admin_web::redirect("/admin/login"),
+        Ok(Lookup::SignedOut) => admin_web::redirect("/sso/sso1001/page"),
         Ok(Lookup::Forbidden) => admin_web::notice(StatusCode::FORBIDDEN, "無權變更管理密碼"),
         Err(_) => admin_web::notice(StatusCode::SERVICE_UNAVAILABLE, "無法讀取管理密碼頁"),
     }
@@ -51,7 +51,7 @@ async fn change(
         return admin_web::notice(StatusCode::FORBIDDEN, "無法確認變更來源");
     }
     let Some(raw) = admin_web::token(&headers) else {
-        return admin_web::redirect("/admin/login");
+        return admin_web::redirect("/sso/sso1001/page");
     };
     if !admin_web::csrf_valid(&admin_web::csrf("password", &raw), &input.csrf) {
         return admin_web::notice(StatusCode::FORBIDDEN, "無法確認變更要求");
@@ -67,11 +67,11 @@ async fn change(
     .await
     {
         Ok(PasswordOutcome::Changed) => {
-            let mut res = admin_web::redirect("/admin/login");
+            let mut res = admin_web::redirect("/sso/sso1001/page");
             policy.set_cookie(&mut res, "", 0);
             res
         }
-        Ok(PasswordOutcome::SignedOut) => admin_web::redirect("/admin/login"),
+        Ok(PasswordOutcome::SignedOut) => admin_web::redirect("/sso/sso1001/page"),
         Ok(PasswordOutcome::Forbidden) => {
             admin_web::notice(StatusCode::FORBIDDEN, "無權變更管理密碼")
         }

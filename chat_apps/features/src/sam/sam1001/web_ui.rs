@@ -14,11 +14,11 @@ pub(super) fn roles(
         StatusCode::OK,
         "管理角色",
         view! {
-            <a href="/admin/members">"會員清單"</a>
-            {can_read_permissions.then(|| view! { <a href="/admin/permissions">"權限定義"</a> })}
+            <a href="/mbr/mbr1001/page">"會員清單"</a>
+            {can_read_permissions.then(|| view! { <a href="/acl/acl1001/page">"權限定義"</a> })}
             {admin_web::logout_form(raw)}
             {can_create.then(|| view! {
-                <form method="post" action="/admin/roles">
+                <form method="post" action="/acl/acl1001/create-role">
                     <label>"角色名稱"
                         <input name="name" maxlength="80" required/>
                     </label>
@@ -42,19 +42,19 @@ pub(super) fn roles(
                         <td>{count}</td>
                         <td>
                             {can_read_permissions.then(|| view! {
-                                <form method="get" action="/admin/role-permissions">
+                                <form method="get" action="/acl/acl1001/page/role-permissions">
                                     <input type="hidden" name="role" value=name.clone()/>
                                     <button type="submit">"檢視授權"</button>
                                 </form>
                             })}
                             {(can_read_members && status == "active").then(|| view! {
-                                <form method="get" action="/admin/role-members">
+                                <form method="get" action="/acl/acl1001/page/role-members">
                                     <input type="hidden" name="role" value=id/>
                                     <button type="submit">"檢視成員"</button>
                                 </form>
                             })}
                             {(can_update && name != "管理員").then(|| view! {
-                            <form method="post" action="/admin/roles/rename">
+                            <form method="post" action="/acl/acl1001/update-role-name">
                                 <input type="hidden" name="from" value=name.clone()/>
                                 <label>"新名稱"<input name="name" maxlength="80" required/></label>
                                 <input type="hidden" name="csrf" value=admin_web::csrf("rename-role", raw)/>

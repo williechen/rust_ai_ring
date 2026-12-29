@@ -3,6 +3,7 @@ use axum::{Router, routing::get};
 
 pub(super) fn routes() -> Router<RoleState> {
     Router::new()
-        .route("/admin/roles", get(list).post(create))
-        .route("/admin/roles/rename", axum::routing::post(rename))
+        .route("/page/roles", get(list))
+        .route("/create-role", axum::routing::post(create))
+        .route("/update-role-name", axum::routing::post(rename))
 }

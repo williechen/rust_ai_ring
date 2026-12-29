@@ -30,12 +30,22 @@ struct Credentials {
 
 pub fn routes(pool: SqlitePool) -> Router {
     Router::new()
-        .route("/login", get(login_page).post(login))
-        .route("/account", get(account))
-        .route("/api/session", get(session_status))
+        .route("/page/login", get(login_page))
+        .route("/create-session", axum::routing::post(login))
+        .route("/read-session", get(session_status))
         .layer(DefaultBodyLimit::max(4096))
-        .with_state(pool.clone())
-        .merge(crate::mbr::mbr2002::api_router::profile::routes(pool))
+        .with_state(pool)
+}
+
+pub fn account_routes(pool: SqlitePool) -> Router {
+    Router::new().route("/page", get(account)).with_state(pool)
+}
+
+#[cfg(test)]
+fn test_routes(pool: SqlitePool) -> Router {
+    Router::new()
+        .nest("/sso/sso2001", routes(pool.clone()))
+        .nest("/mbr/mbr2002", account_routes(pool))
 }
 
 /// 同步延長有效工作階段與瀏覽器 Cookie。
@@ -68,8 +78,8 @@ struct LoginReturn {
 
 async fn login_page(Query(input): Query<LoginReturn>) -> Redirect {
     let location = safe_room_return(&input.next)
-        .map(|target| format!("/signin?next={}", target.replace('/', "%2F")))
-        .unwrap_or_else(|| "/signin".into());
+        .map(|target| format!("/sso/sso2001/page?next={}", target.replace('/', "%2F")))
+        .unwrap_or_else(|| "/sso/sso2001/page".into());
     Redirect::to(&location)
 }
 
@@ -212,9 +222,9 @@ async fn login(
     let cookie = crate::sso::sso2001::api_router::session::member_cookie(&token);
 
     let destination = if initial {
-        "/account/password"
+        "/sso/sso2002/page"
     } else {
-        safe_room_return(&input.next).unwrap_or("/account")
+        safe_room_return(&input.next).unwrap_or("/mbr/mbr2002/page")
     };
 
     Ok((
@@ -283,11 +293,15 @@ mod tests {
             "INSERT INTO mbr_user (id,user_acnt,user_pd,user_email,user_name,user_status,user_sexy,user_birthday,is_init_pd,created_at,updated_at) VALUES ('member-1','learner',?1,'learner@example.test','Learner','active',NULL,NULL,FALSE,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"
         ).bind(encoded).execute(&pool).await.unwrap();
 
-        let app = routes(pool.clone());
+        let app = test_routes(pool.clone());
 
         let denied = app
             .clone()
-            .oneshot(Request::get("/account").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::get("/mbr/mbr2002/page")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
@@ -295,7 +309,7 @@ mod tests {
         let bad = app
             .clone()
             .oneshot(
-                Request::post("/login")
+                Request::post("/sso/sso2001/create-session")
                     .header("origin", "http://127.0.0.1:3000")
                     .header("content-type", "application/x-www-form-urlencoded")
                     .body(Body::from("username=learner&password=wrong-password"))
@@ -312,7 +326,7 @@ mod tests {
         let ok = app
             .clone()
             .oneshot(
-                Request::post("/login")
+                Request::post("/sso/sso2001/create-session")
                     .header("origin", "http://127.0.0.1:3000")
                     .header("content-type", "application/x-www-form-urlencoded")
                     .body(Body::from("username=LEARNER&password=lesson-only-password"))
@@ -321,8 +335,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ok.status(), StatusCode::SEE_OTHER);
-        assert_eq!(ok.headers()["location"], "/account");
-
+        assert_eq!(ok.headers()["location"], "/mbr/mbr2002/page");
+        // 9049
         let cookie = ok.headers()[axum::http::header::SET_COOKIE]
             .to_str()
             .unwrap()
