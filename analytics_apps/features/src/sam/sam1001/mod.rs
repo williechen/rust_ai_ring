@@ -6,11 +6,11 @@ pub(crate) fn routes() -> axum::Router<crate::evi::evi1001::api_router::ingestio
     use axum::routing::{get, post};
     axum::Router::new()
         .route(
-            "/page",
+            "/index",
             get(crate::sso::sso1001::api_router::login::session_settings_page),
         )
         .route(
-            "/update-session-settings",
+            "/rat/update-session-settings",
             post(crate::sso::sso1001::api_router::login::update_session_settings),
         )
 }

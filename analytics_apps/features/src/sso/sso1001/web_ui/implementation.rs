@@ -49,7 +49,7 @@ pub(crate) fn render_password_login_required() -> String {
                 <main class="analytics-auth">
                     <h1>"請重新登入"</h1>
                     <p>"登入已失效，請重新登入後再修改密碼。"</p>
-                    <a href="/sso/sso1001/page">"回登入頁"</a>
+                    <a href="/sso/sso1001/index">"回登入頁"</a>
                 </main>
             </body>
         </html>
@@ -61,11 +61,11 @@ pub(crate) fn render_password_login_required() -> String {
 mod tests {
     #[test]
     fn sso1001_unit_002() {
-        let page = super::render_login_with_next("admin", "登入失敗", "/rpt/rpt1001/page");
+        let page = super::render_login_with_next("admin", "登入失敗", "/rpt/rpt1001/index");
         assert!(page.contains("rust_ai_analytics"));
         assert!(page.contains("pkg/rust_ai_analytics.js"));
         assert!(page.contains("id=\"analytics-login-next\""));
-        assert!(page.contains("value=\"/rpt/rpt1001/page\""));
+        assert!(page.contains("value=\"/rpt/rpt1001/index\""));
         assert!(page.contains("id=\"analytics-password\""));
         assert!(page.contains("顯示密碼"));
     }

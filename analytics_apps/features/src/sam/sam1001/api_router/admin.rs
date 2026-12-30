@@ -173,7 +173,7 @@ async fn login_page() -> Html<String> {
         <main>
             <h1>"Analytics 管理員登入"</h1>
             <p>"以管理員登入碼建立 30 分鐘工作階段。來源服務 token 不能用來登入。"</p>
-            <form method="post" action="/sso/sso1001/create-session">
+            <form method="post" action="/sso/sso1001/rat/create-session">
                 <label>"管理員帳號"
                     <input name="username" type="text" value="admin" required autocomplete="username" />
                 </label>
@@ -274,7 +274,7 @@ async fn login(
         },
     );
 
-    let mut response = Redirect::to("/rpt/rpt1001/page").into_response();
+    let mut response = Redirect::to("/rpt/rpt1001/index").into_response();
     response
         .headers_mut()
         .insert(header::SET_COOKIE, session_cookie(&raw));
@@ -301,7 +301,7 @@ async fn logout(
         sessions.remove(&key);
     }
 
-    let mut response = Redirect::to("/sso/sso1001/page").into_response();
+    let mut response = Redirect::to("/sso/sso1001/index").into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
         "analytics_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"
@@ -340,7 +340,7 @@ async fn dashboard(
     Query(filter): Query<Filter>,
 ) -> Response {
     let Some(csrf) = csrf_for(&state, &headers) else {
-        return Redirect::to("/sso/sso1001/page").into_response();
+        return Redirect::to("/sso/sso1001/index").into_response();
     };
 
     let source = filter.source.unwrap_or_else(|| "web_chat".into());
@@ -381,7 +381,7 @@ async fn dashboard(
     let body = view! {
         <main>
             <h1>"Analytics 管理後台"</h1>
-            <form method="get" action="/rpt/rpt1001/page">
+             <form method="get" action="/rpt/rpt1001/index">
                 <label>"來源"
                     <select name="source">
                         <option value="web_chat" selected=source=="web_chat">"Chat"</option>
@@ -394,7 +394,7 @@ async fn dashboard(
                 <button>"查詢"</button>
             </form>
             <div inner_html=output></div>
-            <form method="post" action="/sso/sso1001/delete-session">
+            <form method="post" action="/sso/sso1001/rat/delete-session">
                 <input type="hidden" name="csrf" value=csrf />
                 <button>"登出"</button>
             </form>
@@ -430,19 +430,19 @@ pub fn build(ingest: IngestState, config: Option<Config>) -> Router {
         attempts: Arc::new(Mutex::new((Instant::now(), 0))),
     };
     let protected = Router::new()
-        .route("/rpt/rpt1001/page", get(dashboard))
-        .route("/rpt/rpt1001/read-summary/{source}", get(summary))
+        .route("/rpt/rpt1001/index", get(dashboard))
+        .route("/rpt/rpt1001/rat/read-summary/{source}", get(summary))
         .route(
-            "/rpt/rpt1001/read-event-summary/{source}/{event_type}",
+            "/rpt/rpt1001/rat/read-event-summary/{source}/{event_type}",
             get(kind_summary),
         )
         .route_layer(axum::middleware::from_fn_with_state(
             admin.clone(),
             refresh_session,
         ))
-        .route("/sso/sso1001/page", get(login_page))
-        .route("/sso/sso1001/create-session", post(login))
-        .route("/sso/sso1001/delete-session", post(logout))
+        .route("/sso/sso1001/index", get(login_page))
+        .route("/sso/sso1001/rat/create-session", post(login))
+        .route("/sso/sso1001/rat/delete-session", post(logout))
         .with_state(admin);
 
     Router::new()
@@ -451,7 +451,7 @@ pub fn build(ingest: IngestState, config: Option<Config>) -> Router {
             get(crate::evi::evi1001::api_router::ingestion::health),
         )
         .route(
-            "/evi/evi1001/create-event",
+            "/evi/evi1001/rat/create-event",
             post(crate::evi::evi1001::api_router::ingestion::ingest),
         )
         .with_state(ingest)
@@ -508,13 +508,13 @@ mod tests {
         let app = app();
         let response = app
             .clone()
-            .oneshot(request("GET", "/rpt/rpt1001/page", ""))
+            .oneshot(request("GET", "/rpt/rpt1001/index", ""))
             .await
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
 
-        let mut req = request("GET", "/rpt/rpt1001/read-summary/web_chat", "");
+        let mut req = request("GET", "/rpt/rpt1001/rat/read-summary/web_chat", "");
         req.headers_mut().insert(
             header::AUTHORIZATION,
             "Bearer fixture-chat".parse().unwrap(),
@@ -527,7 +527,11 @@ mod tests {
 
         assert_eq!(
             app.clone()
-                .oneshot(request("POST", "/sso/sso1001/create-session", "key=wrong"))
+                .oneshot(request(
+                    "POST",
+                    "/sso/sso1001/rat/create-session",
+                    "key=wrong"
+                ))
                 .await
                 .unwrap()
                 .status(),
@@ -538,7 +542,7 @@ mod tests {
             .clone()
             .oneshot(request(
                 "POST",
-                "/sso/sso1001/create-session",
+                "/sso/sso1001/rat/create-session",
                 &format!("key={}", "a".repeat(64)),
             ))
             .await
@@ -554,7 +558,7 @@ mod tests {
             .unwrap()
             .to_owned();
 
-        let mut req = request("POST", "/sso/sso1001/delete-session", "csrf=wrong");
+        let mut req = request("POST", "/sso/sso1001/rat/delete-session", "csrf=wrong");
         req.headers_mut()
             .insert(header::COOKIE, cookie.parse().unwrap());
 
@@ -563,7 +567,7 @@ mod tests {
             StatusCode::FORBIDDEN
         );
 
-        let mut req = request("GET", "/rpt/rpt1001/page", "");
+        let mut req = request("GET", "/rpt/rpt1001/index", "");
         req.headers_mut()
             .insert(header::COOKIE, cookie.parse().unwrap());
         let response = app.clone().oneshot(req).await.unwrap();
@@ -588,7 +592,7 @@ mod tests {
 
         let mut req = request(
             "POST",
-            "/sso/sso1001/delete-session",
+            "/sso/sso1001/rat/delete-session",
             &format!("csrf={csrf}"),
         );
         req.headers_mut()
@@ -599,7 +603,7 @@ mod tests {
             StatusCode::SEE_OTHER
         );
 
-        let mut req = request("GET", "/rpt/rpt1001/read-summary/web_chat", "");
+        let mut req = request("GET", "/rpt/rpt1001/rat/read-summary/web_chat", "");
         req.headers_mut()
             .insert(header::COOKIE, cookie.parse().unwrap());
 
@@ -614,7 +618,7 @@ mod tests {
         let app = app();
         let mut req = request(
             "POST",
-            "/sso/sso1001/create-session",
+            "/sso/sso1001/rat/create-session",
             &format!("key={}", "a".repeat(64)),
         );
         req.headers_mut().remove(header::ORIGIN);
@@ -743,7 +747,7 @@ mod tests {
             .clone()
             .oneshot(request(
                 "POST",
-                "/sso/sso1001/create-session",
+                "/sso/sso1001/rat/create-session",
                 &format!("key={}", "a".repeat(64)),
             ))
             .await
@@ -761,7 +765,7 @@ mod tests {
 
         let mut req = request(
             "GET",
-            "/rpt/rpt1001/page?source=web_chat&kind=chat.message.persisted",
+            "/rpt/rpt1001/index?source=web_chat&kind=chat.message.persisted",
             "",
         );
         req.headers_mut()
@@ -791,7 +795,7 @@ mod tests {
 
         let mut req = request(
             "POST",
-            "/sso/sso1001/delete-session",
+            "/sso/sso1001/rat/delete-session",
             &format!("csrf={csrf}"),
         );
         req.headers_mut()
@@ -802,7 +806,7 @@ mod tests {
             StatusCode::SEE_OTHER
         );
 
-        let mut req = request("GET", "/rpt/rpt1001/read-summary/web_chat", "");
+        let mut req = request("GET", "/rpt/rpt1001/rat/read-summary/web_chat", "");
         req.headers_mut()
             .insert(header::COOKIE, cookie.parse().unwrap());
 
@@ -838,7 +842,7 @@ mod tests {
                 .clone()
                 .oneshot(request(
                     "POST",
-                    "/sso/sso1001/create-session",
+                    "/sso/sso1001/rat/create-session",
                     &format!("key={}", "a".repeat(64)),
                 ))
                 .await
@@ -848,7 +852,7 @@ mod tests {
                 StatusCode::SEE_OTHER,
                 "success {attempt}"
             );
-            assert_eq!(response.headers()[header::LOCATION], "/rpt/rpt1001/page");
+            assert_eq!(response.headers()[header::LOCATION], "/rpt/rpt1001/index");
             let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
             for attribute in [
                 "analytics_session=",
@@ -865,7 +869,7 @@ mod tests {
                 .clone()
                 .oneshot(request(
                     "POST",
-                    "/sso/sso1001/create-session",
+                    "/sso/sso1001/rat/create-session",
                     &format!("key={}", "b".repeat(64)),
                 ))
                 .await
@@ -882,7 +886,7 @@ mod tests {
                 .clone()
                 .oneshot(request(
                     "POST",
-                    "/sso/sso1001/create-session",
+                    "/sso/sso1001/rat/create-session",
                     &format!("key={key}"),
                 ))
                 .await
@@ -899,7 +903,11 @@ mod tests {
             assert_eq!(
                 router
                     .clone()
-                    .oneshot(request("POST", "/sso/sso1001/create-session", "key=wrong"))
+                    .oneshot(request(
+                        "POST",
+                        "/sso/sso1001/rat/create-session",
+                        "key=wrong"
+                    ))
                     .await
                     .unwrap()
                     .status(),
@@ -911,7 +919,7 @@ mod tests {
                 .clone()
                 .oneshot(request(
                     "POST",
-                    "/sso/sso1001/create-session",
+                    "/sso/sso1001/rat/create-session",
                     &format!("key={}", "a".repeat(64))
                 ))
                 .await
@@ -922,7 +930,11 @@ mod tests {
         assert_eq!(
             router
                 .clone()
-                .oneshot(request("POST", "/sso/sso1001/create-session", "key=wrong"))
+                .oneshot(request(
+                    "POST",
+                    "/sso/sso1001/rat/create-session",
+                    "key=wrong"
+                ))
                 .await
                 .unwrap()
                 .status(),
@@ -930,7 +942,11 @@ mod tests {
         );
         assert_eq!(
             router
-                .oneshot(request("POST", "/sso/sso1001/create-session", "key=wrong"))
+                .oneshot(request(
+                    "POST",
+                    "/sso/sso1001/rat/create-session",
+                    "key=wrong"
+                ))
                 .await
                 .unwrap()
                 .status(),
@@ -944,13 +960,21 @@ mod tests {
         for _ in 0..10 {
             let response = router
                 .clone()
-                .oneshot(request("POST", "/sso/sso1001/create-session", "key=wrong"))
+                .oneshot(request(
+                    "POST",
+                    "/sso/sso1001/rat/create-session",
+                    "key=wrong",
+                ))
                 .await
                 .unwrap();
             assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         }
         let response = router
-            .oneshot(request("POST", "/sso/sso1001/create-session", "key=wrong"))
+            .oneshot(request(
+                "POST",
+                "/sso/sso1001/rat/create-session",
+                "key=wrong",
+            ))
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);

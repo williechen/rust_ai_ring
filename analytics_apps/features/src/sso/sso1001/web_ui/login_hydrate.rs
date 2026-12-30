@@ -6,7 +6,7 @@ pub fn LoginBody(username: String, message: String, next: String) -> impl IntoVi
         <main class="analytics-auth">
             <h1>"Analytics 帳密登入"</h1>
             <p id="analytics-login-feedback" role="alert">{message}</p>
-             <form method="post" action="/sso/sso1001/create-session">
+            <form method="post" action="/sso/sso1001/rat/create-session">
                 <input id="analytics-login-next" type="hidden" name="next" value=next/>
                 <div>
                     <label for="analytics-username">"帳號"</label>

@@ -12,7 +12,10 @@ pub mod web_ui;
 pub(crate) fn routes() -> axum::Router<crate::evi::evi1001::api_router::ingestion::IngestState> {
     use axum::routing::{get, post};
     axum::Router::new()
-        .route("/page", get(api_router::implementation::login_page))
-        .route("/create-session", post(api_router::implementation::login))
-        .route("/delete-session", post(api_router::login::logout))
+        .route("/index", get(api_router::implementation::login_page))
+        .route(
+            "/rat/create-session",
+            post(api_router::implementation::login),
+        )
+        .route("/rat/delete-session", post(api_router::login::logout))
 }

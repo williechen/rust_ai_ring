@@ -49,7 +49,7 @@ pub(super) fn render_catalog(
                         <section aria-labelledby="source-register-heading">
                             <h3 id="source-register-heading">"登錄來源"</h3>
                             <p id="source-code-hint">"來源代碼區分大小寫，同一登錄人不能重複。登錄不會發放金鑰或開通上報。"</p>
-                            <form class="source-register" id="register-source" method="post" action="/sdm/sdm1001/register-source">
+                             <form class="source-register" id="register-source" method="post" action="/sdm/sdm1001/rat/register-source">
                                 <input type="hidden" name="csrf" value=form.csrf/>
                                 <label>"名稱"<input name="display_name" required maxlength="100" value=form.entered_name/></label>
                                 <label>"代碼"<input name="source_code" required maxlength="64" autocomplete="off" aria-describedby="source-code-hint" value=form.entered_code/></label>

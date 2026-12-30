@@ -10,4 +10,4 @@ mod web_router;
 mod web_service;
 mod web_ui;
 
-pub(crate) const PAGE_PATH: &str = "/sdm/sdm1001/page";
+pub(crate) const PAGE_PATH: &str = "/sdm/sdm1001/index";

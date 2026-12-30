@@ -17,12 +17,12 @@ pub fn Navigation(pages: Vec<NavigationPage>) -> impl IntoView {
     for mut page in pages {
         // 來源授權仍分別核對，一般導覽只呈現共用的分析入口。
         match page.path.as_str() {
-            "/rpt/rpt1001/page?source=web_chat"
-            | "/rpt/rpt1001/page?source=desktop_pet"
-            | "/rpt/rpt1001/read-summary/{source}"
-            | "/rpt/rpt1001/read-event-summary/{source}/{event_type}"
-            | "/rpt/rpt1001/export-summary/{source}" => continue,
-            "/rpt/rpt1001/page" => page.page_name = "來源分析".into(),
+            "/rpt/rpt1001/index?source=web_chat"
+            | "/rpt/rpt1001/index?source=desktop_pet"
+            | "/rpt/rpt1001/rat/read-summary/{source}"
+            | "/rpt/rpt1001/rat/read-event-summary/{source}/{event_type}"
+            | "/rpt/rpt1001/rat/export-summary/{source}" => continue,
+            "/rpt/rpt1001/index" => page.page_name = "來源分析".into(),
             _ => {}
         }
         groups
@@ -38,7 +38,7 @@ pub fn Navigation(pages: Vec<NavigationPage>) -> impl IntoView {
                 <li data-acl-category=category_id>{name}<ul>
                     {pages.into_iter().map(|(id, page)| {
                         let href = match page.path.as_str() {
-                            "/rpt/rpt1001/page" | "/usr/usr1001/page" | "/sso/sso1002/page" | "/acl/acl1001/page/roles" | "/acl/acl1001/page/permissions" => Some(page.path.clone()),
+                            "/rpt/rpt1001/index" | "/usr/usr1001/index" | "/sso/sso1002/index" | "/acl/acl1001/roles" | "/acl/acl1001/permissions" => Some(page.path.clone()),
                             crate::sdm::sdm1001::PAGE_PATH => Some(page.path.clone()),
                             _ => None,
                         };
@@ -79,12 +79,12 @@ mod tests {
     fn sources_share_one_dashboard_navigation_entry() {
         Owner::new().with(|| {
             let pages = [
-                "/rpt/rpt1001/page",
-                "/rpt/rpt1001/page?source=web_chat",
-                "/rpt/rpt1001/page?source=desktop_pet",
-                "/rpt/rpt1001/read-summary/{source}",
-                "/rpt/rpt1001/read-event-summary/{source}/{event_type}",
-                "/rpt/rpt1001/export-summary/{source}",
+                "/rpt/rpt1001/index",
+                "/rpt/rpt1001/index?source=web_chat",
+                "/rpt/rpt1001/index?source=desktop_pet",
+                "/rpt/rpt1001/rat/read-summary/{source}",
+                "/rpt/rpt1001/rat/read-event-summary/{source}/{event_type}",
+                "/rpt/rpt1001/rat/export-summary/{source}",
             ]
             .into_iter()
             .map(|path| NavigationPage {
@@ -97,8 +97,8 @@ mod tests {
             .collect();
             let html = view! { <Navigation pages=pages /> }.to_html();
             assert_eq!(html.matches("data-acl-page=").count(), 1);
-            assert!(html.contains("href=\"/rpt/rpt1001/page\">來源分析</a>"));
-            assert!(!html.contains("/evi/evi1001/create-event/"));
+            assert!(html.contains("href=\"/rpt/rpt1001/index\">來源分析</a>"));
+            assert!(!html.contains("/evi/evi1001/rat/create-event/"));
         });
     }
 }

@@ -7,11 +7,11 @@ use axum::{
 pub(crate) fn routes() -> Router<IngestState> {
     Router::new()
         .route(
-            "/page",
+            "/index",
             get(crate::sso::sso1001::api_router::login::change_page),
         )
         .route(
-            "/update-password",
+            "/rat/update-password",
             post(crate::sso::sso1001::api_router::login::change_password),
         )
 }

@@ -139,8 +139,8 @@ pub(crate) async fn require_source_session(
     }
 
     let path = match source {
-        "web_chat" => "/rpt/rpt1001/page?source=web_chat",
-        "desktop_pet" => "/rpt/rpt1001/page?source=desktop_pet",
+        "web_chat" => "/rpt/rpt1001/index?source=web_chat",
+        "desktop_pet" => "/rpt/rpt1001/index?source=desktop_pet",
         _ => unreachable!(),
     };
 
@@ -255,7 +255,7 @@ pub(crate) async fn change_password(
     let permit: bool =
         sqlx::query_scalar(crate::acl::acl1001::sql_service::permissions::PERMISSION_SQL)
             .bind(digest(&raw))
-            .bind("/sso/sso1002/page")
+            .bind("/sso/sso1002/index")
             .bind("update")
             .fetch_one(&mut *tx)
             .await
@@ -305,7 +305,7 @@ pub(crate) async fn change_password(
     Ok((
         StatusCode::SEE_OTHER,
         [
-            (header::LOCATION, "/sso/sso1001/page"),
+            (header::LOCATION, "/sso/sso1001/index"),
             (
                 header::SET_COOKIE,
                 "analytics_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
@@ -343,7 +343,7 @@ pub(crate) async fn dashboard(
         Err(e) => return e.into_response(),
     };
     if restricted {
-        return renewed(Redirect::to("/sso/sso1002/page"), &raw, seconds);
+        return renewed(Redirect::to("/sso/sso1002/index"), &raw, seconds);
     }
 
     let page = query.page.unwrap_or(1);
@@ -422,7 +422,7 @@ pub(crate) async fn dashboard(
 
     let unavailable = || {
         let mut retry = format!(
-            "/rpt/rpt1001/page?source={source}&event_type={}",
+            "/rpt/rpt1001/index?source={source}&event_type={}",
             crate::rpt::rpt1001::web_service::encode_query_component(kind)
         );
         if let Some(range) = query.range.as_deref() {
@@ -537,7 +537,7 @@ pub(crate) async fn dashboard(
     let can_export = match crate::acl::acl1001::api_router::acl::allowed(
         &state,
         &raw,
-        "/rpt/rpt1001/export-summary/{source}",
+        "/rpt/rpt1001/rat/export-summary/{source}",
         crate::acl::acl1001::api_router::acl::Crud::Read,
     )
     .await
@@ -637,7 +637,7 @@ pub(crate) async fn logout(
     Ok((
         StatusCode::SEE_OTHER,
         [
-            (header::LOCATION, "/sso/sso1001/page"),
+            (header::LOCATION, "/sso/sso1001/index"),
             (
                 header::SET_COOKIE,
                 "analytics_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
@@ -668,7 +668,7 @@ pub(crate) async fn session_settings_page(
     let can_update = crate::acl::acl1001::api_router::acl::allowed(
         &state,
         &raw,
-        "/sam/sam1001/page",
+        "/sam/sam1001/index",
         crate::acl::acl1001::api_router::acl::Crud::Update,
     )
     .await

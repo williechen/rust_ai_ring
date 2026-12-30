@@ -12,8 +12,8 @@ use axum::{Extension, Form, Router, routing::get};
 
 pub(crate) fn routes(pool: sqlx::PgPool) -> Router<IngestState> {
     Router::new()
-        .route("/page", get(list))
-        .route("/register-source", axum::routing::post(register))
+        .route("/index", get(list))
+        .route("/rat/register-source", axum::routing::post(register))
         .route(
             "/list-source-registration-audit/{id}",
             get(registration_audit),
@@ -94,7 +94,7 @@ async fn register(
             Html(web_router::notice(
                 "來源已登錄",
                 "此來源仍未配對，沒有上報資格。",
-                "/rpt/rpt1001/page",
+                "/rpt/rpt1001/index",
             )),
         )
             .into_response(),
