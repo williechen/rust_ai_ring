@@ -74,28 +74,28 @@ try {
     }
 
     async function alogin(pass, target) {
-        await go(abase + "/sso/sso1001/page");
+        await go(abase + "/sso/sso1001/index");
         await p.locator("[name=username]").fill("admin");
         await p.locator("[name=password]").fill(pass);
         await Promise.all([p.waitForURL(abase + target), p.getByRole("button", { name: "登入", exact: true }).click()]);
     }
-    await alogin("admin", "/sso/sso1002/page");
+    await alogin("admin", "/sso/sso1002/index");
     for (const [key, value] of Object.entries({
         current_password: "admin",
         new_password: "Synthetic-analytics-62",
         confirm_password: "Synthetic-analytics-62",
         email: "admin62@example.test",
     }))
-        await p.locator(`form[action="/sso/sso1002/update-password"] [name=${key}]`).fill(value);
+        await p.locator(`form[action="/sso/sso1002/rat/update-password"] [name=${key}]`).fill(value);
     await Promise.all([
-        p.waitForURL(abase + "/sso/sso1001/page"),
-        p.locator('form[action="/sso/sso1002/update-password"] button[type=submit]').click(),
+        p.waitForURL(abase + "/sso/sso1001/index"),
+        p.locator('form[action="/sso/sso1002/rat/update-password"] button[type=submit]').click(),
     ]);
-    await alogin("Synthetic-analytics-62", "/rpt/rpt1001/page");
+    await alogin("Synthetic-analytics-62", "/rpt/rpt1001/index");
 
     const invalidKind = "訊息 & message";
     const invalidURL =
-        abase + "/rpt/rpt1001/page?source=web_chat&event_type=" + encodeURIComponent(invalidKind) + "&page_size=25&start=2026-11-10&end=2026-11-09";
+        abase + "/rpt/rpt1001/index?source=web_chat&event_type=" + encodeURIComponent(invalidKind) + "&page_size=25&start=2026-11-10&end=2026-11-09";
     const invalidResponse = await p.goto(invalidURL);
     assert.equal(invalidResponse.status(), 400);
     assert.equal(await p.getByRole("heading", { name: "日期範圍無效", exact: true }).count(), 1);
@@ -109,10 +109,10 @@ try {
     assert.equal(recoveredURL.searchParams.get("page"), "1");
     assert.equal(await p.getByLabel("事件類型（模糊查詢）", { exact: true }).inputValue(), invalidKind);
     record("ANALYTICS-68-無效日期400提供恢復入口，回到有效預設範圍並保留來源／模糊文字／筆數");
-    await go(abase + "/rpt/rpt1001/page");
+    await go(abase + "/rpt/rpt1001/index");
     const exact = "kind.中文 &";
     const privateKind = "pet.private.only";
-    const privateResponse = await fetch(abase + "/evi/evi1001/create-event", {
+    const privateResponse = await fetch(abase + "/evi/evi1001/rat/create-event", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer fixture-pet" },
         body: JSON.stringify({ schema_version: 1, source_app: "desktop_pet", event_id: randomUUID(), event_type: privateKind }),
@@ -120,7 +120,7 @@ try {
     assert.equal(privateResponse.status, 201);
     for (const source of ["web_chat", "desktop_pet"])
         for (let i = 0; i < 27; i++) {
-            const r = await fetch(abase + "/evi/evi1001/create-event", {
+            const r = await fetch(abase + "/evi/evi1001/rat/create-event", {
                 method: "POST",
                 headers: { "Content-Type": "application/json", Authorization: "Bearer " + (source === "web_chat" ? "fixture-chat" : "fixture-pet") },
                 body: JSON.stringify({
@@ -137,7 +137,7 @@ try {
         }
 
     async function ingestTime(source, time, id = randomUUID()) {
-        return fetch(abase + "/evi/evi1001/create-event", {
+        return fetch(abase + "/evi/evi1001/rat/create-event", {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: "Bearer " + (source === "web_chat" ? "fixture-chat" : "fixture-pet") },
             body: JSON.stringify({ schema_version: 1, source_app: source, event_id: id, event_type: "kind.00", occurred_at: time }),
@@ -150,7 +150,7 @@ try {
     for (const time of ["2026-11-09T00:00:00Z", "2026-11-09T12:00:00Z"]) assert.equal((await ingestTime("web_chat", time)).status, 201);
     assert.equal((await ingestTime("desktop_pet", "2026-11-09T08:00:00Z")).status, 201);
     record("ANALYTICS-64-發生時間真HTTP持久化與重送／異時衝突");
-    const dailyUrl = abase + "/rpt/rpt1001/page?source=web_chat&event_type=kind.00&start=2026-11-08&end=2026-11-11";
+    const dailyUrl = abase + "/rpt/rpt1001/index?source=web_chat&event_type=kind.00&start=2026-11-08&end=2026-11-11";
     await p.goto(dailyUrl);
     assert.deepEqual(await p.locator(".daily-column strong").allTextContents(), ["1", "2", "0"]);
     assert.match(await p.locator(".daily-warning").innerText(), /1 筆缺少發生時間/);
@@ -188,7 +188,10 @@ try {
     await p.goto(dailyUrl);
 
     await p.goto(
-        abase + "/rpt/rpt1001/page?source=web_chat&event_type=" + encodeURIComponent(exact) + "&page=99&page_size=50&start=2026-11-08&end=2026-11-11",
+        abase +
+            "/rpt/rpt1001/index?source=web_chat&event_type=" +
+            encodeURIComponent(exact) +
+            "&page=99&page_size=50&start=2026-11-08&end=2026-11-11",
     );
     await p.getByRole("link", { name: "最近7天", exact: true }).click({ timeout: 3000 });
     await p.waitForURL((u) => !u.searchParams.has("start"));
@@ -248,13 +251,13 @@ try {
     assert.equal(dailyCSV.headers()["cache-control"], "no-store");
     record("ANALYTICS-65-每日圖表CSV同來源類型日期與零日");
     const anonymous = await browser.newContext();
-    assert.equal((await anonymous.request.get(abase + "/rpt/rpt1001/export-daily-report/web_chat")).status(), 401);
+    assert.equal((await anonymous.request.get(abase + "/rpt/rpt1001/rat/export-daily-report/web_chat")).status(), 401);
     await anonymous.close();
-    assert.equal((await p.request.get(abase + "/rpt/rpt1001/export-daily-report/web_chat?start=2026-02-30&end=2026-03-01")).status(), 400);
+    assert.equal((await p.request.get(abase + "/rpt/rpt1001/rat/export-daily-report/web_chat?start=2026-02-30&end=2026-03-01")).status(), 400);
     record("ANALYTICS-65-匿名拒絕與非法日期400");
-    const invalid = await p.request.get(abase + "/rpt/rpt1001/page?source=web_chat&start=2026-02-30&end=2026-03-01");
+    const invalid = await p.request.get(abase + "/rpt/rpt1001/index?source=web_chat&start=2026-02-30&end=2026-03-01");
     assert.equal(invalid.status(), 400);
-    const tooLong = await p.request.get(abase + "/rpt/rpt1001/page?source=web_chat&start=2026-01-01&end=2026-12-31");
+    const tooLong = await p.request.get(abase + "/rpt/rpt1001/index?source=web_chat&start=2026-01-01&end=2026-12-31");
     assert.equal(tooLong.status(), 200);
     record("ANALYTICS-64-非法日期仍拒絕，長日期區間依最新確認可查");
     await stop(aserver);
@@ -271,14 +274,14 @@ try {
     await p.screenshot({ path: join(out, "analytics-day64-mobile.png"), fullPage: true });
     await p.setViewportSize({ width: 1280, height: 900 });
     for (const size of [10, 25, 50]) {
-        await go(abase + `/rpt/rpt1001/page?source=web_chat&page=999&page_size=${size}`);
+        await go(abase + `/rpt/rpt1001/index?source=web_chat&page=999&page_size=${size}`);
         assert.match(
             await p.getByRole("navigation", { name: "報表分頁" }).innerText(),
             new RegExp(`第 ${Math.ceil(27 / size)} / ${Math.ceil(27 / size)} 頁`),
         );
     }
     record("ANALYTICS-63-01-真PG與10／25／50筆末頁");
-    await go(abase + "/rpt/rpt1001/page?source=web_chat&page_size=50");
+    await go(abase + "/rpt/rpt1001/index?source=web_chat&page_size=50");
     assert.equal(await p.locator("#event-type").getAttribute("list"), "report-event-types");
     assert((await p.locator("#report-event-types option").count()) >= 27);
     const values = await p.locator("#report-event-types option").evaluateAll((nodes) => nodes.map((n) => n.value));
@@ -311,44 +314,46 @@ try {
     await p.setViewportSize({ width: 360, height: 760 });
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     record("ANALYTICS-63-03-360px可操作且無橫向溢出");
-    const csv = await p.request.get(abase + "/rpt/rpt1001/export-summary/desktop_pet");
+    const csv = await p.request.get(abase + "/rpt/rpt1001/rat/export-summary/desktop_pet");
     assert.equal(csv.status(), 200);
     const body = await csv.text();
     assert.equal(body.trim().split("\n").length, 29);
     assert(body.includes('"\'=1+1"'));
     record("ANALYTICS-63-04-CSV全量28類型與公式防護");
-    await go(abase + "/rpt/rpt1001/page?source=desktop_pet&event_type=absent.type&page_size=25");
+    await go(abase + "/rpt/rpt1001/index?source=desktop_pet&event_type=absent.type&page_size=25");
     assert(await p.getByText("沒有符合條件的已提交事件", { exact: true }).isVisible());
     record("ANALYTICS-63-05-空結果與錯誤區分");
     const unknown = "unknown.原值 &";
-    await go(abase + "/rpt/rpt1001/page?source=web_chat&event_type=" + encodeURIComponent(unknown));
+    await go(abase + "/rpt/rpt1001/index?source=web_chat&event_type=" + encodeURIComponent(unknown));
     assert.equal(await p.locator("#event-type").inputValue(), unknown);
     assert(await p.getByText("沒有符合條件的已提交事件", { exact: true }).isVisible());
     record("ANALYTICS-63-未知原始wire仍可精確查詢且不被字典替換");
     const deny =
-        "INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) SELECT u.id,a.id,'deny',now() FROM uac_user u CROSS JOIN uac_acl a WHERE lower(u.user_acnt)='admin' AND a.acl_path='/rpt/rpt1001/page?source=web_chat' ON CONFLICT(user_id,acl_id) DO UPDATE SET acl_filter='deny';";
+        "INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) SELECT u.id,a.id,'deny',now() FROM uac_user u CROSS JOIN uac_acl a WHERE lower(u.user_acnt)='admin' AND a.acl_path='/rpt/rpt1001/index?source=web_chat' ON CONFLICT(user_id,acl_id) DO UPDATE SET acl_filter='deny';";
     execFileSync("psql", ["--no-psqlrc", url, "-v", "ON_ERROR_STOP=1", "-c", deny], { stdio: "pipe" });
-    assert.equal((await p.request.get(abase + "/rpt/rpt1001/page?source=web_chat")).status(), 403);
-    await go(abase + "/rpt/rpt1001/page?source=desktop_pet");
+    assert.equal((await p.request.get(abase + "/rpt/rpt1001/index?source=web_chat")).status(), 403);
+    await go(abase + "/rpt/rpt1001/index?source=desktop_pet");
     assert.equal(await p.locator("#analytics-source option[value=web_chat]").count(), 0);
     record("ANALYTICS-63-06-縮權立即拒絕直接查詢並來源選單隱藏無權項目");
     const machine = await browser.newContext();
     assert.equal(
         (
-            await machine.request.get(abase + "/rpt/rpt1001/export-daily-report/desktop_pet", { headers: { Authorization: "Bearer fixture-pet" } })
+            await machine.request.get(abase + "/rpt/rpt1001/rat/export-daily-report/desktop_pet", {
+                headers: { Authorization: "Bearer fixture-pet" },
+            })
         ).status(),
         401,
     );
     await machine.close();
     record("ANALYTICS-65-機器Bearer不可代替人員Session匯出");
-    assert.equal((await p.request.get(abase + "/rpt/rpt1001/export-daily-report/web_chat")).status(), 403);
-    assert.equal((await p.request.get(abase + "/rpt/rpt1001/export-daily-report/desktop_pet")).status(), 200);
+    assert.equal((await p.request.get(abase + "/rpt/rpt1001/rat/export-daily-report/web_chat")).status(), 403);
+    assert.equal((await p.request.get(abase + "/rpt/rpt1001/rat/export-daily-report/desktop_pet")).status(), 200);
     const exportDeny =
-        "INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) SELECT u.id,a.id,'deny',now() FROM uac_user u CROSS JOIN uac_acl a WHERE lower(u.user_acnt)='admin' AND a.acl_path='/rpt/rpt1001/export-summary/{source}' ON CONFLICT(user_id,acl_id) DO UPDATE SET acl_filter='deny';";
+        "INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) SELECT u.id,a.id,'deny',now() FROM uac_user u CROSS JOIN uac_acl a WHERE lower(u.user_acnt)='admin' AND a.acl_path='/rpt/rpt1001/rat/export-summary/{source}' ON CONFLICT(user_id,acl_id) DO UPDATE SET acl_filter='deny';";
     execFileSync("psql", ["--no-psqlrc", url, "-v", "ON_ERROR_STOP=1", "-c", exportDeny], { stdio: "pipe" });
-    assert.equal((await p.request.get(abase + "/rpt/rpt1001/export-daily-report/desktop_pet")).status(), 403);
-    assert.equal((await p.request.get(abase + "/rpt/rpt1001/export-summary/desktop_pet")).status(), 403);
-    await p.goto(abase + "/rpt/rpt1001/page?source=desktop_pet");
+    assert.equal((await p.request.get(abase + "/rpt/rpt1001/rat/export-daily-report/desktop_pet")).status(), 403);
+    assert.equal((await p.request.get(abase + "/rpt/rpt1001/rat/export-summary/desktop_pet")).status(), 403);
+    await p.goto(abase + "/rpt/rpt1001/index?source=desktop_pet");
     assert.equal(await p.locator(".daily-export").count(), 0);
     record("ANALYTICS-65-新每日CSV同來源與獨立Export拒絕、縮權即時生效");
     await ctx.close();
@@ -362,4 +367,4 @@ try {
     await browser.close();
     writeFileSync(join(out, "analytics-browser-results.json"), JSON.stringify(rows, null, 2) + "\n");
 }
-//3188
+//2571
