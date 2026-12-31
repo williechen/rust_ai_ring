@@ -113,14 +113,14 @@ async fn transaction_user(
 
 pub fn routes(pool: SqlitePool, store: Arc<dyn ProfileStore>) -> Router {
     let profile = Router::new()
-        .route("/page/profile", get(profile_page))
-        .route("/update-profile", axum::routing::post(profile))
+        .route("/profile", get(profile_page))
+        .route("/rat/update-profile", axum::routing::post(profile))
         .with_state(ProfileState {
             pool: pool.clone(),
             store,
         });
     Router::new()
-        .route("/read-capabilities", get(capabilities))
+        .route("/rat/read-capabilities", get(capabilities))
         .with_state(pool)
         .merge(profile)
         .route_layer(axum::middleware::from_fn(reject_target_query))
@@ -130,8 +130,8 @@ pub fn routes(pool: SqlitePool, store: Arc<dyn ProfileStore>) -> Router {
 /// SSO2002 的密碼操作沿用會員工作階段，路由尾段由功能碼 Router 管理。
 pub fn password_routes(pool: SqlitePool) -> Router {
     Router::new()
-        .route("/page", get(password_page))
-        .route("/update-password", axum::routing::post(password))
+        .route("/index", get(password_page))
+        .route("/rat/update-password", axum::routing::post(password))
         .with_state(pool)
         .route_layer(axum::middleware::from_fn(reject_target_query))
         .layer(DefaultBodyLimit::max(4096))
@@ -343,7 +343,7 @@ async fn password(
             ),
             (header::CACHE_CONTROL, "no-store"),
         ],
-        Redirect::to("/sso/sso2001/page"),
+        Redirect::to("/sso/sso2001/index"),
     )
         .into_response())
 }
@@ -360,7 +360,8 @@ pub async fn account_markup(
         .await
         .map_err(db_error)?;
     if !allowed(pool, &user, ROOM).await? || initial {
-        if let Some(start) = html.find("<form method=\"post\" action=\"/rom/rom2001/create-room\"")
+        if let Some(start) =
+            html.find("<form method=\"post\" action=\"/rom/rom2001/rat/create-room\"")
         {
             if let Some(end) = html[start..].find("</form>") {
                 html.replace_range(start..start + end + 7, "");
@@ -369,11 +370,11 @@ pub async fn account_markup(
     }
     let mut links = String::new();
     if !initial {
-        links.push_str("<a href=\"/mbr/mbr2002/page/owned-rooms\">我管理的房間</a>");
+        links.push_str("<a href=\"/rom/rom2001/owned-rooms\">我管理的房間</a>");
     }
     for (action, path, label) in [
-        (PROFILE, "/mbr/mbr2002/page/profile", "修改本人資料"),
-        (PASSWORD, "/sso/sso2002/page", "修改本人密碼"),
+        (PROFILE, "/mbr/mbr2002/profile", "修改本人資料"),
+        (PASSWORD, "/sso/sso2002/index", "修改本人密碼"),
     ] {
         if allowed(pool, &user, action).await? && (!initial || action == PASSWORD) {
             links.push_str(&format!("<a href=\"{path}\">{label}</a>"));

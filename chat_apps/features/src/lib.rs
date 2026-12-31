@@ -54,7 +54,7 @@ pub async fn routes(
         .with_state(state.clone())
         .nest("/rdi", crate::rdi::routes(state.clone()))
         .nest("/msg", crate::msg::routes(db.clone(), state.clone()))
-        .nest("/rom", crate::rom::routes(db.clone(), state.clone()))
+        .nest("/rom", crate::rom::routes(db.clone()))
         .nest(
             "/sso",
             crate::sso::routes(

@@ -32,8 +32,8 @@ pub(super) async fn list(
             policy.set_cookie(&mut res, &raw, seconds);
             res
         }
-        Ok(ReadMembers::SignedOut) => admin_web::redirect("/sso/sso1001/page"),
-        Ok(ReadMembers::PasswordRequired) => admin_web::redirect("/sso/sso1002/page"),
+        Ok(ReadMembers::SignedOut) => admin_web::redirect("/sso/sso1001/index"),
+        Ok(ReadMembers::PasswordRequired) => admin_web::redirect("/sso/sso1002/index"),
         Ok(ReadMembers::Forbidden) => admin_web::notice(StatusCode::FORBIDDEN, "無權讀取會員清單"),
         Err(_) => admin_web::notice(StatusCode::SERVICE_UNAVAILABLE, "無法讀取會員清單"),
     }
@@ -46,7 +46,7 @@ pub(super) async fn detail(
 ) -> Response {
     use super::sql_mapper::Inspection;
     let Some(raw) = admin_web::token(&headers) else {
-        return admin_web::redirect("/sso/sso1001/page");
+        return admin_web::redirect("/sso/sso1001/index");
     };
     match api_service::member_detail(
         &SqliteMemberList(pool),
@@ -56,8 +56,8 @@ pub(super) async fn detail(
     )
     .await
     {
-        Ok(Inspection::SignedOut) => admin_web::redirect("/sso/sso1001/page"),
-        Ok(Inspection::PasswordRequired) => admin_web::redirect("/sso/sso1002/page"),
+        Ok(Inspection::SignedOut) => admin_web::redirect("/sso/sso1001/index"),
+        Ok(Inspection::PasswordRequired) => admin_web::redirect("/sso/sso1002/index"),
         Ok(Inspection::Forbidden) => admin_web::notice(StatusCode::FORBIDDEN, "無權讀取會員"),
         Ok(Inspection::Missing) => admin_web::notice(StatusCode::NOT_FOUND, "找不到會員"),
         Ok(Inspection::Visible(member, seconds)) => {
@@ -76,7 +76,7 @@ pub(super) async fn roles(
 ) -> Response {
     use super::sql_mapper::Inspection;
     let Some(raw) = admin_web::token(&headers) else {
-        return admin_web::redirect("/sso/sso1001/page");
+        return admin_web::redirect("/sso/sso1001/index");
     };
     match api_service::member_roles(
         &SqliteMemberList(pool),
@@ -86,8 +86,8 @@ pub(super) async fn roles(
     )
     .await
     {
-        Ok(Inspection::SignedOut) => admin_web::redirect("/sso/sso1001/page"),
-        Ok(Inspection::PasswordRequired) => admin_web::redirect("/sso/sso1002/page"),
+        Ok(Inspection::SignedOut) => admin_web::redirect("/sso/sso1001/index"),
+        Ok(Inspection::PasswordRequired) => admin_web::redirect("/sso/sso1002/index"),
         Ok(Inspection::Forbidden) => admin_web::notice(StatusCode::FORBIDDEN, "無權讀取會員角色"),
         Ok(Inspection::Missing) => admin_web::notice(StatusCode::NOT_FOUND, "找不到會員"),
         Ok(Inspection::Visible(member, seconds)) => {
@@ -146,14 +146,18 @@ mod tests {
                 .body(Body::empty())
                 .unwrap()
         };
-        let listing = app.clone().oneshot(req("/mbr/mbr1001/page")).await.unwrap();
+        let listing = app
+            .clone()
+            .oneshot(req("/mbr/mbr1001/index"))
+            .await
+            .unwrap();
         assert!(
             String::from_utf8_lossy(&to_bytes(listing.into_body(), 128 * 1024).await.unwrap())
-                .contains("action=\"/mbr/mbr1001/page/detail\"")
+                .contains("action=\"/mbr/mbr1001/detail\"")
         );
         let page = app
             .clone()
-            .oneshot(req("/mbr/mbr1001/page/detail?id=fixture-a"))
+            .oneshot(req("/mbr/mbr1001/detail?id=fixture-a"))
             .await
             .unwrap();
         assert_eq!(page.status(), StatusCode::OK);
@@ -162,7 +166,7 @@ mod tests {
         assert!(!String::from_utf8_lossy(&body).contains("private@example.test"));
         assert_eq!(
             app.clone()
-                .oneshot(req("/mbr/mbr1001/page/detail?id=missing"))
+                .oneshot(req("/mbr/mbr1001/detail?id=missing"))
                 .await
                 .unwrap()
                 .status(),
@@ -173,7 +177,7 @@ mod tests {
             .await
             .unwrap();
         let denied = app
-            .oneshot(req("/mbr/mbr1001/page/detail?id=fixture-a"))
+            .oneshot(req("/mbr/mbr1001/detail?id=fixture-a"))
             .await
             .unwrap();
         assert_eq!(denied.status(), StatusCode::FORBIDDEN);
@@ -194,14 +198,14 @@ mod tests {
         };
         let detail = app
             .clone()
-            .oneshot(req("/mbr/mbr1001/page/detail?id=fixture-a"))
+            .oneshot(req("/mbr/mbr1001/detail?id=fixture-a"))
             .await
             .unwrap();
         assert!(
             String::from_utf8_lossy(&to_bytes(detail.into_body(), 128 * 1024).await.unwrap())
-                .contains("action=\"/mbr/mbr1001/page/roles\"")
+                .contains("action=\"/mbr/mbr1001/roles\"")
         );
-        let url = "/mbr/mbr1001/page/roles?id=fixture-a";
+        let url = "/mbr/mbr1001/roles?id=fixture-a";
         let empty = app.clone().oneshot(req(url)).await.unwrap();
         assert_eq!(empty.status(), StatusCode::OK);
         assert!(

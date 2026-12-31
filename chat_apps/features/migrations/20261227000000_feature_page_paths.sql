@@ -2,8 +2,8 @@
 UPDATE uac_acl
 SET
     acl_path = CASE id
-        WHEN 'chat-admin-roles' THEN '/acl/acl1001/page/roles'
-        WHEN 'chat-admin-permissions' THEN '/acl/acl1001/page'
+        WHEN 'chat-admin-roles' THEN '/acl/acl1001/roles'
+        WHEN 'chat-admin-permissions' THEN '/acl/acl1001/index'
         ELSE acl_path
     END
   , updated_at = CURRENT_TIMESTAMP

@@ -6,7 +6,7 @@ pub(crate) mod sql_service;
 mod web_router;
 mod web_ui;
 
-const PERMISSION_PAGE: &str = "/acl/acl1001/page";
+const PERMISSION_PAGE: &str = "/acl/acl1001/index";
 #[cfg(test)]
 mod tests;
 

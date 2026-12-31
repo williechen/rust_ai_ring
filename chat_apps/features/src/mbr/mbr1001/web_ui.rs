@@ -9,10 +9,10 @@ pub(super) fn members(raw: &str, keyword: String, rows: Vec<MemberRow>) -> Respo
         StatusCode::OK,
         "會員清單",
         view! {
-            <a href="/sso/sso1002/page">"變更管理密碼"</a>
-            <a href="/acl/acl1001/page/roles">"管理角色"</a>
+            <a href="/sso/sso1002/index">"變更管理密碼"</a>
+            <a href="/acl/acl1001/roles">"管理角色"</a>
             {admin_web::logout_form(raw)}
-            <form action="/mbr/mbr1001/page" method="get">
+            <form action="/mbr/mbr1001/index" method="get">
                 <label for="admin-member-search">"帳號或顯示名稱"</label>
                 <input id="admin-member-search" name="q" value=keyword/>
                 <button type="submit">"查詢"</button>
@@ -52,8 +52,8 @@ pub(super) fn detail(raw: &str, member: super::sql_dto::MemberDetail) -> Respons
         StatusCode::OK,
         "會員詳情",
         view! {
-            <a href="/mbr/mbr1001/page">"返回會員清單"</a>
-            <form action="/mbr/mbr1001/page/roles" method="get">
+            <a href="/mbr/mbr1001/index">"返回會員清單"</a>
+            <form action="/mbr/mbr1001/roles" method="get">
                 <input type="hidden" name="id" value=member.id/>
                 <button type="submit">"查看會員角色"</button>
             </form>
@@ -76,7 +76,7 @@ pub(super) fn roles(raw: &str, (account, roles): (String, Vec<String>)) -> Respo
         StatusCode::OK,
         "會員角色",
         view! {
-            <a href="/mbr/mbr1001/page">"返回會員清單"</a>
+            <a href="/mbr/mbr1001/index">"返回會員清單"</a>
             {admin_web::logout_form(raw)}
             <p>{account}</p>
             {empty.then(|| view!{<p role="status">"尚無有效會員角色"</p>})}

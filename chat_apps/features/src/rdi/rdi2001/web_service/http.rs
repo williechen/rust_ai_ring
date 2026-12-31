@@ -31,7 +31,7 @@ pub async fn search_rooms_cancellable(
     params.append("q", query);
     params.append("labels", "true");
     params.append("category", category);
-    let url = format!("/rdi/rdi2001/list-room?{}", params.to_string());
+    let url = format!("/rdi/rdi2001/rat/list-room?{}", params.to_string());
     let text = crate::common::ui::request::text_cancellable(&url, cancellation).await?;
     let rows: Vec<serde_json::Value> = serde_json::from_str(&text).map_err(|_| "房間格式錯誤")?;
     rows.into_iter()
@@ -79,7 +79,7 @@ pub async fn room_categories_cancellable(
     cancellation: &crate::common::ui::request::Cancellation,
 ) -> Result<Vec<crate::rdi::rdi2001::web_service::list_state::CategoryItem>, String> {
     let text = crate::common::ui::request::text_cancellable(
-        "/rdi/rdi2001/list-room-category",
+        "/rdi/rdi2001/rat/list-room-category",
         cancellation,
     )
     .await?;
@@ -100,7 +100,7 @@ pub async fn popular_rooms()
     let options = web_sys::RequestInit::new();
     options.set_cache(web_sys::RequestCache::NoStore);
     let value = JsFuture::from(
-        window.fetch_with_str_and_init("/rdi/rdi2001/list-room?popular=true", &options),
+        window.fetch_with_str_and_init("/rdi/rdi2001/rat/list-room?popular=true", &options),
     )
     .await
     .map_err(|_| "熱門聊天室讀取失敗")?;

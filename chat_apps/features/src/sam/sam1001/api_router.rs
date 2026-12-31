@@ -32,7 +32,7 @@ pub(super) async fn list(
     headers: HeaderMap,
 ) -> Response {
     let Some(raw) = admin_web::token(&headers) else {
-        return admin_web::redirect("/sso/sso1001/page");
+        return admin_web::redirect("/sso/sso1001/index");
     };
     let digest = shared::auth::token_digest(&raw);
     match super::api_service::list_roles(
@@ -42,8 +42,8 @@ pub(super) async fn list(
     )
     .await
     {
-        Ok(super::sql_mapper::Roles::SignedOut) => admin_web::redirect("/sso/sso1001/page"),
-        Ok(super::sql_mapper::Roles::PasswordRequired) => admin_web::redirect("/sso/sso1002/page"),
+        Ok(super::sql_mapper::Roles::SignedOut) => admin_web::redirect("/sso/sso1001/index"),
+        Ok(super::sql_mapper::Roles::PasswordRequired) => admin_web::redirect("/sso/sso1002/index"),
         Ok(super::sql_mapper::Roles::Forbidden) => {
             admin_web::notice(StatusCode::FORBIDDEN, "無權讀取管理角色")
         }
@@ -78,7 +78,7 @@ pub(super) async fn rename(
         return admin_web::notice(StatusCode::FORBIDDEN, "無法確認改名要求來源");
     }
     let Some(raw) = admin_web::token(&headers) else {
-        return admin_web::redirect("/sso/sso1001/page");
+        return admin_web::redirect("/sso/sso1001/index");
     };
     if !admin_web::csrf_valid(&admin_web::csrf("rename-role", &raw), &form.csrf) {
         return admin_web::notice(StatusCode::FORBIDDEN, "無法確認改名要求");
@@ -122,7 +122,7 @@ pub(super) async fn create(
         return admin_web::notice(StatusCode::FORBIDDEN, "無法確認建立要求來源");
     }
     let Some(raw) = admin_web::token(&headers) else {
-        return admin_web::redirect("/sso/sso1001/page");
+        return admin_web::redirect("/sso/sso1001/index");
     };
     if !admin_web::csrf_valid(&admin_web::csrf("create-role", &raw), &form.csrf) {
         return admin_web::notice(StatusCode::FORBIDDEN, "無法確認建立要求");
@@ -135,17 +135,14 @@ pub(super) async fn create(
     )
     .await
     {
-        Ok(super::sql_mapper::CreateRole::Created) => {
-            telemetry::business_event("chat", "admin_role_create", "created");
-            admin_web::redirect("/acl/acl1001/page/roles")
-        }
+        Ok(super::sql_mapper::RenameRole::SignedOut) => admin_web::redirect("/sso/sso1001/index"),
         Ok(super::sql_mapper::CreateRole::Duplicate) => {
             admin_web::notice(StatusCode::CONFLICT, "角色名稱已存在")
         }
         Ok(super::sql_mapper::CreateRole::Invalid) => {
             admin_web::notice(StatusCode::BAD_REQUEST, "角色名稱無效")
         }
-        Ok(super::sql_mapper::CreateRole::SignedOut) => admin_web::redirect("/sso/sso1001/page"),
+        Ok(super::sql_mapper::CreateRole::SignedOut) => admin_web::redirect("/sso/sso1001/index"),
         Ok(super::sql_mapper::CreateRole::Forbidden) => {
             admin_web::notice(StatusCode::FORBIDDEN, "無權建立管理角色")
         }

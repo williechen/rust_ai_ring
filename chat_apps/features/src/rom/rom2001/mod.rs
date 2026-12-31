@@ -9,8 +9,8 @@ pub mod web_service;
 pub mod web_ui;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn routes(db: sqlx::SqlitePool, state: crate::config::state::AppState) -> axum::Router {
-    use axum::routing::{get, post};
+pub(crate) fn routes(db: sqlx::SqlitePool) -> axum::Router {
+    use axum::routing::post;
     let create_state = crate::config::composition::room_create_http_state(db.clone());
     let owned = api_router::owned_rooms::routes(
         db.clone(),
@@ -22,10 +22,8 @@ pub(crate) fn routes(db: sqlx::SqlitePool, state: crate::config::state::AppState
         ),
     );
     axum::Router::new()
-        .route("/create-room", get(crate::common::web::ssr::app_handler))
-        .with_state(state)
         .route(
-            "/create-room/api",
+            "/rat/create-room/api",
             post(api_router::create::create_room_api).with_state(create_state.clone()),
         )
         .merge(api_router::create::routes(create_state))

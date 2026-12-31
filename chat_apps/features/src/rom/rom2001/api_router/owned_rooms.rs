@@ -30,7 +30,7 @@ pub fn routes(
     password: Arc<dyn PasswordStatus>,
 ) -> Router {
     Router::new()
-        .route("/page/owned-rooms", get(page))
+        .route("/owned-rooms", get(page))
         .route_layer(axum::middleware::from_fn(reject_target_query))
         .with_state(OwnedRoomsState {
             pool,

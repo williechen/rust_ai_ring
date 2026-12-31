@@ -4,7 +4,7 @@ use wasm_bindgen_futures::JsFuture;
 /// 只由已登入會員的受保護能力端點讀取登出 CSRF，不從 Cookie 推算。
 pub async fn logout_csrf() -> Result<String, String> {
     let window = web_sys::window().ok_or("無法取得瀏覽器")?;
-    let value = JsFuture::from(window.fetch_with_str("/mbr/mbr2002/read-capabilities"))
+    let value = JsFuture::from(window.fetch_with_str("/mbr/mbr2002/rat/read-capabilities"))
         .await
         .map_err(|_| "無法取得登出權杖")?;
     let response: web_sys::Response = value.dyn_into().map_err(|_| "登出權杖回應無效")?;

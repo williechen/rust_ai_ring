@@ -28,13 +28,13 @@ pub(super) async fn list(
     headers: HeaderMap,
 ) -> Response {
     let Some(raw) = admin_web::token(&headers) else {
-        return admin_web::redirect("/sso/sso1001/page");
+        return admin_web::redirect("/sso/sso1001/index");
     };
     let digest = shared::auth::token_digest(&raw);
     let keyword = query.q.trim();
     match super::api_service::list(store.as_ref(), &digest, policy.idle_seconds, keyword).await {
-        Ok(ReadCatalog::SignedOut) => admin_web::redirect("/sso/sso1001/page"),
-        Ok(ReadCatalog::PasswordRequired) => admin_web::redirect("/sso/sso1002/page"),
+        Ok(ReadCatalog::SignedOut) => admin_web::redirect("/sso/sso1001/index"),
+        Ok(ReadCatalog::PasswordRequired) => admin_web::redirect("/sso/sso1002/index"),
         Ok(ReadCatalog::Denied) => admin_web::notice(StatusCode::FORBIDDEN, "無權讀取權限定義"),
         Ok(ReadCatalog::Visible { rows, idle }) => {
             let mut result = super::web_ui::catalog(&raw, rows, keyword);
@@ -51,14 +51,14 @@ pub(super) async fn role_grants(
     headers: HeaderMap,
 ) -> Response {
     let Some(raw) = admin_web::token(&headers) else {
-        return admin_web::redirect("/sso/sso1001/page");
+        return admin_web::redirect("/sso/sso1001/index");
     };
     let digest = shared::auth::token_digest(&raw);
     match super::api_service::role_grants(store.as_ref(), &digest, &query.role, policy.idle_seconds)
         .await
     {
-        Ok(ReadRoleGrants::SignedOut) => admin_web::redirect("/sso/sso1001/page"),
-        Ok(ReadRoleGrants::PasswordRequired) => admin_web::redirect("/sso/sso1002/page"),
+        Ok(ReadRoleGrants::SignedOut) => admin_web::redirect("/sso/sso1001/index"),
+        Ok(ReadRoleGrants::PasswordRequired) => admin_web::redirect("/sso/sso1002/index"),
         Ok(ReadRoleGrants::Denied) => admin_web::notice(StatusCode::FORBIDDEN, "無權讀取角色授權"),
         Ok(ReadRoleGrants::Missing) => admin_web::notice(StatusCode::NOT_FOUND, "找不到角色"),
         Ok(ReadRoleGrants::Visible { role, rows, idle }) => {
@@ -78,7 +78,7 @@ pub(super) async fn role_members(
 ) -> Response {
     use super::sql_mapper::ReadRoleMembers;
     let Some(raw) = admin_web::token(&headers) else {
-        return admin_web::redirect("/sso/sso1001/page");
+        return admin_web::redirect("/sso/sso1001/index");
     };
     let digest = shared::auth::token_digest(&raw);
     match super::api_service::role_members(
@@ -89,8 +89,8 @@ pub(super) async fn role_members(
     )
     .await
     {
-        Ok(ReadRoleMembers::SignedOut) => admin_web::redirect("/sso/sso1001/page"),
-        Ok(ReadRoleMembers::PasswordRequired) => admin_web::redirect("/sso/sso1002/page"),
+        Ok(ReadRoleMembers::SignedOut) => admin_web::redirect("/sso/sso1001/index"),
+        Ok(ReadRoleMembers::PasswordRequired) => admin_web::redirect("/sso/sso1002/index"),
         Ok(ReadRoleMembers::Denied) => admin_web::notice(StatusCode::FORBIDDEN, "無權讀取角色成員"),
         Ok(ReadRoleMembers::Missing) => admin_web::notice(StatusCode::NOT_FOUND, "找不到角色"),
         Ok(ReadRoleMembers::Visible {

@@ -8,11 +8,11 @@ pub mod web_ui;
 pub(crate) fn routes(state: crate::config::state::AppState) -> axum::Router {
     use axum::routing::get;
     axum::Router::new()
-        .route("/list-room", get(api_router::directory::list_rooms))
+        .route("/rat/list-room", get(api_router::directory::list_rooms))
         .route(
-            "/list-room-category",
+            "/rat/list-room-category",
             get(api_router::directory::room_categories),
         )
-        .route("/page", get(crate::common::web::ssr::app_handler))
+        .route("/index", get(crate::common::web::ssr::app_handler))
         .with_state(state)
 }

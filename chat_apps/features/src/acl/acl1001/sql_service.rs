@@ -38,7 +38,7 @@ impl SqlitePermissionCatalog {
         if identity.restricted {
             return Ok(ReadRoleMembers::PasswordRequired);
         }
-        if !admin_access::allows(&mut tx, &identity.id, "/acl/acl1001/page/roles", "read").await?
+        if !admin_access::allows(&mut tx, &identity.id, "/acl/acl1001/roles", "read").await?
             || !may_read_role_members(&mut tx, &identity.id).await?
         {
             return Ok(ReadRoleMembers::Denied);
@@ -81,7 +81,7 @@ impl SqlitePermissionCatalog {
         if identity.restricted {
             return Ok(ReadRoleGrants::PasswordRequired);
         }
-        if !admin_access::allows(&mut tx, &identity.id, "/acl/acl1001/page/roles", "read").await?
+        if !admin_access::allows(&mut tx, &identity.id, "/acl/acl1001/roles", "read").await?
             || !admin_access::allows(&mut tx, &identity.id, super::PERMISSION_PAGE, "read").await?
         {
             return Ok(ReadRoleGrants::Denied);
@@ -110,7 +110,7 @@ pub(crate) async fn may_read_role_members(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     user: &str,
 ) -> Result<bool, sqlx::Error> {
-    admin_access::allows(tx, user, "/mbr/mbr1001/page", "read").await
+    admin_access::allows(tx, user, "/mbr/mbr1001/index", "read").await
 }
 
 #[async_trait]

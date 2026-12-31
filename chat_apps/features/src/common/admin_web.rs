@@ -120,13 +120,13 @@ pub(crate) fn notice(status: StatusCode, title: &'static str) -> Response {
     page(
         status,
         title,
-        view! { <a href="/sso/sso1001/page">"管理登入"</a> },
+        view! { <a href="/sso/sso1001/index">"管理登入"</a> },
     )
 }
 
 pub(crate) fn logout_form(raw: &str) -> impl IntoView {
     view! {
-        <form method="post" action="/sso/sso1001/delete-session">
+         <form method="post" action="/sso/sso1001/rat/delete-session">
             <input type="hidden" name="csrf" value=csrf("logout",raw)/>
             <button type="submit">"管理端登出"</button>
         </form>

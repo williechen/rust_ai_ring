@@ -3,7 +3,7 @@ use axum::{Router, routing::get};
 
 pub(super) fn routes() -> Router<CatalogState> {
     Router::new()
-        .route("/page", get(list))
-        .route("/page/role-permissions", get(role_grants))
-        .route("/page/role-members", get(role_members))
+        .route("/index", get(list))
+        .route("/role-permissions", get(role_grants))
+        .route("/role-members", get(role_members))
 }

@@ -31,7 +31,7 @@ async fn acl1001_integration_006_admin_reads_permission_catalog_and_revocation_i
         super::routes(pool.clone(), AdminPolicy::load().unwrap()),
     );
     let entry = || {
-        Request::get("/acl/acl1001/page/roles")
+        Request::get("/acl/acl1001/roles")
             .header("cookie", format!("chat_admin_session={raw}"))
             .body(Body::empty())
             .unwrap()
@@ -45,20 +45,20 @@ async fn acl1001_integration_006_admin_reads_permission_catalog_and_revocation_i
             .to_vec(),
     )
     .unwrap();
-    assert!(listed.contains("href=\"/acl/acl1001/page\""));
+    assert!(listed.contains("href=\"/acl/acl1001/index\""));
     let guest = app
         .clone()
         .oneshot(
-            Request::get("/acl/acl1001/page")
+            Request::get("/acl/acl1001/index")
                 .body(Body::empty())
                 .unwrap(),
         )
         .await
         .unwrap();
     assert_eq!(guest.status(), StatusCode::SEE_OTHER);
-    assert_eq!(guest.headers()[header::LOCATION], "/sso/sso1001/page");
+    assert_eq!(guest.headers()[header::LOCATION], "/sso/sso1001/index");
     let request = || {
-        Request::get("/acl/acl1001/page")
+        Request::get("/acl/acl1001/index")
             .header("cookie", format!("chat_admin_session={raw}"))
             .body(Body::empty())
             .unwrap()
@@ -72,7 +72,7 @@ async fn acl1001_integration_006_admin_reads_permission_catalog_and_revocation_i
     let filtered = app
         .clone()
         .oneshot(
-            Request::get("/acl/acl1001/page?q=%2FACL%2FACL1001%2FPAGE%2FROLES")
+            Request::get("/acl/acl1001/index?q=%2FACL%2FACL1001%2FROLES")
                 .header("cookie", format!("chat_admin_session={raw}"))
                 .body(Body::empty())
                 .unwrap(),
@@ -82,9 +82,9 @@ async fn acl1001_integration_006_admin_reads_permission_catalog_and_revocation_i
     assert_eq!(filtered.status(), StatusCode::OK);
     let filtered = to_bytes(filtered.into_body(), 128 * 1024).await.unwrap();
     let filtered = String::from_utf8_lossy(&filtered);
-    assert!(filtered.contains("<td>/acl/acl1001/page/roles</td>"));
+    assert!(filtered.contains("<td>/acl/acl1001/roles</td>"));
     assert!(!filtered.contains("查詢管理角色"));
-    assert!(!filtered.contains("<td>/acl/acl1001/page</td>"));
+    assert!(!filtered.contains("<td>/acl/acl1001/index</td>"));
     sqlx::query("DELETE FROM uac_role_acl WHERE role_id='chat-admin' AND acl_id='chat-admin-permissions-read'")
         .execute(&pool).await.unwrap();
     let listed = app.clone().oneshot(entry()).await.unwrap();
@@ -95,10 +95,10 @@ async fn acl1001_integration_006_admin_reads_permission_catalog_and_revocation_i
             .to_vec(),
     )
     .unwrap();
-    assert!(!listed.contains("href=\"/acl/acl1001/page\""));
+    assert!(!listed.contains("href=\"/acl/acl1001/index\""));
     let refused = app
         .oneshot(
-            Request::get("/acl/acl1001/page?q=%2FADMIN%2FROLES")
+            Request::get("/acl/acl1001/index?q=%2FADMIN%2FROLES")
                 .header("cookie", format!("chat_admin_session={raw}"))
                 .body(Body::empty())
                 .unwrap(),
@@ -139,7 +139,7 @@ async fn acl1001_integration_007_admin_reads_role_permission_grants(pool: sqlx::
         super::routes(pool.clone(), AdminPolicy::load().unwrap()),
     );
     let request = || {
-        Request::get("/acl/acl1001/page/role-permissions?role=%E7%AE%A1%E7%90%86%E5%93%A1")
+        Request::get("/acl/acl1001/role-permissions?role=%E7%AE%A1%E7%90%86%E5%93%A1")
             .header("cookie", format!("chat_admin_session={raw}"))
             .body(Body::empty())
             .unwrap()
@@ -147,7 +147,7 @@ async fn acl1001_integration_007_admin_reads_role_permission_grants(pool: sqlx::
     let roles = app
         .clone()
         .oneshot(
-            Request::get("/acl/acl1001/page/roles")
+            Request::get("/acl/acl1001/roles")
                 .header("cookie", format!("chat_admin_session={raw}"))
                 .body(Body::empty())
                 .unwrap(),
@@ -157,12 +157,12 @@ async fn acl1001_integration_007_admin_reads_role_permission_grants(pool: sqlx::
     assert_eq!(roles.status(), StatusCode::OK);
     assert!(
         String::from_utf8_lossy(&to_bytes(roles.into_body(), 128 * 1024).await.unwrap())
-            .contains("action=\"/acl/acl1001/page/role-permissions\"")
+            .contains("action=\"/acl/acl1001/role-permissions\"")
     );
     assert_eq!(
         app.clone()
             .oneshot(
-                Request::get("/acl/acl1001/page/role-permissions?role=%E7%AE%A1%E7%90%86%E5%93%A1")
+                Request::get("/acl/acl1001/role-permissions?role=%E7%AE%A1%E7%90%86%E5%93%A1")
                     .body(Body::empty())
                     .unwrap()
             )
@@ -180,7 +180,7 @@ async fn acl1001_integration_007_admin_reads_role_permission_grants(pool: sqlx::
     assert_eq!(
         app.clone()
             .oneshot(
-                Request::get("/acl/acl1001/page/role-permissions?role=missing")
+                Request::get("/acl/acl1001/role-permissions?role=missing")
                     .header("cookie", format!("chat_admin_session={raw}"))
                     .body(Body::empty())
                     .unwrap()
@@ -197,7 +197,7 @@ async fn acl1001_integration_007_admin_reads_role_permission_grants(pool: sqlx::
     assert!(!refused.headers().contains_key(header::SET_COOKIE));
     assert_eq!(
         app.oneshot(
-            Request::get("/acl/acl1001/page/role-permissions?role=missing")
+            Request::get("/acl/acl1001/role-permissions?role=missing")
                 .header("cookie", format!("chat_admin_session={raw}"))
                 .body(Body::empty())
                 .unwrap()
@@ -241,12 +241,12 @@ async fn acl1001_integration_009_reads_only_selected_role_members(pool: sqlx::Sq
     };
     let list = app
         .clone()
-        .oneshot(request("/acl/acl1001/page/roles"))
+        .oneshot(request("/acl/acl1001/roles"))
         .await
         .unwrap();
     let html = to_bytes(list.into_body(), 128 * 1024).await.unwrap();
-    assert!(String::from_utf8_lossy(&html).contains("action=\"/acl/acl1001/page/role-members\""));
-    let roster = "/acl/acl1001/page/role-members?role=chat-admin";
+    assert!(String::from_utf8_lossy(&html).contains("action=\"/acl/acl1001/role-members\""));
+    let roster = "/acl/acl1001/role-members?role=chat-admin";
     let anonymous = app
         .clone()
         .oneshot(Request::get(roster).body(Body::empty()).unwrap())
@@ -261,7 +261,7 @@ async fn acl1001_integration_009_reads_only_selected_role_members(pool: sqlx::Sq
     assert!(!html.contains("admin@localhost.invalid"));
     let empty = app
         .clone()
-        .oneshot(request("/acl/acl1001/page/role-members?role=empty-role"))
+        .oneshot(request("/acl/acl1001/role-members?role=empty-role"))
         .await
         .unwrap();
     assert_eq!(empty.status(), StatusCode::OK);
@@ -271,7 +271,7 @@ async fn acl1001_integration_009_reads_only_selected_role_members(pool: sqlx::Sq
     assert!(!html.contains("<li>admin</li>"));
     assert_eq!(
         app.clone()
-            .oneshot(request("/acl/acl1001/page/role-members?role=missing"))
+            .oneshot(request("/acl/acl1001/role-members?role=missing"))
             .await
             .unwrap()
             .status(),

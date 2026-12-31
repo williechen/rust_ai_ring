@@ -618,7 +618,7 @@ fn ChangePasswordView(
             </head>
             <body><ManagementShell pages logout_csrf>
                 <h1>{heading}</h1>
-                 {if can_update { view! {  {if can_update { view! { <form method="post" action="/sso/sso1002/rat/update-password">
+                {if can_update { view! { <form method="post" action="/sso/sso1002/rat/update-password">
                     <input type="hidden" name="csrf" value=csrf/>
                     <p>
                         <label for="change-current">"目前密碼"</label>

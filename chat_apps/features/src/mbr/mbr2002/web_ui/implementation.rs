@@ -32,10 +32,10 @@ fn AccountView(
                     <p role="status">{message}</p>
                     {room_id.map(|id| view! {
                         <p>
-                           <a href=format!("/msg/msg2001/page/{id}")>"進入剛建立的房間"</a>
+                            <a href=format!("/msg/msg2001/room/{id}")>"進入剛建立的房間"</a>
                         </p>
                     })}
-                    <form method="post" action="/rom/rom2001/create-room">
+                     <form method="post" action="/rom/rom2001/rat/create-room">
                         <h2>"建立聊天室"</h2>
                         <input type="hidden" name="csrf" value=create_csrf/>
                         <label for="room-name">"聊天室名稱"</label>
@@ -53,11 +53,11 @@ fn AccountView(
                         </select>
                         <button type="submit">"建立聊天室"</button>
                     </form>
-                    <form method="post" action="/sso/sso2001/delete-session">
+                    <form method="post" action="/sso/sso2001/rat/delete-session">
                         <input type="hidden" name="csrf" value=logout_csrf/>
                         <button type="submit">"登出"</button>
                     </form>
-                    <a href="/rdi/rdi2001/page">"回公開房間清單"</a>
+                    <a href="/rdi/rdi2001/index">"回公開房間清單"</a>
                 </main>
             </body>
         </html>
@@ -114,7 +114,7 @@ fn ProfileView(csrf: String, name: String, email: String, message: String) -> im
                  <main class="account-workspace">
                     <h1>"修改本人資料"</h1>
                      <p role="alert">{message}</p>
-                    <form class="profile-form" method="post" action="/mbr/mbr2002/update-profile">
+                    <form class="profile-form" method="post" action="/mbr/mbr2002/rat/update-profile">
                         <input type="hidden" name="csrf" value=csrf/>
                         <label for="profile-display-name">
                             "顯示名稱"
@@ -128,7 +128,7 @@ fn ProfileView(csrf: String, name: String, email: String, message: String) -> im
                         </label>
                         <button type="submit">"儲存本人資料"</button>
                     </form>
-                    <a href="/mbr/mbr2002/page">"取消並返回個人管理"</a>
+                    <a href="/mbr/mbr2002/index">"取消並返回個人管理"</a>
                 </main>
             </body>
         </html>

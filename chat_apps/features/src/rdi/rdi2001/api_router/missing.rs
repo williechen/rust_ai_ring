@@ -15,7 +15,12 @@ use leptos::prelude::*;
 /// 不回顯查詢字串、不自動重新導向，也不將機器介面錯誤轉成成功網頁。
 pub(crate) async fn missing_page(uri: Uri) -> Response {
     let path = uri.path();
-    if path == "/api" || path.starts_with("/api/") || path == "/ws" || path.starts_with("/ws/") {
+    if path.split('/').nth(3) == Some("rat")
+        || path == "/api"
+        || path.starts_with("/api/")
+        || path == "/ws"
+        || path.starts_with("/ws/")
+    {
         return StatusCode::NOT_FOUND.into_response();
     }
     let html = format!(
