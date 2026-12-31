@@ -13,14 +13,14 @@ use axum::{
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-const PATH: &str = "/sdm/sdm1001/page";
-const REGISTER: &str = "/sdm/sdm1001/register-source";
+const PATH: &str = "/sdm/sdm1001/index";
+const REGISTER: &str = "/sdm/sdm1001/rat/register-source";
 const PASSWORD: &str = "fixture-source-password";
 
 async fn login(app: &Router, actor: &str) -> String {
     let r = send(
         app.clone(),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some(&format!("username={actor}&password={PASSWORD}")),
         None,
     )
@@ -41,9 +41,9 @@ async fn setup(pool: &PgPool, app: &Router) -> (String, String) {
 }
 
 async fn second_user(pool: &PgPool, app: &Router, cookie: &str) -> (String, String) {
-    let page = body_text(send(app.clone(), "/usr/usr1001/page", None, Some(cookie)).await).await;
-    let csrf = form_csrf(&page, "/usr/usr1001/create-account");
-    let r = send(app.clone(), "/usr/usr1001/create-account", Some(&format!("username=secondary&password={PASSWORD}&email=secondary%40example.test&chat=on&csrf={csrf}")), Some(cookie)).await;
+    let page = body_text(send(app.clone(), "/usr/usr1001/index", None, Some(cookie)).await).await;
+    let csrf = form_csrf(&page, "/usr/usr1001/rat/create-account");
+    let r = send(app.clone(), "/usr/usr1001/rat/create-account", Some(&format!("username=secondary&password={PASSWORD}&email=secondary%40example.test&chat=on&csrf={csrf}")), Some(cookie)).await;
     let secondary: String = sqlx::query_scalar(
         "UPDATE uac_user SET is_init_pd=FALSE WHERE user_acnt='secondary' RETURNING id",
     )
@@ -260,7 +260,7 @@ async fn sdm1001_integration_002_failed_audit_rolls_back_and_registration_never_
 
     async fn ingest(app: &Router, source: &str, auth: Option<&str>, admin: &str) -> StatusCode {
         let body = serde_json::json!({"source_app":source, "event_id":uuid::Uuid::new_v4(), "schema_version":1, "event_type":"source.registration"});
-        let mut req = Request::post("/evi/evi1001/create-event")
+        let mut req = Request::post("/evi/evi1001/rat/create-event")
             .header(header::COOKIE, admin)
             .header(header::CONTENT_TYPE, "application/json");
         if let Some(auth) = auth {

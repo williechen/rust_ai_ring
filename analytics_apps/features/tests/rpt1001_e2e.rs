@@ -33,13 +33,13 @@ async fn rpt1001_e2e_001_invalid_dates_can_be_corrected_without_losing_fuzzy_fil
     let login = |pass: &str| {
         b.fill("[name=username]", "admin");
         b.fill("[name=password]", pass);
-        b.click("form[action='/sso/sso1001/page'] button[type=submit]");
+        b.click("form[action='/sso/sso1001/index'] button[type=submit]");
     };
-    b.go("http://127.0.0.1:3100/sso/sso1001/page");
+    b.go("http://127.0.0.1:3100/sso/sso1001/index");
     login("admin");
     b.until(
         "首次改密碼",
-        "return location.pathname==='/sso/sso1002/page';",
+        "return location.pathname==='/sso/sso1002/index';",
     );
     for (name, value) in [
         ("current_password", "admin"),
@@ -48,23 +48,23 @@ async fn rpt1001_e2e_001_invalid_dates_can_be_corrected_without_losing_fuzzy_fil
         ("email", "sso1001@example.test"),
     ] {
         b.fill(
-            &format!("form[action='/sso/sso1002/page'] [name={name}]"),
+            &format!("form[action='/sso/sso1002/index'] [name={name}]"),
             value,
         );
     }
-    b.click("form[action='/sso/sso1002/page'] button[type=submit]");
+    b.click("form[action='/sso/sso1002/index'] button[type=submit]");
     b.until(
         "改密後登入",
-        "return location.pathname==='/sso/sso1001/page';",
+        "return location.pathname==='/sso/sso1001/index';",
     );
     login("Synthetic-return-sso1001");
     b.until(
         "報表入口",
-        "return location.pathname==='/rpt/rpt1001/page';",
+        "return location.pathname==='/rpt/rpt1001/index';",
     );
 
     sqlx::query("INSERT INTO product_events(source_app,event_id,schema_version,event_type,occurred_at) VALUES('desktop_pet',$1,1,'pet.sleep.started','2026-11-25T00:00:00Z')").bind(uuid::Uuid::new_v4().to_string()).execute(&pool).await.unwrap();
-    b.go("http://127.0.0.1:3100/rpt/rpt1001/page?source=desktop_pet&event_type=SLEEP&page_size=25&start=2026-11-20&end=2026-11-01");
+    b.go("http://127.0.0.1:3100/rpt/rpt1001/index?source=desktop_pet&event_type=SLEEP&page_size=25&start=2026-11-20&end=2026-11-01");
     b.until(
         "錯誤頁可直接修正",
         "return !!document.querySelector('form[aria-label=\"修正日期查詢\"]');",
@@ -95,7 +95,7 @@ async fn rpt1001_e2e_001_invalid_dates_can_be_corrected_without_losing_fuzzy_fil
         .as_bool()
         .unwrap()
     );
-    b.go("http://127.0.0.1:3100/rpt/rpt1001/page?source=desktop_pet&event_type=%E6%B8%AC%E8%A9%A6%20%25_%26&page_size=25&start=2026-11-20&end=2026-11-01");
+    b.go("http://127.0.0.1:3100/rpt/rpt1001/index?source=desktop_pet&event_type=%E6%B8%AC%E8%A9%A6%20%25_%26&page_size=25&start=2026-11-20&end=2026-11-01");
     b.until(
         "保留字面查詢",
         "return !!document.querySelector('form[aria-label=\"修正日期查詢\"]');",
@@ -144,13 +144,13 @@ async fn rpt1001_e2e_002_forbidden_source_returns_to_authorized_report_without_l
     let login = |pass: &str| {
         b.fill("[name=username]", "admin");
         b.fill("[name=password]", pass);
-        b.click("form[action='/sso/sso1001/page'] button[type=submit]");
+        b.click("form[action='/sso/sso1001/index'] button[type=submit]");
     };
-    b.go("http://127.0.0.1:3100/sso/sso1001/page");
+    b.go("http://127.0.0.1:3100/sso/sso1001/index");
     login("admin");
     b.until(
         "首次改密碼",
-        "return location.pathname==='/sso/sso1002/page';",
+        "return location.pathname==='/sso/sso1002/index';",
     );
     for (name, value) in [
         ("current_password", "admin"),
@@ -159,19 +159,19 @@ async fn rpt1001_e2e_002_forbidden_source_returns_to_authorized_report_without_l
         ("email", "sso1001@example.test"),
     ] {
         b.fill(
-            &format!("form[action='/sso/sso1002/page'] [name={name}]"),
+            &format!("form[action='/sso/sso1002/index'] [name={name}]"),
             value,
         );
     }
-    b.click("form[action='/sso/sso1002/page'] button[type=submit]");
+    b.click("form[action='/sso/sso1002/index'] button[type=submit]");
     b.until(
         "改密後登入",
-        "return location.pathname==='/sso/sso1001/page';",
+        "return location.pathname==='/sso/sso1001/index';",
     );
     login("Synthetic-return-sso1001");
     b.until(
         "報表入口",
-        "return location.pathname==='/rpt/rpt1001/page';",
+        "return location.pathname==='/rpt/rpt1001/index';",
     );
 
     sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) SELECT id,'analytics-chat-read','deny',now() FROM uac_user WHERE lower(user_acnt)='admin'").execute(&pool).await.unwrap();
@@ -188,7 +188,7 @@ async fn rpt1001_e2e_002_forbidden_source_returns_to_authorized_report_without_l
     let chat = payload("web_chat", event_ids[1], "private.chat.event");
     let ingest = |token: Option<&str>, event: &serde_json::Value| {
         b.call("POST", "/execute/async", json!({
-             "script": "const done=arguments[arguments.length-1];const [token,event]=arguments;const headers={'Content-Type':'application/json'};if(token)headers.Authorization='Bearer '+token;fetch('/evi/evi1001/create-event',{method:'POST',headers,body:JSON.stringify(event)}).then(r=>done(r.status),e=>done(String(e)));",
+             "script": "const done=arguments[arguments.length-1];const [token,event]=arguments;const headers={'Content-Type':'application/json'};if(token)headers.Authorization='Bearer '+token;fetch('/evi/evi1001/rat/create-event',{method:'POST',headers,body:JSON.stringify(event)}).then(r=>done(r.status),e=>done(String(e)));",
              "args": [token,event]
         })).unwrap()
     };
@@ -223,10 +223,10 @@ async fn rpt1001_e2e_002_forbidden_source_returns_to_authorized_report_without_l
             ),
         ],
     );
-    b.go("http://127.0.0.1:3100/rpt/rpt1001/page?source=web_chat");
+    b.go("http://127.0.0.1:3100/rpt/rpt1001/index?source=web_chat");
     b.until(
         "無權限頁可恢復",
-        "return !!document.querySelector('a[href=\"/rpt/rpt1001/page\"]');",
+        "return !!document.querySelector('a[href=\"/rpt/rpt1001/index\"]');",
     );
     assert_eq!(
         b.read("return document.title;", json!([])),
@@ -242,10 +242,10 @@ async fn rpt1001_e2e_002_forbidden_source_returns_to_authorized_report_without_l
     b.call("POST", "/timeouts", json!({"script":15000}))
         .unwrap();
     // 瀏覽器非同步腳本只傳送請求；授權判斷及資料讀寫仍經過真正的伺服器與 PostgreSQL。
-    let denied=b.call("POST","/execute/async",json!({"script":"const done=arguments[arguments.length-1];Promise.all(['/rpt/rpt1001/page?source=web_chat','/rpt/rpt1001/read-summary/web_chat','/rpt/rpt1001/export-summary/web_chat'].map(url=>fetch(url).then(async r=>[r.status,(await r.text()).includes('private.chat.event')]))).then(done);","args":[]})).unwrap();
+    let denied=b.call("POST","/execute/async",json!({"script":"const done=arguments[arguments.length-1];Promise.all(['/rpt/rpt1001/index?source=web_chat','/rpt/rpt1001/rat/read-summary/web_chat','/rpt/rpt1001/rat/export-summary/web_chat'].map(url=>fetch(url).then(async r=>[r.status,(await r.text()).includes('private.chat.event')]))).then(done);","args":[]})).unwrap();
     assert_eq!(denied, json!([[403, false], [403, false], [403, false]]));
     b.save("無來源權限");
-    b.click("a[href='/rpt/rpt1001/page']");
+    b.click("a[href='/rpt/rpt1001/index']");
     b.until(
         "返回已授權來源",
         "return !!document.querySelector('select[name=source]');",
@@ -297,7 +297,7 @@ async fn rpt1001_e2e_002_forbidden_source_returns_to_authorized_report_without_l
         "重啟後只讀回原事件和原識別碼"
     );
     let _server = start("server-restarted.log");
-    b.go("http://127.0.0.1:3100/rpt/rpt1001/page?source=desktop_pet");
+    b.go("http://127.0.0.1:3100/rpt/rpt1001/index?source=desktop_pet");
     b.until("重啟後報表讀回授權事件", "return document.querySelector('select[name=source]')?.value==='desktop_pet'&&document.body.textContent.includes('1 筆已提交事件');");
     assert_eq!(
         b.read(
@@ -310,7 +310,7 @@ async fn rpt1001_e2e_002_forbidden_source_returns_to_authorized_report_without_l
 
     // 移除最後一個來源授權後，不得形成返回迴圈或洩漏資料。
     sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) SELECT id,'analytics-pet-read','deny',now() FROM uac_user WHERE lower(user_acnt)='admin'").execute(&pool).await.unwrap();
-    b.go("http://127.0.0.1:3100/rpt/rpt1001/page");
+    b.go("http://127.0.0.1:3100/rpt/rpt1001/index");
     b.until("所有來源未授權明示","return document.title==='無法檢視此來源'&&document.body.textContent.includes('請聯絡管理員');");
     b.save("全部未授權");
 }
@@ -339,13 +339,13 @@ async fn rpt1001_e2e_003_invalid_pagination_is_correctable_with_fuzzy_date_conte
     let login = |pass: &str| {
         b.fill("[name=username]", "admin");
         b.fill("[name=password]", pass);
-        b.click("form[action='/sso/sso1001/page'] button[type=submit]");
+        b.click("form[action='/sso/sso1001/index'] button[type=submit]");
     };
-    b.go("http://127.0.0.1:3100/sso/sso1001/page");
+    b.go("http://127.0.0.1:3100/sso/sso1001/index");
     login("admin");
     b.until(
         "首次改密碼",
-        "return location.pathname==='/sso/sso1002/page';",
+        "return location.pathname==='/sso/sso1002/index';",
     );
     for (name, value) in [
         ("current_password", "admin"),
@@ -354,23 +354,23 @@ async fn rpt1001_e2e_003_invalid_pagination_is_correctable_with_fuzzy_date_conte
         ("email", "sso1001@example.test"),
     ] {
         b.fill(
-            &format!("form[action='/sso/sso1002/page'] [name={name}]"),
+            &format!("form[action='/sso/sso1002/index'] [name={name}]"),
             value,
         );
     }
-    b.click("form[action='/sso/sso1002/page'] button[type=submit]");
+    b.click("form[action='/sso/sso1002/index'] button[type=submit]");
     b.until(
         "改密後登入",
-        "return location.pathname==='/sso/sso1001/page';",
+        "return location.pathname==='/sso/sso1001/index';",
     );
     login("Synthetic-return-sso1001");
     b.until(
         "報表入口",
-        "return location.pathname==='/rpt/rpt1001/page';",
+        "return location.pathname==='/rpt/rpt1001/index';",
     );
 
     sqlx::query("INSERT INTO product_events(source_app,event_id,schema_version,event_type,occurred_at) VALUES('desktop_pet',$1,1,'pet.sleep.started','2026-11-27T00:00:00Z')").bind(uuid::Uuid::new_v4().to_string()).execute(&pool).await.unwrap();
-    b.go("http://127.0.0.1:3100/rpt/rpt1001/page?source=desktop_pet&event_type=SLEEP&page=0&page_size=25&start=2026-11-20&end=");
+    b.go("http://127.0.0.1:3100/rpt/rpt1001/index?source=desktop_pet&event_type=SLEEP&page=0&page_size=25&start=2026-11-20&end=");
     b.until(
         "分頁錯誤可修正",
         "return !!document.querySelector('form[aria-label=\"修正分頁查詢\"]');",
@@ -385,7 +385,7 @@ async fn rpt1001_e2e_003_invalid_pagination_is_correctable_with_fuzzy_date_conte
     b.click("form[aria-label='修正分頁查詢'] button");
     b.until("修正分頁成功","return document.title!=='分頁條件無效'&&document.body.textContent.includes('1 筆已提交事件');");
     assert_eq!(b.read("return [document.querySelector('#event-type').value,document.querySelector('#report-start').value,location.hash];",json!([])),json!(["SLEEP","2026-11-20",""]));
-    b.go("http://127.0.0.1:3100/rpt/rpt1001/page?source=desktop_pet&event_type=SLEEP&page=1&page_size=9");
+    b.go("http://127.0.0.1:3100/rpt/rpt1001/index?source=desktop_pet&event_type=SLEEP&page=1&page_size=9");
     b.until(
         "無效筆數可修正",
         "return !!document.querySelector('form[aria-label=\"修正分頁查詢\"]');",
@@ -426,13 +426,13 @@ async fn rpt1001_e2e_004_invalid_text_is_correctable_without_scope_loss_or_cooki
     let login = |pass: &str| {
         b.fill("[name=username]", "admin");
         b.fill("[name=password]", pass);
-        b.click("form[action='/sso/sso1001/page'] button[type=submit]");
+        b.click("form[action='/sso/sso1001/index'] button[type=submit]");
     };
-    b.go("http://127.0.0.1:3100/sso/sso1001/page");
+    b.go("http://127.0.0.1:3100/sso/sso1001/index");
     login("admin");
     b.until(
         "首次改密碼",
-        "return location.pathname==='/sso/sso1002/page';",
+        "return location.pathname==='/sso/sso1002/index';",
     );
     for (name, value) in [
         ("current_password", "admin"),
@@ -441,26 +441,26 @@ async fn rpt1001_e2e_004_invalid_text_is_correctable_without_scope_loss_or_cooki
         ("email", "sso1001@example.test"),
     ] {
         b.fill(
-            &format!("form[action='/sso/sso1002/page'] [name={name}]"),
+            &format!("form[action='/sso/sso1002/index'] [name={name}]"),
             value,
         );
     }
-    b.click("form[action='/sso/sso1002/page'] button[type=submit]");
+    b.click("form[action='/sso/sso1002/index'] button[type=submit]");
     b.until(
         "改密後登入",
-        "return location.pathname==='/sso/sso1001/page';",
+        "return location.pathname==='/sso/sso1001/index';",
     );
     login("Synthetic-return-sso1001");
     b.until(
         "報表入口",
-        "return location.pathname==='/rpt/rpt1001/page';",
+        "return location.pathname==='/rpt/rpt1001/index';",
     );
 
     sqlx::query("INSERT INTO product_events(source_app,event_id,schema_version,event_type,occurred_at) VALUES('desktop_pet',$1,1,'pet.sleep.started','2026-11-27T00:00:00Z')").bind(uuid::Uuid::new_v4().to_string()).execute(&pool).await.unwrap();
     b.call("POST", "/timeouts", json!({"script":15000}))
         .unwrap();
     let path = format!(
-        "/rpt/rpt1001/page?source=desktop_pet&event_type={}&page_size=25&start=2026-11-20&end=",
+        "/rpt/rpt1001/index?source=desktop_pet&event_type={}&page_size=25&start=2026-11-20&end=",
         "a".repeat(129)
     );
     let cookies = b.call("GET", "/cookie", json!({})).unwrap();
@@ -584,7 +584,7 @@ async fn rpt1001_e2e_004_invalid_text_is_correctable_without_scope_loss_or_cooki
         "單日報表保留來源與模糊文字",
         "const p=new URL(location.href).searchParams;return p.get('source')==='desktop_pet'&&p.get('event_type')==='SLEEP'&&p.get('start')==='2026-11-27'&&p.get('end')==='2026-11-28'&&p.get('page')==='1'&&p.get('page_size')==='25'&&document.body.textContent.includes('1 筆已提交事件');",
     );
-    b.go("http://127.0.0.1:3100/rpt/rpt1001/page?source=desktop_pet&event_type=SLEEP&start=2026-11-24&end=2026-11-26");
+    b.go("http://127.0.0.1:3100/rpt/rpt1001/index?source=desktop_pet&event_type=SLEEP&start=2026-11-24&end=2026-11-26");
     b.click(".daily-report details summary");
     b.click(zero_toggle);
     b.until(
@@ -596,7 +596,7 @@ async fn rpt1001_e2e_004_invalid_text_is_correctable_without_scope_loss_or_cooki
         "重新顯示零值列且隱藏提示",
         "return document.querySelector('.daily-no-events')?.checkVisibility()===false&&document.querySelector('.daily-report details tbody tr')?.checkVisibility()===true;",
     );
-    b.go("http://127.0.0.1:3100/rpt/rpt1001/page?source=desktop_pet&event_type=SL%00EEP&page_size=25&start=2026-11-20");
+    b.go("http://127.0.0.1:3100/rpt/rpt1001/index?source=desktop_pet&event_type=SL%00EEP&page_size=25&start=2026-11-20");
     b.until(
         "NUL提供可修正草稿",
         "return !!document.querySelector('form[aria-label=\"修正文字查詢\"]');",
@@ -628,7 +628,7 @@ async fn rpt1001_e2e_004_invalid_text_is_correctable_without_scope_loss_or_cooki
     .execute(&pool)
     .await
     .unwrap();
-    let recent_week_path = "http://127.0.0.1:3100/rpt/rpt1001/page?source=desktop_pet&event_type=SL%00EEP&page_size=25&range=week";
+    let recent_week_path = "http://127.0.0.1:3100/rpt/rpt1001/index?source=desktop_pet&event_type=SL%00EEP&page_size=25&range=week";
     let correction = "form[aria-label='修正文字查詢']";
     b.go(recent_week_path);
     assert_eq!(

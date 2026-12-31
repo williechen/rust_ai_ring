@@ -38,19 +38,19 @@ async fn rpt1001_integration_001_authorized_source_queries_preserve_access_bound
     }
     let denied = get(
         app(pool.clone()),
-        "/rpt/rpt1001/page?source=desktop_pet",
+        "/rpt/rpt1001/index?source=desktop_pet",
         None,
     )
     .await;
     assert_eq!(denied.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         denied.headers()[header::LOCATION],
-        "/sso/sso1001/page?next=%2Frpt%2Frpt1001%2Fpage%3Fsource%3Ddesktop_pet"
+        "/sso/sso1001/index?next=%2Frpt%2Frpt1001%2Findex%3Fsource%3Ddesktop_pet"
     );
 
     let initial = post(
         app(pool.clone()),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         "username=admin&password=first-password-rpt1001".into(),
         None,
     )
@@ -59,14 +59,14 @@ async fn rpt1001_integration_001_authorized_source_queries_preserve_access_bound
     let first_cookie = response_cookie(&initial);
     let restricted = get(
         app(pool.clone()),
-        "/rpt/rpt1001/page?source=desktop_pet",
+        "/rpt/rpt1001/index?source=desktop_pet",
         Some(&first_cookie),
     )
     .await;
     assert_eq!(restricted.status(), StatusCode::SEE_OTHER);
-    assert_eq!(restricted.headers()[header::LOCATION], "/sso/sso1002/page");
+    assert_eq!(restricted.headers()[header::LOCATION], "/sso/sso1002/index");
 
-    let change = get(app(pool.clone()), "/sso/sso1002/page", Some(&first_cookie)).await;
+    let change = get(app(pool.clone()), "/sso/sso1002/index", Some(&first_cookie)).await;
     assert_eq!(change.status(), StatusCode::OK);
     let html = body_text(change).await;
     let csrf = html
@@ -76,30 +76,30 @@ async fn rpt1001_integration_001_authorized_source_queries_preserve_access_bound
         .split('"')
         .next()
         .unwrap();
-    let changed=post(app(pool.clone()),"/sso/sso1002/update-password",
+    let changed=post(app(pool.clone()),"/sso/sso1002/rat/update-password",
         format!("current_password=first-password-rpt1001&new_password=next-password-rpt1001&confirm_password=next-password-rpt1001&email=rpt1001%40example.test&csrf={csrf}"),
         Some(&first_cookie)).await;
     assert_eq!(changed.status(), StatusCode::SEE_OTHER);
 
     let login = post(
         app(pool.clone()),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         "username=admin&password=next-password-rpt1001".into(),
         None,
     )
     .await;
     assert_eq!(login.status(), StatusCode::SEE_OTHER);
-    assert_eq!(login.headers()[header::LOCATION], "/rpt/rpt1001/page");
+    assert_eq!(login.headers()[header::LOCATION], "/rpt/rpt1001/index");
     let cookie = response_cookie(&login);
 
-    let chat = get(app(pool.clone()), "/rpt/rpt1001/page", Some(&cookie)).await;
+    let chat = get(app(pool.clone()), "/rpt/rpt1001/index", Some(&cookie)).await;
     assert_eq!(chat.status(), StatusCode::OK);
     let chat_html = body_text(chat).await;
     assert!(chat_html.contains("全部事件類型：1 筆已提交事件"));
 
     let pet = get(
         app(pool.clone()),
-        "/rpt/rpt1001/page?source=desktop_pet",
+        "/rpt/rpt1001/index?source=desktop_pet",
         Some(&cookie),
     )
     .await;
@@ -108,6 +108,11 @@ async fn rpt1001_integration_001_authorized_source_queries_preserve_access_bound
     assert!(pet_html.contains("全部事件類型：2 筆已提交事件"));
     assert!(!pet_html.contains("切換報表來源"));
 
-    let forbidden = get(app(pool), "/rpt/rpt1001/page?source=unknown", Some(&cookie)).await;
+    let forbidden = get(
+        app(pool),
+        "/rpt/rpt1001/index?source=unknown",
+        Some(&cookie),
+    )
+    .await;
     assert_eq!(forbidden.status(), StatusCode::BAD_REQUEST);
 }

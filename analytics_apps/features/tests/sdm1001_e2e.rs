@@ -53,15 +53,18 @@ async fn sdm1001_e2e_001_register_from_dashboard_and_read_back_after_restart(poo
     let server = spawn(&database, &artifacts.join("server.log"));
     let browser = Browser::start("sdm1001_e2e_001", None);
     let login = |password: &str| {
-        browser.fill("form[action='/sso/sso1001/page'] [name=username]", "admin");
-        browser.fill("form[action='/sso/sso1001/page'] [name=password]", password);
-        browser.click("form[action='/sso/sso1001/page'] button[type=submit]");
+        browser.fill("form[action='/sso/sso1001/index'] [name=username]", "admin");
+        browser.fill(
+            "form[action='/sso/sso1001/index'] [name=password]",
+            password,
+        );
+        browser.click("form[action='/sso/sso1001/index'] button[type=submit]");
     };
-    browser.go(&format!("{ORIGIN}/sso/sso1001/page"));
+    browser.go(&format!("{ORIGIN}/sso/sso1001/index"));
     login("admin");
     browser.until(
         "首次改密與 Email",
-        "return location.pathname==='/sso/sso1002/page';",
+        "return location.pathname==='/sso/sso1002/index';",
     );
     for (name, value) in [
         ("current_password", "admin"),
@@ -70,32 +73,32 @@ async fn sdm1001_e2e_001_register_from_dashboard_and_read_back_after_restart(poo
         ("email", "sdm1001@example.test"),
     ] {
         browser.fill(
-            &format!("form[action='/sso/sso1002/page'] [name={name}]"),
+            &format!("form[action='/sso/sso1002/index'] [name={name}]"),
             value,
         );
     }
-    browser.click("form[action='/sso/sso1002/page'] button[type=submit]");
+    browser.click("form[action='/sso/sso1002/index'] button[type=submit]");
     browser.until(
         "首次改密後必須重登",
-        "return location.pathname==='/sso/sso1001/page';",
+        "return location.pathname==='/sso/sso1001/index';",
     );
     login(PASSWORD);
     browser.until(
         "正式 Dashboard",
-        "return location.pathname==='/rpt/rpt1001/page';",
+        "return location.pathname==='/rpt/rpt1001/index';",
     );
     assert_eq!(
         browser.read(
-            "return !!document.querySelector('nav[aria-label=功能樹] a[href=\"/sdm/sdm1001/page\"]');",
+            "return !!document.querySelector('nav[aria-label=功能樹] a[href=\"/sdm/sdm1001/index\"]');",
             json!([])
         ),
         json!(true),
         "A16：正常 Dashboard 應提供認證管理下的來源配對可操作連結"
     );
-    browser.click("nav a[href='/sdm/sdm1001/page']");
+    browser.click("nav a[href='/sdm/sdm1001/index']");
     browser.until(
         "A16 頁面由真正授權外殼進入",
-        "return location.pathname==='/sdm/sdm1001/page' && !!document.querySelector('#register-source');",
+        "return location.pathname==='/sdm/sdm1001/index' && !!document.querySelector('#register-source');",
     );
     assert_eq!(
         browser.read(
@@ -173,7 +176,7 @@ async fn sdm1001_e2e_001_register_from_dashboard_and_read_back_after_restart(poo
     );
 
     let _server = spawn(&database, &artifacts.join("server-restarted.log"));
-    browser.go(&format!("{ORIGIN}/sdm/sdm1001/page"));
+    browser.go(&format!("{ORIGIN}/sdm/sdm1001/index"));
     browser.until(
         "PostgreSQL 與 Analytics 重新啟動後仍讀到兩筆",
         "return document.querySelectorAll('#source-registry tbody tr').length===2;",

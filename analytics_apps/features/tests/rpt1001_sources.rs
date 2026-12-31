@@ -33,7 +33,7 @@ async fn source_edits_take_effect_for_existing_session_and_respect_update_deny(p
     });
     let login = send(
         app.clone(),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=admin&password=lesson-password"),
         None,
     )
@@ -41,9 +41,9 @@ async fn source_edits_take_effect_for_existing_session_and_respect_update_deny(p
     assert_eq!(login.status(), StatusCode::SEE_OTHER);
     let admin_cookie = response_cookie(&login);
     let page =
-        body_text(send(app.clone(), "/usr/usr1001/page", None, Some(&admin_cookie)).await).await;
-    let token = form_csrf(&page, "/usr/usr1001/create-account");
-    assert_eq!(send(app.clone(),"/usr/usr1001/create-account",Some(&format!("username=reader47&password=reader-password&email=reader47%40example.test&chat=on&csrf={token}")),Some(&admin_cookie)).await.status(),StatusCode::SEE_OTHER);
+        body_text(send(app.clone(), "/usr/usr1001/index", None, Some(&admin_cookie)).await).await;
+    let token = form_csrf(&page, "/usr/usr1001/rat/create-account");
+    assert_eq!(send(app.clone(),"/usr/usr1001/rat/create-account",Some(&format!("username=reader47&password=reader-password&email=reader47%40example.test&chat=on&csrf={token}")),Some(&admin_cookie)).await.status(),StatusCode::SEE_OTHER);
     let id: String = sqlx::query_scalar("SELECT id FROM uac_user WHERE user_acnt='reader47'")
         .fetch_one(&pool)
         .await
@@ -55,7 +55,7 @@ async fn source_edits_take_effect_for_existing_session_and_respect_update_deny(p
         .unwrap();
     let login = send(
         app.clone(),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=reader47&password=reader-password"),
         None,
     )
@@ -65,7 +65,7 @@ async fn source_edits_take_effect_for_existing_session_and_respect_update_deny(p
     assert_eq!(
         send(
             app.clone(),
-            "/rpt/rpt1001/read-summary/web_chat",
+            "/rpt/rpt1001/rat/read-summary/web_chat",
             None,
             Some(&reader_cookie)
         )
@@ -76,7 +76,7 @@ async fn source_edits_take_effect_for_existing_session_and_respect_update_deny(p
     assert_eq!(
         send(
             app.clone(),
-            "/rpt/rpt1001/read-summary/desktop_pet",
+            "/rpt/rpt1001/rat/read-summary/desktop_pet",
             None,
             Some(&reader_cookie)
         )
@@ -84,9 +84,9 @@ async fn source_edits_take_effect_for_existing_session_and_respect_update_deny(p
         .status(),
         StatusCode::FORBIDDEN
     );
-    let action = format!("/usr/usr1001/update-source-permission/{id}");
+    let action = format!("/usr/usr1001/rat/update-source-permission/{id}");
     let page =
-        body_text(send(app.clone(), "/usr/usr1001/page", None, Some(&admin_cookie)).await).await;
+        body_text(send(app.clone(), "/usr/usr1001/index", None, Some(&admin_cookie)).await).await;
     let token = form_csrf(&page, &action);
     assert_eq!(
         send(
@@ -124,7 +124,7 @@ async fn source_edits_take_effect_for_existing_session_and_respect_update_deny(p
     assert_eq!(
         send(
             app.clone(),
-            "/rpt/rpt1001/read-summary/web_chat",
+            "/rpt/rpt1001/rat/read-summary/web_chat",
             None,
             Some(&reader_cookie)
         )
@@ -135,7 +135,7 @@ async fn source_edits_take_effect_for_existing_session_and_respect_update_deny(p
     assert_eq!(
         send(
             app.clone(),
-            "/rpt/rpt1001/read-summary/desktop_pet",
+            "/rpt/rpt1001/rat/read-summary/desktop_pet",
             None,
             Some(&reader_cookie)
         )
@@ -167,7 +167,7 @@ async fn source_edits_take_effect_for_existing_session_and_respect_update_deny(p
     assert_eq!(
         send(
             app.clone(),
-            "/rpt/rpt1001/read-summary/desktop_pet",
+            "/rpt/rpt1001/rat/read-summary/desktop_pet",
             None,
             Some(&reader_cookie)
         )
@@ -204,7 +204,7 @@ async fn source_edits_take_effect_for_existing_session_and_respect_update_deny(p
     assert_eq!(
         send(
             app.clone(),
-            "/usr/usr1001/update-source-permission/target47",
+            "/usr/usr1001/rat/update-source-permission/target47",
             Some(&format!("csrf={reader_token}&chat=allow&pet=deny")),
             Some(&reader_cookie)
         )
@@ -213,16 +213,24 @@ async fn source_edits_take_effect_for_existing_session_and_respect_update_deny(p
         StatusCode::FORBIDDEN
     );
     sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) VALUES($1,'analytics-accounts','allow',now())").bind(&id).execute(&pool).await.unwrap();
-    let reader_page =
-        body_text(send(app.clone(), "/usr/usr1001/page", None, Some(&reader_cookie)).await).await;
+    let reader_page = body_text(
+        send(
+            app.clone(),
+            "/usr/usr1001/index",
+            None,
+            Some(&reader_cookie),
+        )
+        .await,
+    )
+    .await;
     let reader_token = form_csrf(
         &reader_page,
-        "/usr/usr1001/update-source-permission/target47",
+        "/usr/usr1001/rat/update-source-permission/target47",
     );
     assert_eq!(
         send(
             app.clone(),
-            "/usr/usr1001/update-source-permission/target47",
+            "/usr/usr1001/rat/update-source-permission/target47",
             Some(&format!("csrf={reader_token}&chat=allow&pet=deny")),
             Some(&reader_cookie)
         )
@@ -232,7 +240,7 @@ async fn source_edits_take_effect_for_existing_session_and_respect_update_deny(p
     );
     sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) VALUES($1,'analytics-accounts-update','deny',now())").bind(&admin).execute(&pool).await.unwrap();
     let denied_page =
-        body_text(send(app.clone(), "/usr/usr1001/page", None, Some(&admin_cookie)).await).await;
+        body_text(send(app.clone(), "/usr/usr1001/index", None, Some(&admin_cookie)).await).await;
     assert!(!denied_page.contains(&format!("action=\"{action}\"")));
     assert_eq!(
         send(
@@ -271,7 +279,7 @@ async fn source_edits_take_effect_for_existing_session_and_respect_update_deny(p
         StatusCode::NOT_FOUND
     );
     let page =
-        body_text(send(app.clone(), "/usr/usr1001/page", None, Some(&admin_cookie)).await).await;
+        body_text(send(app.clone(), "/usr/usr1001/index", None, Some(&admin_cookie)).await).await;
     assert!(!page.contains(&format!("action=\"{action}\"")));
     let raw = admin_cookie.split_once('=').unwrap().1;
     let token = Sha256::digest(format!("disable-account:{raw}:{id}"))
@@ -281,7 +289,7 @@ async fn source_edits_take_effect_for_existing_session_and_respect_update_deny(p
     assert_eq!(
         send(
             app.clone(),
-            &format!("/usr/usr1001/update-account-status/{id}"),
+            &format!("/usr/usr1001/rat/update-account-status/{id}"),
             Some(&format!("csrf={token}")),
             Some(&admin_cookie)
         )

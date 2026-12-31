@@ -52,7 +52,7 @@ async fn real_query_routes_reject_ambiguous_session_cookies(pool: sqlx::PgPool) 
     let login = app
         .clone()
         .oneshot(
-            Request::post("/sso/sso1001/create-session")
+            Request::post("/sso/sso1001/rat/create-session")
                 .header(header::ORIGIN, "http://127.0.0.1:3100")
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
                 .body(Body::from("username=admin&password=day37-first-password"))
@@ -61,12 +61,12 @@ async fn real_query_routes_reject_ambiguous_session_cookies(pool: sqlx::PgPool) 
         .await
         .unwrap();
     assert_eq!(login.status(), StatusCode::SEE_OTHER);
-    assert_eq!(login.headers()[header::LOCATION], "/rpt/rpt1001/page");
+    assert_eq!(login.headers()[header::LOCATION], "/rpt/rpt1001/index");
     let cookie = support::http::response_cookie(&login);
     let invalid = format!("analytics_session={}", "0".repeat(64));
     let paths = [
-        "/rpt/rpt1001/read-summary/web_chat",
-        "/rpt/rpt1001/read-event-summary/web_chat/chat.message.persisted",
+        "/rpt/rpt1001/rat/read-summary/web_chat",
+        "/rpt/rpt1001/rat/read-event-summary/web_chat/chat.message.persisted",
     ];
     for path in paths {
         assert_eq!(
@@ -114,11 +114,11 @@ async fn real_query_routes_reject_ambiguous_session_cookies(pool: sqlx::PgPool) 
         .execute(&pool)
         .await
         .unwrap();
-    let dashboard = query(&app, "/rpt/rpt1001/page", &[cookie.clone()], false).await;
+    let dashboard = query(&app, "/rpt/rpt1001/index", &[cookie.clone()], false).await;
     assert_eq!(dashboard.status(), StatusCode::OK);
     let html = support::http::body_text(dashboard).await;
     let csrf = html
-        .split("action=\"/sso/sso1001/delete-session\"")
+        .split("action=\"/sso/sso1001/rat/delete-session\"")
         .nth(1)
         .unwrap()
         .split("name=\"csrf\" value=\"")
@@ -130,7 +130,7 @@ async fn real_query_routes_reject_ambiguous_session_cookies(pool: sqlx::PgPool) 
     let logout = app
         .clone()
         .oneshot(
-            Request::post("/sso/sso1001/delete-session")
+            Request::post("/sso/sso1001/rat/delete-session")
                 .header(header::ORIGIN, "http://127.0.0.1:3100")
                 .header(header::COOKIE, &cookie)
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")

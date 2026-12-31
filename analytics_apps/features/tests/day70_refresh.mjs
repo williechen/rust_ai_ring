@@ -51,27 +51,27 @@ try {
     });
     const page = await browser.newPage();
     async function login(password, next) {
-        await page.goto(base + "/sso/sso1001/page");
+        await page.goto(base + "/sso/sso1001/index");
         await page.locator("[name=username]").fill("admin");
         await page.locator("[name=password]").fill(password);
         await Promise.all([page.waitForURL(base + next), page.getByRole("button", { name: "登入", exact: true }).click()]);
     }
-    await login("admin", "/sso/sso1002/page");
+    await login("admin", "/sso/sso1002/index");
     for (const [name, value] of Object.entries({
         current_password: "admin",
         new_password: "Synthetic-day70-refresh",
         confirm_password: "Synthetic-day70-refresh",
         email: "day70@example.test",
     })) {
-        await page.locator(`form[action="/sso/sso1002/update-password"] [name=${name}]`).fill(value);
+        await page.locator(`form[action="/sso/sso1002/rat/update-password"] [name=${name}]`).fill(value);
     }
     await Promise.all([
-        page.waitForURL(base + "/sso/sso1001/page"),
-        page.locator('form[action="/sso/sso1002/update-password"] button[type=submit]').click(),
+        page.waitForURL(base + "/sso/sso1001/index"),
+        page.locator('form[action="/sso/sso1002/rat/update-password"] button[type=submit]').click(),
     ]);
-    await login("Synthetic-day70-refresh", "/rpt/rpt1001/page");
+    await login("Synthetic-day70-refresh", "/rpt/rpt1001/index");
     async function ingest(type, time = "2026-11-10T00:00:00Z") {
-        const response = await fetch(base + "/evi/evi1001/create-event", {
+        const response = await fetch(base + "/evi/evi1001/rat/create-event", {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: "Bearer fixture-chat" },
             body: JSON.stringify({ schema_version: 1, source_app: "web_chat", event_id: crypto.randomUUID(), event_type: type, occurred_at: time }),
@@ -80,7 +80,7 @@ try {
     }
     for (let i = 0; i < 26; i++) await ingest(`notice.${i.toString().padStart(2, "0")}`);
     const query = { source: "web_chat", event_type: "NoTiCe", page: "2", page_size: "25", start: "2026-11-10", end: "2026-11-11" };
-    await page.goto(base + "/rpt/rpt1001/page?" + new URLSearchParams(query));
+    await page.goto(base + "/rpt/rpt1001/index?" + new URLSearchParams(query));
     const refresh = page.getByRole("link", { name: "重新整理報表", exact: true });
     await refresh.waitFor({ timeout: 4000 });
     const url = new URL(await refresh.getAttribute("href"), base);
@@ -117,7 +117,7 @@ try {
         ["", ""],
     ]) {
         const formQuery = { ...query, page: "1", start, end };
-        assert.equal((await page.goto(base + "/rpt/rpt1001/page?" + new URLSearchParams(formQuery))).status(), 200);
+        assert.equal((await page.goto(base + "/rpt/rpt1001/index?" + new URLSearchParams(formQuery))).status(), 200);
         await page.locator(".legacy-statistics > summary").click();
         const jump = page.getByRole("navigation", { name: "報表分頁" });
         await jump.getByLabel("前往頁碼").fill("2");

@@ -17,7 +17,7 @@ async fn post_event(app: &Router, source: &str, auth: &[&str]) -> StatusCode {
         "source_app": source,
         "event_type": "test.ingest.authorization"
     });
-    let mut request = Request::post("/evi/evi1001/create-event")
+    let mut request = Request::post("/evi/evi1001/rat/create-event")
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(body.to_string()))
         .unwrap();
