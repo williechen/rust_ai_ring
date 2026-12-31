@@ -6,7 +6,7 @@ pub(crate) fn SignInForm(next: String, username: String, message: String) -> imp
         <section class="sign-in">
             <h2>"使用者登入"</h2>
             <p role="alert">{message}</p>
-             <form method="post" action="/sso/sso2001/create-session">
+              <form method="post" action="/sso/sso2001/rat/create-session">
                 <input type="hidden" name="next" value=next />
                 <div>
                     <label for="login-username">"帳號"</label>
@@ -34,10 +34,10 @@ pub(crate) fn SignInForm(next: String, username: String, message: String) -> imp
                 <button type="submit">"登入"</button>
             </form>
             <p>
-                <a href="/mbr/mbr2001/page" rel="external">"建立會員"</a>
+               <a href="/mbr/mbr2001/index" rel="external">"建立會員"</a>
             </p>
             <p>
-                 <a href="/rdi/rdi2001/page" rel="external">"回房間清單"</a>
+                  <a href="/rdi/rdi2001/index" rel="external">"回房間清單"</a>
             </p>
         </section>
     }

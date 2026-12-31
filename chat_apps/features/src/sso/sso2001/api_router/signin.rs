@@ -30,15 +30,15 @@ struct Credentials {
 
 pub fn routes(pool: SqlitePool) -> Router {
     Router::new()
-        .route("/page/login", get(login_page))
-        .route("/create-session", axum::routing::post(login))
-        .route("/read-session", get(session_status))
+        .route("/login", get(login_page))
+        .route("/rat/create-session", axum::routing::post(login))
+        .route("/rat/read-session", get(session_status))
         .layer(DefaultBodyLimit::max(4096))
         .with_state(pool)
 }
 
 pub fn account_routes(pool: SqlitePool) -> Router {
-    Router::new().route("/page", get(account)).with_state(pool)
+    Router::new().route("/index", get(account)).with_state(pool)
 }
 
 #[cfg(test)]
@@ -78,8 +78,8 @@ struct LoginReturn {
 
 async fn login_page(Query(input): Query<LoginReturn>) -> Redirect {
     let location = safe_room_return(&input.next)
-        .map(|target| format!("/sso/sso2001/page?next={}", target.replace('/', "%2F")))
-        .unwrap_or_else(|| "/sso/sso2001/page".into());
+        .map(|target| format!("/sso/sso2001/index?next={}", target.replace('/', "%2F")))
+        .unwrap_or_else(|| "/sso/sso2001/index".into());
     Redirect::to(&location)
 }
 
@@ -222,9 +222,9 @@ async fn login(
     let cookie = crate::sso::sso2001::api_router::session::member_cookie(&token);
 
     let destination = if initial {
-        "/sso/sso2002/page"
+        "/sso/sso2002/index"
     } else {
-        safe_room_return(&input.next).unwrap_or("/mbr/mbr2002/page")
+        safe_room_return(&input.next).unwrap_or("/mbr/mbr2002/index")
     };
 
     Ok((
@@ -298,7 +298,7 @@ mod tests {
         let denied = app
             .clone()
             .oneshot(
-                Request::get("/mbr/mbr2002/page")
+                Request::get("/mbr/mbr2002/index")
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -309,7 +309,7 @@ mod tests {
         let bad = app
             .clone()
             .oneshot(
-                Request::post("/sso/sso2001/create-session")
+                Request::post("/sso/sso2001/rat/create-session")
                     .header("origin", "http://127.0.0.1:3000")
                     .header("content-type", "application/x-www-form-urlencoded")
                     .body(Body::from("username=learner&password=wrong-password"))
@@ -326,7 +326,7 @@ mod tests {
         let ok = app
             .clone()
             .oneshot(
-                Request::post("/sso/sso2001/create-session")
+                Request::post("/sso/sso2001/rat/create-session")
                     .header("origin", "http://127.0.0.1:3000")
                     .header("content-type", "application/x-www-form-urlencoded")
                     .body(Body::from("username=LEARNER&password=lesson-only-password"))
@@ -335,7 +335,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ok.status(), StatusCode::SEE_OTHER);
-        assert_eq!(ok.headers()["location"], "/mbr/mbr2002/page");
+        assert_eq!(ok.headers()["location"], "/mbr/mbr2002/index");
 
         let cookie = ok.headers()[axum::http::header::SET_COOKIE]
             .to_str()
@@ -348,7 +348,7 @@ mod tests {
         let allowed = app
             .clone()
             .oneshot(
-                Request::get("/mbr/mbr2002/page")
+                Request::get("/mbr/mbr2002/index")
                     .header(axum::http::header::COOKIE, cookie)
                     .body(Body::empty())
                     .unwrap(),
@@ -364,11 +364,11 @@ mod tests {
         assert_eq!(count, 1);
         // 未指定返回位置、密碼錯誤、Cookie 與持久化都須遵守相同登入契約。
         let id = uuid::Uuid::new_v4();
-        let next = format!("%2Fmsg%2Fmsg2001%2Fpage%2F{id}");
+        let next = format!("%2Fmsg%2Fmsg2001%2Froom%2F{id}");
         let return_login = app
             .clone()
             .oneshot(
-                Request::post("/sso/sso2001/create-session")
+                Request::post("/sso/sso2001/rat/create-session")
                     .header("origin", "http://127.0.0.1:3000")
                     .header("content-type", "application/x-www-form-urlencoded")
                     .body(Body::from(format!(
@@ -381,14 +381,14 @@ mod tests {
         assert_eq!(return_login.status(), StatusCode::SEE_OTHER);
         assert_eq!(
             return_login.headers()["location"],
-            format!("/msg/msg2001/page/{id}")
+            format!("/msg/msg2001/room/{id}")
         );
-        let hostile = app.oneshot(Request::post("/sso/sso2001/create-session")
+        let hostile = app.oneshot(Request::post("/sso/sso2001/rat/create-session")
             .header("origin", "http://127.0.0.1:3000")
             .header("content-type", "application/x-www-form-urlencoded")
             .body(Body::from("username=LEARNER&password=lesson-only-password&next=https%3A%2F%2Fevil.invalid"))
             .unwrap()).await.unwrap();
-        assert_eq!(hostile.headers()["location"], "/mbr/mbr2002/page");
+        assert_eq!(hostile.headers()["location"], "/mbr/mbr2002/index");
     }
 }
 
@@ -407,14 +407,14 @@ mod login_redirect_tests {
             .unwrap();
         let response = crate::sso::sso2001::api_router::signin::test_routes(pool)
             .oneshot(
-                Request::get("/sso/sso2001/page/login")
+                Request::get("/sso/sso2001/login")
                     .body(Body::empty())
                     .unwrap(),
             )
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
-        assert_eq!(response.headers()["location"], "/sso/sso2001/page");
+        assert_eq!(response.headers()["location"], "/sso/sso2001/index");
         let body = to_bytes(response.into_body(), 16384).await.unwrap();
         assert!(!std::str::from_utf8(&body).unwrap().contains("<form"));
     }
@@ -501,14 +501,18 @@ mod session_entry_tests {
         let app = routes(pool.clone());
         let anonymous = app
             .clone()
-            .oneshot(Request::get("/api/session").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::get("/sso/sso2001/rat/read-session")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
         let live = app
             .clone()
             .oneshot(
-                Request::get("/api/session")
+                Request::get("/sso/sso2001/rat/read-session")
                     .header("cookie", format!("chat_session={raw}"))
                     .body(Body::empty())
                     .unwrap(),
@@ -540,7 +544,7 @@ mod session_entry_tests {
         let disabled = app
             .clone()
             .oneshot(
-                Request::get("/sso/sso2001/read-session")
+                Request::get("/sso/sso2001/rat/read-session")
                     .header("cookie", format!("chat_session={raw}"))
                     .body(Body::empty())
                     .unwrap(),
@@ -593,31 +597,34 @@ mod login_return_tests {
         let id = "11111111-1111-4111-8111-111111111111";
         for (query, expected) in [
             (
-                format!("next=%2Fmsg%2Fmsg2001%2Fpage%2F{id}"),
-                format!("/sso/sso2001/page?next=%2Fmsg%2Fmsg2001%2Fpage%2F{id}"),
+                format!("next=%2Fmsg%2Fmsg2001%2Froom%2F{id}"),
+                format!("/sso/sso2001/index?next=%2Fmsg%2Fmsg2001%2Froom%2F{id}"),
             ),
             (
                 "next=https%3A%2F%2Fevil.invalid".into(),
-                "/sso/sso2001/page".into(),
-            ),
-            ("next=%2F%2Fevil.invalid".into(), "/sso/sso2001/page".into()),
-            (
-                format!("next=%2Fmsg%2Fmsg2001%2Fpage%2F{id}%3Fadmin%3D1"),
-                "/sso/sso2001/page".into(),
+                "/sso/sso2001/index".into(),
             ),
             (
-                format!("next=%2Fmsg%2Fmsg2001%2Fpage%2F{id}%23fragment"),
-                "/sso/sso2001/page".into(),
+                "next=%2F%2Fevil.invalid".into(),
+                "/sso/sso2001/index".into(),
             ),
             (
-                "next=%2Fmsg%2Fmsg2001%2Fpage%2Fnot-a-uuid".into(),
-                "/sso/sso2001/page".into(),
+                format!("next=%2Fmsg%2Fmsg2001%2Froom%2F{id}%3Fadmin%3D1"),
+                "/sso/sso2001/index".into(),
+            ),
+            (
+                format!("next=%2Fmsg%2Fmsg2001%2Froom%2F{id}%23fragment"),
+                "/sso/sso2001/index".into(),
+            ),
+            (
+                "next=%2Fmsg%2Fmsg2001%2Froom%2Fnot-a-uuid".into(),
+                "/sso/sso2001/index".into(),
             ),
         ] {
             let response = app
                 .clone()
                 .oneshot(
-                    Request::get(format!("/sso/sso2001/page/login?{query}"))
+                    Request::get(format!("/sso/sso2001/login?{query}"))
                         .body(Body::empty())
                         .unwrap(),
                 )

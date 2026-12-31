@@ -57,7 +57,7 @@ impl SqliteAdminAuth {
             (
                 "chat-admin-members",
                 "會員清單",
-                "/mbr/mbr1001/page",
+                "/mbr/mbr1001/index",
                 "page",
                 Some("chat-admin-root"),
             ),
@@ -71,7 +71,7 @@ impl SqliteAdminAuth {
             (
                 "chat-admin-password",
                 "管理端改密",
-                "/sso/sso1002/page",
+                "/sso/sso1002/index",
                 "page",
                 Some("chat-admin-root"),
             ),

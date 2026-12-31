@@ -10,7 +10,7 @@ pub mod web_ui;
 pub(crate) fn routes(db: sqlx::SqlitePool, state: crate::config::state::AppState) -> axum::Router {
     use axum::routing::get;
     axum::Router::new()
-        .route("/page", get(crate::common::web::ssr::app_handler))
+        .route("/index", get(crate::common::web::ssr::app_handler))
         .with_state(state)
         .merge(api_router::signin::routes(db.clone()))
         .merge(api_router::logout::routes(db))

@@ -94,7 +94,7 @@ pub(super) async fn rename(
     {
         Ok(super::sql_mapper::RenameRole::Renamed) => {
             telemetry::business_event("chat", "admin_role_rename", "renamed");
-            admin_web::redirect("/acl/acl1001/page/roles")
+            admin_web::redirect("/acl/acl1001/roles")
         }
         Ok(super::sql_mapper::RenameRole::Duplicate) => {
             admin_web::notice(StatusCode::CONFLICT, "角色名稱已存在")
@@ -105,7 +105,7 @@ pub(super) async fn rename(
         Ok(super::sql_mapper::RenameRole::Missing) => {
             admin_web::notice(StatusCode::NOT_FOUND, "找不到角色")
         }
-        Ok(super::sql_mapper::RenameRole::SignedOut) => admin_web::redirect("/sso/sso1001/page"),
+        Ok(super::sql_mapper::RenameRole::SignedOut) => admin_web::redirect("/sso/sso1001/index"),
         Ok(super::sql_mapper::RenameRole::Forbidden) => {
             admin_web::notice(StatusCode::FORBIDDEN, "無權修改管理角色")
         }
@@ -135,7 +135,10 @@ pub(super) async fn create(
     )
     .await
     {
-        Ok(super::sql_mapper::RenameRole::SignedOut) => admin_web::redirect("/sso/sso1001/index"),
+        Ok(super::sql_mapper::CreateRole::Created) => {
+            telemetry::business_event("chat", "admin_role_create", "created");
+            admin_web::redirect("/acl/acl1001/roles")
+        }
         Ok(super::sql_mapper::CreateRole::Duplicate) => {
             admin_web::notice(StatusCode::CONFLICT, "角色名稱已存在")
         }
@@ -189,7 +192,7 @@ mod tests {
         let guest = app
             .clone()
             .oneshot(
-                Request::get("/acl/acl1001/page/roles")
+                Request::get("/acl/acl1001/roles")
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -197,7 +200,7 @@ mod tests {
             .unwrap();
         assert_eq!(guest.status(), StatusCode::SEE_OTHER);
         let request = || {
-            Request::get("/acl/acl1001/page/roles")
+            Request::get("/acl/acl1001/roles")
                 .header("cookie", format!("chat_admin_session={raw}"))
                 .body(Body::empty())
                 .unwrap()
@@ -205,7 +208,7 @@ mod tests {
         let entry = app
             .clone()
             .oneshot(
-                Request::get("/mbr/mbr1001/page")
+                Request::get("/mbr/mbr1001/index")
                     .header("cookie", format!("chat_admin_session={raw}"))
                     .body(Body::empty())
                     .unwrap(),
@@ -214,7 +217,7 @@ mod tests {
             .unwrap();
         assert_eq!(entry.status(), StatusCode::OK);
         let entry_html = to_bytes(entry.into_body(), 100_000).await.unwrap();
-        assert!(String::from_utf8_lossy(&entry_html).contains("href=\"/acl/acl1001/page/roles\""));
+        assert!(String::from_utf8_lossy(&entry_html).contains("href=\"/acl/acl1001/roles\""));
         let visible = app.clone().oneshot(request()).await.unwrap();
         assert_eq!(visible.status(), StatusCode::OK);
         let html = to_bytes(visible.into_body(), 100_000).await.unwrap();
@@ -254,7 +257,7 @@ mod tests {
             admin_web::csrf("create-role", &raw)
         );
         let request = || {
-            Request::post("/acl/acl1001/create-role")
+            Request::post("/acl/acl1001/rat/create-role")
                 .header("cookie", format!("chat_admin_session={raw}"))
                 .header("origin", "http://127.0.0.1:3000")
                 .header("content-type", "application/x-www-form-urlencoded")
@@ -279,7 +282,7 @@ mod tests {
             .execute(&pool).await.unwrap();
         assert_eq!(
             app.oneshot(
-                Request::post("/acl/acl1001/create-role")
+                Request::post("/acl/acl1001/rat/create-role")
                     .header("cookie", format!("chat_admin_session={raw}"))
                     .header("origin", "http://127.0.0.1:3000")
                     .header("content-type", "application/x-www-form-urlencoded")
@@ -326,7 +329,7 @@ mod tests {
                 "from={old}&name={new}&csrf={}",
                 admin_web::csrf("rename-role", &raw)
             );
-            Request::post("/acl/acl1001/update-role-name")
+            Request::post("/acl/acl1001/rat/update-role-name")
                 .header("cookie", format!("chat_admin_session={raw}"))
                 .header("origin", "http://127.0.0.1:3000")
                 .header("content-type", "application/x-www-form-urlencoded")

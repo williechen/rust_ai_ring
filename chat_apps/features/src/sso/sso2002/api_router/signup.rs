@@ -23,9 +23,9 @@ struct Signup {
 
 pub fn routes(pool: SqlitePool) -> Router {
     Router::new()
-        .route("/page", get(page))
-        .route("/create-member", axum::routing::post(signup))
-        .route("/page/complete", get(complete))
+        .route("/index", get(page))
+        .route("/rat/create-member", axum::routing::post(signup))
+        .route("/complete", get(complete))
         .layer(DefaultBodyLimit::max(4096))
         .with_state(pool)
 }
@@ -158,7 +158,7 @@ async fn signup(
             ),
             ("cache-control", "no-store"),
         ],
-        Redirect::to("/mbr/mbr2001/page/complete"),
+        Redirect::to("/mbr/mbr2001/complete"),
     )
         .into_response())
 }
@@ -204,7 +204,7 @@ mod tests {
             let response = app
                 .clone()
                 .oneshot(
-                    Request::post("/mbr/mbr2001/create-member")
+                    Request::post("/mbr/mbr2001/rat/create-member")
                         .header("origin", "http://127.0.0.1:3000")
                         .header("content-type", "application/x-www-form-urlencoded")
                         .body(Body::from(input))
@@ -214,7 +214,7 @@ mod tests {
                 .unwrap();
             assert_eq!(response.status(), expected);
             if expected == StatusCode::SEE_OTHER {
-                assert_eq!(response.headers()["location"], "/mbr/mbr2001/page/complete");
+                assert_eq!(response.headers()["location"], "/mbr/mbr2001/complete");
             }
         }
         let (count,): (i64,) = sqlx::query_as("SELECT count(*) FROM mbr_user")
@@ -232,7 +232,7 @@ mod tests {
             .unwrap();
         let response = app
             .oneshot(
-                Request::post("/mbr/mbr2001/create-member")
+                Request::post("/mbr/mbr2001/rat/create-member")
                     .header("origin", "http://evil.invalid")
                     .header("content-type", "application/x-www-form-urlencoded")
                     .body(Body::from(body))
@@ -293,7 +293,7 @@ mod correction_tests {
             let response = app
                 .clone()
                 .oneshot(
-                    Request::post("/mbr/mbr2001/create-member")
+                    Request::post("/mbr/mbr2001/rat/create-member")
                         .header("origin", "http://127.0.0.1:3000")
                         .header("content-type", "application/x-www-form-urlencoded")
                         .body(Body::from(bad))
@@ -311,7 +311,7 @@ mod correction_tests {
         // 下界與新版表單一致；保持 0.6 的自動隨機鹽 API。
         let response = app
             .oneshot(
-                Request::post("/mbr/mbr2001/create-member")
+                Request::post("/mbr/mbr2001/rat/create-member")
                     .header("origin", "http://127.0.0.1:3000")
                     .header("content-type", "application/x-www-form-urlencoded")
                     .body(Body::from(good))

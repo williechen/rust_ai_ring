@@ -18,8 +18,8 @@ pub(super) struct AdminRouteState(AdminPolicy, sqlx::SqlitePool);
 
 pub(crate) fn routes(pool: sqlx::SqlitePool, policy: AdminPolicy) -> Router {
     super::web_router::routes()
-        .route("/create-session", post(signin))
-        .route("/delete-session", post(signout))
+        .route("/rat/create-session", post(signin))
+        .route("/rat/delete-session", post(signout))
         .with_state(AdminRouteState(policy, pool))
 }
 
@@ -45,9 +45,9 @@ async fn signin(
     {
         Ok(LoginOutcome::Accepted { token, restricted }) => {
             let mut res = admin_web::redirect(if restricted {
-                "/sso/sso1002/page"
+                "/sso/sso1002/index"
             } else {
-                "/mbr/mbr1001/page"
+                "/mbr/mbr1001/index"
             });
             policy.set_cookie(&mut res, &token, policy.idle_seconds);
             res
@@ -82,7 +82,7 @@ async fn signout(
         return admin_web::notice(StatusCode::FORBIDDEN, "無法確認登出來源");
     }
     let Some(raw) = admin_web::token(&headers) else {
-        return admin_web::redirect("/sso/sso1001/page");
+        return admin_web::redirect("/sso/sso1001/index");
     };
     if !admin_web::csrf_valid(&admin_web::csrf("logout", &raw), &input.csrf) {
         return admin_web::notice(StatusCode::FORBIDDEN, "無法確認管理登出要求");
@@ -93,7 +93,7 @@ async fn signout(
     {
         return admin_web::notice(StatusCode::SERVICE_UNAVAILABLE, "管理工作階段未能撤銷");
     }
-    let mut res = admin_web::redirect("/sso/sso1001/page");
+    let mut res = admin_web::redirect("/sso/sso1001/index");
     policy.set_cookie(&mut res, "", 0);
     res
 }

@@ -18,7 +18,7 @@ pub struct LogoutForm {
 
 pub fn routes(pool: SqlitePool) -> Router {
     Router::new()
-        .route("/delete-session", post(logout))
+        .route("/rat/delete-session", post(logout))
         .with_state(pool)
 }
 
@@ -48,7 +48,7 @@ pub async fn logout(
     Ok((
         StatusCode::SEE_OTHER,
         [
-            (header::LOCATION, "/rdi/rdi2001/page"),
+            (header::LOCATION, "/rdi/rdi2001/index"),
             (
                 header::SET_COOKIE,
                 "chat_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0",

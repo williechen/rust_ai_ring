@@ -23,7 +23,7 @@ impl PasswordDao for SqlitePassword {
         else {
             return Ok(Lookup::SignedOut);
         };
-        if !admin_access::allows(&mut tx, &identity.id, "/sso/sso1002/page", "update")
+        if !admin_access::allows(&mut tx, &identity.id, "/sso/sso1002/index", "update")
             .await
             .map_err(|_| ())?
         {
@@ -90,7 +90,7 @@ impl super::sql_mapper::PasswordPageDao for SqlitePassword {
         else {
             return Ok(Lookup::SignedOut);
         };
-        if !admin_access::allows(&mut tx, &identity.id, "/sso/sso1002/page", "update")
+        if !admin_access::allows(&mut tx, &identity.id, "/sso/sso1002/index", "update")
             .await
             .map_err(|_| ())?
         {
