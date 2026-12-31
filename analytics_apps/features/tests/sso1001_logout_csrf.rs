@@ -28,18 +28,18 @@ async fn real_pg_logout_requires_session_bound_form_token(pool: sqlx::PgPool) {
     });
     let login = send(
         app.clone(),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=admin&password=lesson-test-password"),
         None,
     )
     .await;
     assert_eq!(login.status(), StatusCode::SEE_OTHER);
     let cookie = response_cookie(&login);
-    let page = send(app.clone(), "/sso/sso1002/page", None, Some(&cookie)).await;
+    let page = send(app.clone(), "/sso/sso1002/index", None, Some(&cookie)).await;
     assert_eq!(page.status(), StatusCode::OK);
     let html = body_text(page).await;
     let logout_form = html
-        .split("action=\"/sso/sso1001/delete-session\"")
+        .split("action=\"/sso/sso1001/rat/delete-session\"")
         .nth(1)
         .unwrap();
     let csrf = logout_form
@@ -53,7 +53,7 @@ async fn real_pg_logout_requires_session_bound_form_token(pool: sqlx::PgPool) {
     assert_eq!(
         send(
             app.clone(),
-            "/sso/sso1001/delete-session",
+            "/sso/sso1001/rat/delete-session",
             Some("csrf=wrong"),
             Some(&cookie)
         )
@@ -69,7 +69,7 @@ async fn real_pg_logout_requires_session_bound_form_token(pool: sqlx::PgPool) {
     let foreign = app
         .clone()
         .oneshot(
-            Request::post("/sso/sso1001/delete-session")
+            Request::post("/sso/sso1001/rat/delete-session")
                 .header(header::ORIGIN, "https://foreign.example")
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
                 .header(header::COOKIE, &cookie)
@@ -81,20 +81,20 @@ async fn real_pg_logout_requires_session_bound_form_token(pool: sqlx::PgPool) {
     assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
     let logout = send(
         app.clone(),
-        "/sso/sso1001/delete-session",
+        "/sso/sso1001/rat/delete-session",
         Some(&format!("csrf={csrf}")),
         Some(&cookie),
     )
     .await;
     assert_eq!(logout.status(), StatusCode::SEE_OTHER);
-    assert_eq!(logout.headers()[header::LOCATION], "/sso/sso1001/page");
+    assert_eq!(logout.headers()[header::LOCATION], "/sso/sso1001/index");
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM uac_login_session")
         .fetch_one(&pool)
         .await
         .unwrap();
     assert_eq!(count, 0);
     assert_eq!(
-        send(app, "/sso/sso1002/page", None, Some(&cookie))
+        send(app, "/sso/sso1002/index", None, Some(&cookie))
             .await
             .status(),
         StatusCode::UNAUTHORIZED

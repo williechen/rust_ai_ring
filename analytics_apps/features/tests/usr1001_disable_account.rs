@@ -42,7 +42,7 @@ async fn disabling_viewer_revokes_live_sessions_and_writes_audit(pool: sqlx::PgP
     });
     let login = send(
         app.clone(),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=admin&password=lesson-password"),
         None,
     )
@@ -50,15 +50,15 @@ async fn disabling_viewer_revokes_live_sessions_and_writes_audit(pool: sqlx::PgP
     assert_eq!(login.status(), StatusCode::SEE_OTHER);
     let admin_cookie = response_cookie(&login);
     let page =
-        body_text(send(app.clone(), "/usr/usr1001/page", None, Some(&admin_cookie)).await).await;
-    let create_token = csrf(&page, "/usr/usr1001/create-account");
+        body_text(send(app.clone(), "/usr/usr1001/index", None, Some(&admin_cookie)).await).await;
+    let create_token = csrf(&page, "/usr/usr1001/rat/create-account");
     let form = format!(
         "username=reader46&password=reader-password&email=reader46%40example.test&chat=on&csrf={create_token}"
     );
     assert_eq!(
         send(
             app.clone(),
-            "/usr/usr1001/create-account",
+            "/usr/usr1001/rat/create-account",
             Some(&form),
             Some(&admin_cookie)
         )
@@ -72,16 +72,16 @@ async fn disabling_viewer_revokes_live_sessions_and_writes_audit(pool: sqlx::PgP
         .unwrap();
     let reader_login = send(
         app.clone(),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=reader46&password=reader-password"),
         None,
     )
     .await;
     assert_eq!(reader_login.status(), StatusCode::SEE_OTHER);
     let reader_cookie = response_cookie(&reader_login);
-    let action = format!("/usr/usr1001/update-account-status/{id}");
+    let action = format!("/usr/usr1001/rat/update-account-status/{id}");
     let page =
-        body_text(send(app.clone(), "/usr/usr1001/page", None, Some(&admin_cookie)).await).await;
+        body_text(send(app.clone(), "/usr/usr1001/index", None, Some(&admin_cookie)).await).await;
     let token = csrf(&page, &action);
     assert_eq!(
         send(
@@ -110,7 +110,7 @@ async fn disabling_viewer_revokes_live_sessions_and_writes_audit(pool: sqlx::PgP
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         response.headers()[header::LOCATION],
-        "/usr/usr1001/page?disabled=1"
+        "/usr/usr1001/index?disabled=1"
     );
     let status: String = sqlx::query_scalar("SELECT user_status FROM uac_user WHERE id=$1")
         .bind(&id)
@@ -126,15 +126,20 @@ async fn disabling_viewer_revokes_live_sessions_and_writes_audit(pool: sqlx::PgP
             .unwrap();
     assert_eq!(sessions, 0);
     assert_eq!(
-        send(app.clone(), "/rpt/rpt1001/page", None, Some(&reader_cookie))
-            .await
-            .status(),
+        send(
+            app.clone(),
+            "/rpt/rpt1001/index",
+            None,
+            Some(&reader_cookie)
+        )
+        .await
+        .status(),
         StatusCode::SEE_OTHER
     );
     assert_eq!(
         send(
             app.clone(),
-            "/sso/sso1001/create-session",
+            "/sso/sso1001/rat/create-session",
             Some("username=reader46&password=reader-password"),
             None
         )
@@ -145,7 +150,7 @@ async fn disabling_viewer_revokes_live_sessions_and_writes_audit(pool: sqlx::PgP
     let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM analytics_account_audit WHERE actor_id=$1 AND target_id=$2 AND action='disable_viewer' AND result='disabled'").bind(&admin).bind(&id).fetch_one(&pool).await.unwrap();
     assert_eq!(audits, 1);
     assert_eq!(
-        send(app, "/rpt/rpt1001/page", None, Some(&admin_cookie))
+        send(app, "/rpt/rpt1001/index", None, Some(&admin_cookie))
             .await
             .status(),
         StatusCode::OK

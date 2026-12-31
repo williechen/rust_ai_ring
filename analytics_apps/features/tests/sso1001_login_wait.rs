@@ -17,7 +17,7 @@ async fn persistent_account_wait_blocks_even_correct_password(pool: sqlx::PgPool
     .unwrap();
     let bad = send(
         app(pool.clone()),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=admin&password=wrong-password"),
         None,
     )
@@ -25,7 +25,7 @@ async fn persistent_account_wait_blocks_even_correct_password(pool: sqlx::PgPool
     assert_eq!(bad.status(), StatusCode::UNAUTHORIZED);
     let ok = send(
         app(pool.clone()),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=ADMIN&password=lesson-only-password"),
         None,
     )
@@ -59,7 +59,7 @@ async fn reopen_no_extension_double_reset_and_rollback(pool: sqlx::PgPool) {
     .unwrap();
     let bad = send(
         app(pool.clone()),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=admin&password=wrong-password"),
         None,
     )
@@ -80,7 +80,7 @@ async fn reopen_no_extension_double_reset_and_rollback(pool: sqlx::PgPool) {
     ] {
         let res = send(
             app(pool.clone()),
-            "/sso/sso1001/create-session",
+            "/sso/sso1001/rat/create-session",
             Some(payload),
             None,
         )
@@ -96,7 +96,7 @@ async fn reopen_no_extension_double_reset_and_rollback(pool: sqlx::PgPool) {
     assert_eq!(
         send(
             app(pool.clone()),
-            "/sso/sso1001/create-session",
+            "/sso/sso1001/rat/create-session",
             Some("username=admin&password=wrong-password"),
             None
         )
@@ -112,7 +112,7 @@ async fn reopen_no_extension_double_reset_and_rollback(pool: sqlx::PgPool) {
     assert_eq!(
         send(
             app(pool.clone()),
-            "/sso/sso1001/create-session",
+            "/sso/sso1001/rat/create-session",
             Some("username=admin&password=lesson-only-password"),
             None
         )
@@ -127,13 +127,13 @@ async fn reopen_no_extension_double_reset_and_rollback(pool: sqlx::PgPool) {
         .unwrap();
     let ok = send(
         app(pool.clone()),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=admin&password=lesson-only-password"),
         None,
     )
     .await;
     assert_eq!(ok.status(), StatusCode::SEE_OTHER);
-    assert_eq!(ok.headers()[header::LOCATION], "/sso/sso1002/page");
+    assert_eq!(ok.headers()[header::LOCATION], "/sso/sso1002/index");
     assert_eq!(state(&pool).await, ("0".into(), "0".into(), "0".into()));
     sqlx::query("UPDATE uac_user SET is_init_pd=FALSE")
         .execute(&pool)
@@ -141,12 +141,12 @@ async fn reopen_no_extension_double_reset_and_rollback(pool: sqlx::PgPool) {
         .unwrap();
     let ready = send(
         app(pool.clone()),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=admin&password=lesson-only-password"),
         None,
     )
     .await;
-    assert_eq!(ready.headers()[header::LOCATION], "/rpt/rpt1001/page");
+    assert_eq!(ready.headers()[header::LOCATION], "/rpt/rpt1001/index");
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -159,13 +159,13 @@ async fn concurrent_failures_are_one_failure_plus_one_pending(pool: sqlx::PgPool
     .unwrap();
     let a = send(
         app(pool.clone()),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=admin&password=wrong-password"),
         None,
     );
     let b = send(
         app(pool.clone()),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=ADMIN&password=wrong-password"),
         None,
     );

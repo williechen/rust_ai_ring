@@ -30,7 +30,7 @@ async fn idle_setting_is_shared_by_login_refresh_and_cookie(pool: sqlx::PgPool) 
         .unwrap();
     let login = send(
         app(pool.clone()),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=admin&password=lesson-only-password"),
         None,
     )
@@ -43,7 +43,7 @@ async fn idle_setting_is_shared_by_login_refresh_and_cookie(pool: sqlx::PgPool) 
             .contains("Max-Age=1800")
     );
     let cookie = response_cookie(&login);
-    let page = send(app(pool.clone()), "/sam/sam1001/page", None, Some(&cookie)).await;
+    let page = send(app(pool.clone()), "/sam/sam1001/index", None, Some(&cookie)).await;
     assert_eq!(page.status(), StatusCode::OK);
     let html = body_text(page).await;
     assert!(html.contains("管理工作階段閒置秒數"));
@@ -51,7 +51,7 @@ async fn idle_setting_is_shared_by_login_refresh_and_cookie(pool: sqlx::PgPool) 
     assert!(html.contains("name=\"csrf\""));
     let bad = send(
         app(pool.clone()),
-        "/sam/sam1001/update-session-settings",
+        "/sam/sam1001/rat/update-session-settings",
         Some("idle_seconds=300&csrf=bad"),
         Some(&cookie),
     )
@@ -60,7 +60,7 @@ async fn idle_setting_is_shared_by_login_refresh_and_cookie(pool: sqlx::PgPool) 
     let out_of_range = format!("idle_seconds=59&csrf={}", csrf(&cookie));
     let bad = send(
         app(pool.clone()),
-        "/sam/sam1001/update-session-settings",
+        "/sam/sam1001/rat/update-session-settings",
         Some(&out_of_range),
         Some(&cookie),
     )
@@ -69,13 +69,13 @@ async fn idle_setting_is_shared_by_login_refresh_and_cookie(pool: sqlx::PgPool) 
     let update = format!("idle_seconds=300&csrf={}", csrf(&cookie));
     let changed = send(
         app(pool.clone()),
-        "/sam/sam1001/update-session-settings",
+        "/sam/sam1001/rat/update-session-settings",
         Some(&update),
         Some(&cookie),
     )
     .await;
     assert_eq!(changed.status(), StatusCode::SEE_OTHER);
-    assert_eq!(changed.headers()[header::LOCATION], "/sam/sam1001/page");
+    assert_eq!(changed.headers()[header::LOCATION], "/sam/sam1001/index");
     assert!(
         changed.headers()[header::SET_COOKIE]
             .to_str()
@@ -88,7 +88,7 @@ async fn idle_setting_is_shared_by_login_refresh_and_cookie(pool: sqlx::PgPool) 
             .await
             .unwrap();
     assert_eq!(saved, 300);
-    let refresh = send(app(pool.clone()), "/rpt/rpt1001/page", None, Some(&cookie)).await;
+    let refresh = send(app(pool.clone()), "/rpt/rpt1001/index", None, Some(&cookie)).await;
     assert_eq!(refresh.status(), StatusCode::OK);
     assert!(
         refresh.headers()[header::SET_COOKIE]
@@ -108,7 +108,7 @@ async fn idle_setting_is_shared_by_login_refresh_and_cookie(pool: sqlx::PgPool) 
     assert!((290..=300).contains(&remaining));
     let second = send(
         app(pool.clone()),
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=admin&password=lesson-only-password"),
         None,
     )
@@ -130,7 +130,7 @@ async fn idle_setting_is_shared_by_login_refresh_and_cookie(pool: sqlx::PgPool) 
     let denied = format!("idle_seconds=600&csrf={}", csrf(&cookie));
     let no = send(
         app(pool.clone()),
-        "/sam/sam1001/update-session-settings",
+        "/sam/sam1001/rat/update-session-settings",
         Some(&denied),
         Some(&cookie),
     )

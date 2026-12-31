@@ -81,18 +81,18 @@ async fn admin_can_change_password_again_after_initialization(pool: sqlx::PgPool
     let first = request(
         app(pool.clone()),
         "POST",
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=admin&password=lesson-first-password".into()),
         None,
     )
     .await;
     assert_eq!(first.status(), StatusCode::SEE_OTHER);
-    assert_eq!(first.headers()[header::LOCATION], "/sso/sso1002/page");
+    assert_eq!(first.headers()[header::LOCATION], "/sso/sso1002/index");
     let c1 = cookie(&first);
     let initial_page = request(
         app(pool.clone()),
         "GET",
-        "/sso/sso1002/page",
+        "/sso/sso1002/index",
         None,
         Some(&c1),
     )
@@ -105,7 +105,7 @@ async fn admin_can_change_password_again_after_initialization(pool: sqlx::PgPool
     let changed1 = request(
         app(pool.clone()),
         "POST",
-        "/sso/sso1002/update-password",
+        "/sso/sso1002/rat/update-password",
         Some(initial_form),
         Some(&c1),
     )
@@ -115,7 +115,7 @@ async fn admin_can_change_password_again_after_initialization(pool: sqlx::PgPool
     let second_login = request(
         app(pool.clone()),
         "POST",
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=admin&password=lesson-second-password".into()),
         None,
     )
@@ -123,14 +123,14 @@ async fn admin_can_change_password_again_after_initialization(pool: sqlx::PgPool
     assert_eq!(second_login.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         second_login.headers()[header::LOCATION],
-        "/rpt/rpt1001/page"
+        "/rpt/rpt1001/index"
     );
     let c2 = cookie(&second_login);
     // 有效工作階段應能開啟變更密碼表單，不應直接返回報表。
     let second_page = request(
         app(pool.clone()),
         "GET",
-        "/sso/sso1002/page",
+        "/sso/sso1002/index",
         None,
         Some(&c2),
     )
@@ -143,13 +143,13 @@ async fn admin_can_change_password_again_after_initialization(pool: sqlx::PgPool
     let changed2 = request(
         app(pool.clone()),
         "POST",
-        "/sso/sso1002/update-password",
+        "/sso/sso1002/rat/update-password",
         Some(next_form),
         Some(&c2),
     )
     .await;
     assert_eq!(changed2.status(), StatusCode::SEE_OTHER);
-    assert_eq!(changed2.headers()[header::LOCATION], "/sso/sso1001/page");
+    assert_eq!(changed2.headers()[header::LOCATION], "/sso/sso1001/index");
     let stored_email: String =
         sqlx::query_scalar("SELECT user_email FROM uac_user WHERE lower(user_acnt)='admin'")
             .fetch_one(&pool)
@@ -165,7 +165,7 @@ async fn admin_can_change_password_again_after_initialization(pool: sqlx::PgPool
         request(
             app(pool.clone()),
             "POST",
-            "/sso/sso1001/create-session",
+            "/sso/sso1001/rat/create-session",
             Some("username=admin&password=lesson-second-password".into()),
             None
         )
@@ -181,11 +181,11 @@ async fn admin_can_change_password_again_after_initialization(pool: sqlx::PgPool
     let third = request(
         app(pool),
         "POST",
-        "/sso/sso1001/create-session",
+        "/sso/sso1001/rat/create-session",
         Some("username=admin&password=lesson-third-password".into()),
         None,
     )
     .await;
     assert_eq!(third.status(), StatusCode::SEE_OTHER);
-    assert_eq!(third.headers()[header::LOCATION], "/rpt/rpt1001/page");
+    assert_eq!(third.headers()[header::LOCATION], "/rpt/rpt1001/index");
 }
