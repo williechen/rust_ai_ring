@@ -21,9 +21,9 @@ async fn signup_completes_without_automatic_login_or_navigation() {
         "/mbr/mbr2001",
         chat_features::sso::sso2002::api_router::signup::routes(pool.clone()),
     );
-    let response=app.clone().oneshot(Request::post("/mbr/mbr2001/create-member").header("origin","http://127.0.0.1:3000").header("content-type","application/x-www-form-urlencoded").body(Body::from("username=day24&email=day24%40example.test&display_name=Learner&password=lesson-only-password")).unwrap()).await.unwrap();
+    let response=app.clone().oneshot(Request::post("/mbr/mbr2001/rat/create-member").header("origin","http://127.0.0.1:3000").header("content-type","application/x-www-form-urlencoded").body(Body::from("username=day24&email=day24%40example.test&display_name=Learner&password=lesson-only-password")).unwrap()).await.unwrap();
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(response.headers()["location"], "/mbr/mbr2001/page/complete");
+    assert_eq!(response.headers()["location"], "/mbr/mbr2001/complete");
     assert!(
         response.headers()["set-cookie"]
             .to_str()
@@ -38,7 +38,7 @@ async fn signup_completes_without_automatic_login_or_navigation() {
     let page = app
         .clone()
         .oneshot(
-            Request::get("/mbr/mbr2001/page/complete")
+            Request::get("/mbr/mbr2001/complete")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -55,10 +55,10 @@ async fn signup_completes_without_automatic_login_or_navigation() {
     .unwrap();
     assert!(html.contains("註冊完成"));
     assert!(html.contains("目前保持登出"));
-    assert!(html.contains(r#"href="/rdi/rdi2001/page""#));
+    assert!(html.contains(r#"href="/rdi/rdi2001/index""#));
     assert!(!html.to_lowercase().contains(r#"http-equiv="refresh""#));
     assert!(!html.contains("<script"));
-    let duplicate=app.clone().oneshot(Request::post("/mbr/mbr2001/create-member").header("origin","http://127.0.0.1:3000").header("content-type","application/x-www-form-urlencoded").body(Body::from("username=DAY24&email=other%40example.test&display_name=Learner&password=lesson-only-password")).unwrap()).await.unwrap();
+    let duplicate=app.clone().oneshot(Request::post("/mbr/mbr2001/rat/create-member").header("origin","http://127.0.0.1:3000").header("content-type","application/x-www-form-urlencoded").body(Body::from("username=DAY24&email=other%40example.test&display_name=Learner&password=lesson-only-password")).unwrap()).await.unwrap();
     assert_eq!(duplicate.status(), StatusCode::CONFLICT);
     let cache = duplicate.headers().get("cache-control").cloned();
     assert!(!duplicate.headers().contains_key("set-cookie"));
@@ -70,7 +70,7 @@ async fn signup_completes_without_automatic_login_or_navigation() {
     )
     .unwrap();
     assert!(
-        html.contains(r#"action="/mbr/mbr2001/create-member""#),
+        html.contains(r#"action="/mbr/mbr2001/rat/create-member""#),
         "衝突後須可在同一表單重新送出"
     );
     assert_eq!(
@@ -89,17 +89,14 @@ async fn signup_completes_without_automatic_login_or_navigation() {
             .unwrap();
     assert_eq!(count, 1);
     let corrected = app.oneshot(
-         Request::post("/mbr/mbr2001/create-member")
+         Request::post("/mbr/mbr2001/rat/create-member")
             .header("origin", "http://127.0.0.1:3000")
             .header("content-type", "application/x-www-form-urlencoded")
             .body(Body::from("username=learner_retry&email=other%40example.test&display_name=Learner&password=lesson-only-password"))
             .unwrap(),
     ).await.unwrap();
     assert_eq!(corrected.status(), StatusCode::SEE_OTHER);
-    assert_eq!(
-        corrected.headers()["location"],
-        "/mbr/mbr2001/page/complete"
-    );
+    assert_eq!(corrected.headers()["location"], "/mbr/mbr2001/complete");
     let retry_count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM mbr_user WHERE user_acnt='learner_retry'")
             .fetch_one(&pool)
@@ -129,7 +126,7 @@ async fn existing_browser_session_revocation_is_atomic() {
         chat_features::sso::sso2002::api_router::signup::routes(pool.clone()),
     );
     let make = |name: &str, cookie: Option<String>| {
-        let mut req = Request::post("/mbr/mbr2001/create-member")
+        let mut req = Request::post("/mbr/mbr2001/rat/create-member")
             .header("origin", "http://127.0.0.1:3000")
             .header("content-type", "application/x-www-form-urlencoded");
         if let Some(c) = cookie {

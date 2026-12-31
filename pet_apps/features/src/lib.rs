@@ -41,7 +41,7 @@ pub(crate) fn invoke_handler()
             run_cancellable_duplicate_scan,
             run_cancellable_file_scan,
             cancel_file_scan,
-            scan_duplicate_preview,
+            scan_file_preview,
             open_control_window,
             quit_pet,
             validate_new_pet_name,

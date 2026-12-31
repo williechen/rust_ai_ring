@@ -33,16 +33,16 @@ async fn setup(pool: &SqlitePool) -> Router {
         ),
     );
     Router::new()
-        .route("/rdi/rdi2001/list-room", get(http::list_rooms))
+        .route("/rdi/rdi2001/rat/list-room", get(http::list_rooms))
         .route(
-            "/msg/msg2001/read-room/{id}",
+            "/msg/msg2001/rat/read-room/{id}",
             get(chat_features::msg::msg2001::api_router::room_http::get_room),
         )
         .with_state(state)
         .merge(
             Router::new()
                 .route(
-                    "/rom/rom2001/create-room/api",
+                    "/rom/rom2001/rat/create-room/api",
                     axum::routing::post(create_room_api),
                 )
                 .with_state(chat_features::config::composition::room_create_http_state(
@@ -86,11 +86,11 @@ async fn post_form(app: &Router, uri: &str, form: &str) -> axum::response::Respo
 #[sqlx::test(migrations = "./migrations")]
 async fn registered_member_creates_room_and_public_list_resolves_dictionary(pool: SqlitePool) {
     let app = setup(&pool).await;
-    let response = post_form(&app,"/mbr/mbr2001/create-member","username=member56&email=member56%40example.test&display_name=Day56&password=fixture-password").await;
+    let response = post_form(&app,"/mbr/mbr2001/rat/create-member","username=member56&email=member56%40example.test&display_name=Day56&password=fixture-password").await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     let response = post_form(
         &app,
-        "/sso/sso2001/create-session",
+        "/sso/sso2001/rat/create-session",
         "username=member56&password=fixture-password",
     )
     .await;
@@ -104,7 +104,7 @@ async fn registered_member_creates_room_and_public_list_resolves_dictionary(pool
     let raw = cookie.strip_prefix("chat_session=").unwrap();
     let csrf = shared::auth::token_digest(&format!("create-room:{raw}"));
     let create = |cookie: Option<&str>, token: Option<&str>| {
-        let mut request = Request::post("/rom/rom2001/create-room/api")
+        let mut request = Request::post("/rom/rom2001/rat/create-room/api")
             .header("content-type", "application/json")
             .header("origin", "http://127.0.0.1:3000");
         if let Some(cookie) = cookie {
@@ -144,14 +144,14 @@ async fn registered_member_creates_room_and_public_list_resolves_dictionary(pool
     let id = created["id"].as_str().unwrap();
     assert_eq!(created, json!({"id":id}));
     assert_eq!(
-        get_json(&app, &format!("/msg/msg2001/read-room/{id}")).await,
+        get_json(&app, &format!("/msg/msg2001/rat/read-room/{id}")).await,
         json!({"id":id,"category_room_id":"default-category","name":"Day56 房間"})
     );
     assert_eq!(
-        get_json(&app, "/rdi/rdi2001/list-room").await,
+        get_json(&app, "/rdi/rdi2001/rat/list-room").await,
         json!([{"id":id,"category_room_id":"default-category","name":"Day56 房間"}])
     );
-    let rows = get_json(&app, "/rdi/rdi2001/list-room?q=Day56&labels=true").await;
+    let rows = get_json(&app, "/rdi/rdi2001/rat/list-room?q=Day56&labels=true").await;
     assert_eq!(
         rows,
         json!([{"id":id,"category_room_id":"default-category","name":"Day56 房間","category_label":"一般聊天室"}])
@@ -247,7 +247,7 @@ async fn upgrades_old_labels_and_rolls_back_unknown_values(pool: SqlitePool) {
     .unwrap();
     assert_eq!(message, "舊訊息");
     let app = setup(&pool).await;
-    let rows = get_json(&app, "/rdi/rdi2001/list-room?labels=true").await;
+    let rows = get_json(&app, "/rdi/rdi2001/rat/list-room?labels=true").await;
     assert_eq!(rows[0]["category_label"], "一般聊天室");
     assert_eq!(rows[1]["category_label"], "程式設計");
 }
@@ -285,7 +285,7 @@ async fn sqlite_rejects_wrong_namespace_and_preserves_referenced_keys(pool: Sqli
         .execute(&pool).await.unwrap();
     let app = setup(&pool).await;
     assert_eq!(
-        get_json(&app, "/rdi/rdi2001/list-room?labels=true").await[0]["category_label"],
+        get_json(&app, "/rdi/rdi2001/rat/list-room?labels=true").await[0]["category_label"],
         "更新後類別"
     );
 }

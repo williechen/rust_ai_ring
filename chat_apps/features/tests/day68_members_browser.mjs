@@ -665,11 +665,11 @@ try {
     const logoutPage = await a.newPage();
     await logoutPage.goto(base + "/");
     await navigation(logoutPage, "管理");
-    await wait(async () => (await logoutPage.locator('form[action="/sso/sso2001/delete-session"] [name=csrf]').count()) === 1, "登出CSRF");
-    await Promise.all([logoutPage.waitForURL(base + "/"), logoutPage.locator('form[action="/sso/sso2001/delete-session"] button').click()]);
+    await wait(async () => (await logoutPage.locator('form[action="/sso/sso2001/rat/delete-session"] [name=csrf]').count()) === 1, "登出CSRF");
+    await Promise.all([logoutPage.waitForURL(base + "/"), logoutPage.locator('form[action="/sso/sso2001/rat/delete-session"] button').click()]);
     await navigation(logoutPage, "登入");
     await wait(async () => (await pa.getByText("已斷線，請重新進房", { exact: true }).count()) > 0, "撤銷既有WebSocket");
-    assert.equal((await secondPage.request.get(base + "/sso/sso2001/read-session")).status(), 204);
+    assert.equal((await secondPage.request.get(base + "/sso/sso2001/rat/read-session")).status(), 204);
     record("真導覽登出撤銷既有WS，另一Session維持");
     await stop(server);
     server = await start();

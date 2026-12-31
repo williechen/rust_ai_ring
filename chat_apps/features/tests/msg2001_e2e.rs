@@ -50,7 +50,7 @@ async fn msg2001_e2e_001_reconnect_keeps_draft_recovers_history_and_rechecks_ses
     .unwrap();
     sqlx::query("INSERT INTO rooms(id,category_room_id,name,desc,created_at,updated_at) VALUES(?,'msg2001_e2e','測試房間','',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(&room).execute(&pool).await.unwrap();
     let b = Browser::start("msg2001_e2e_001", None);
-    b.go("http://127.0.0.1:3000/mbr/mbr2001/page");
+    b.go("http://127.0.0.1:3000/mbr/mbr2001/index");
     for (name, value) in [
         ("username", "rust_msg2001"),
         ("password", "Synthetic-reconnect-msg2001"),
@@ -59,21 +59,21 @@ async fn msg2001_e2e_001_reconnect_keeps_draft_recovers_history_and_rechecks_ses
     ] {
         b.fill(&format!("[name={name}]"), value);
     }
-    b.click("form[action='/mbr/mbr2001/page'] button");
+    b.click("form[action='/mbr/mbr2001/index'] button");
     b.until(
         "註冊完成",
-        "return location.pathname==='/mbr/mbr2001/page/complete';",
+        "return location.pathname==='/mbr/mbr2001/complete';",
     );
     b.go(&format!(
-        "http://127.0.0.1:3000/sso/sso2001/page?next=%2Fmsg%2Fmsg2001%2Fpage%2F{room}"
+        "http://127.0.0.1:3000/sso/sso2001/index?next=%2Fmsg%2Fmsg2001%2Froom%2F{room}"
     ));
     b.until(
         "登入表單水合",
-        "return !!document.querySelector('form[action=\"/sso/sso2001/create-session\"] button');",
+        "return !!document.querySelector('form[action=\"/sso/sso2001/rat/create-session\"] button');",
     );
     b.fill("[name=username]", "rust_msg2001");
     b.fill("[name=password]", "Synthetic-reconnect-msg2001");
-    b.click("form[action='/sso/sso2001/page'] button");
+    b.click("form[action='/sso/sso2001/index'] button");
     b.until("房間連線成功","return !!document.querySelector('.chat-composer textarea')&&document.querySelector('.conversation-heading').textContent.includes('已連線');");
     b.fill(".chat-composer textarea", "斷線前的送出狀態");
     b.click(".chat-composer button");
@@ -146,7 +146,7 @@ async fn msg2001_e2e_001_reconnect_keeps_draft_recovers_history_and_rechecks_ses
     .await
     .unwrap();
     assert_eq!(n, 1);
-    b.go(&format!("http://127.0.0.1:3000/msg/msg2001/page/{room}"));
+    b.go(&format!("http://127.0.0.1:3000/msg/msg2001/room/{room}"));
     b.until(
         "重啟後重新載入可讀回兩則實際送出的訊息",
         "const history=document.querySelector('.message-history');return history?.textContent.includes('斷線前的送出狀態')&&history.textContent.includes('離線後仍保留的草稿')&&document.querySelector('.conversation-heading')?.textContent.includes('已連線');",
@@ -232,7 +232,7 @@ async fn msg2001_e2e_002_offline_send_is_disabled_and_explicit_resend_is_once(
     .unwrap();
     sqlx::query("INSERT INTO rooms(id,category_room_id,name,desc,created_at,updated_at) VALUES(?,'msg2001_e2e','測試房間','',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(&room).execute(&pool).await.unwrap();
     let b = Browser::start("msg2001_e2e_002", None);
-    b.go("http://127.0.0.1:3000/mbr/mbr2001/page");
+    b.go("http://127.0.0.1:3000/mbr/mbr2001/index");
     for (name, value) in [
         ("username", "rust_msg2001"),
         ("password", "Synthetic-reconnect-msg2001"),
@@ -241,21 +241,21 @@ async fn msg2001_e2e_002_offline_send_is_disabled_and_explicit_resend_is_once(
     ] {
         b.fill(&format!("[name={name}]"), value);
     }
-    b.click("form[action='/mbr/mbr2001/page'] button");
+    b.click("form[action='/mbr/mbr2001/index'] button");
     b.until(
         "註冊完成",
-        "return location.pathname==='/mbr/mbr2001/page/complete';",
+        "return location.pathname==='/mbr/mbr2001/complete';",
     );
     b.go(&format!(
-        "http://127.0.0.1:3000/sso/sso2001/page?next=%2Fmsg%2Fmsg2001%2Fpage%2F{room}"
+        "http://127.0.0.1:3000/sso/sso2001/index?next=%2Fmsg%2Fmsg2001%2Froom%2F{room}"
     ));
     b.until(
         "登入表單水合",
-        "return !!document.querySelector('form[action=\"/sso/sso2001/create-session\"] button');",
+         "return !!document.querySelector('form[action=\"/sso/sso2001/rat/create-session\"] button');",
     );
     b.fill("[name=username]", "rust_msg2001");
     b.fill("[name=password]", "Synthetic-reconnect-msg2001");
-    b.click("form[action='/sso/sso2001/page'] button");
+    b.click("form[action='/sso/sso2001/index'] button");
     b.until("房間連線成功","return !!document.querySelector('.chat-composer textarea')&&document.querySelector('.conversation-heading').textContent.includes('已連線');");
     b.fill(".chat-composer textarea", "離線後仍保留的草稿");
     drop(server.take());

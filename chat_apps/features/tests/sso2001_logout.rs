@@ -38,7 +38,7 @@ async fn logout_revokes_only_one_session() {
         )
         .nest("/mbr/mbr2002", signin::account_routes(db.clone()));
     let req = |raw: &str| {
-        Request::get("/mbr/mbr2002/page")
+        Request::get("/mbr/mbr2002/index")
             .header(header::COOKIE, format!("chat_session={raw}"))
             .body(Body::empty())
             .unwrap()
@@ -51,7 +51,7 @@ async fn logout_revokes_only_one_session() {
     let bad = app
         .clone()
         .oneshot(
-            Request::post("/sso/sso2001/delete-session")
+            Request::post("/sso/sso2001/rat/delete-session")
                 .header(header::ORIGIN, "http://127.0.0.1:3000")
                 .header(header::COOKIE, format!("chat_session={a}"))
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
@@ -64,7 +64,7 @@ async fn logout_revokes_only_one_session() {
     let ok = app
         .clone()
         .oneshot(
-            Request::post("/sso/sso2001/delete-session")
+            Request::post("/sso/sso2001/rat/delete-session")
                 .header(header::ORIGIN, "http://127.0.0.1:3000")
                 .header(header::COOKIE, format!("chat_session={a}"))
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")

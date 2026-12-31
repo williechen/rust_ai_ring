@@ -5,11 +5,11 @@ use axum::http::StatusCode;
 use tower::ServiceExt;
 
 fn request(password: &str) -> Request<Body> {
-    Request::post("/sso/sso2001/create-session")
+    Request::post("/sso/sso2001/rat/create-session")
         .header("origin", "http://127.0.0.1:3000")
         .header("content-type", "application/x-www-form-urlencoded")
         .body(Body::from(format!(
-            "username=WAIT52&password={password}&next=/msg/msg2001/page/00000000-0000-0000-0000-000000000052"
+           "username=WAIT52&password={password}&next=/msg/msg2001/room/00000000-0000-0000-0000-000000000052"
         )))
         .unwrap()
 }
@@ -28,7 +28,7 @@ async fn persistent_account_wait_blocks_correct_password_without_extending_and_s
         "/mbr/mbr2001",
         chat_features::sso::sso2002::api_router::signup::routes(pool.clone()),
     );
-    let response=signup.oneshot(Request::post("/mbr/mbr2001/create-member").header("origin","http://127.0.0.1:3000").header("content-type","application/x-www-form-urlencoded").body(Body::from("username=wait52&email=wait52%40example.test&display_name=wait&password=correct-password")).unwrap()).await.unwrap();
+    let response=signup.oneshot(Request::post("/mbr/mbr2001/rat/create-member").header("origin","http://127.0.0.1:3000").header("content-type","application/x-www-form-urlencoded").body(Body::from("username=wait52&email=wait52%40example.test&display_name=wait&password=correct-password")).unwrap()).await.unwrap();
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     let app = axum::Router::new().nest(
         "/sso/sso2001",
@@ -51,7 +51,7 @@ async fn persistent_account_wait_blocks_correct_password_without_extending_and_s
     let html =
         String::from_utf8(to_bytes(wait.into_body(), 20000).await.unwrap().to_vec()).unwrap();
     assert!(html.contains("尚須等待"));
-    assert!(html.contains("/msg/msg2001/page/00000000-0000-0000-0000-000000000052"));
+    assert!(html.contains("/msg/msg2001/room/00000000-0000-0000-0000-000000000052"));
     assert!(!html.contains("correct-password"));
     let before: (String, String, String) =
         sqlx::query_as("SELECT failures,next_delay,blocked_until FROM mbr_login_attempt")
@@ -109,7 +109,7 @@ async fn persistent_account_wait_blocks_correct_password_without_extending_and_s
     assert_eq!(ok.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         ok.headers()["location"],
-        "/msg/msg2001/page/00000000-0000-0000-0000-000000000052"
+        "/msg/msg2001/room/00000000-0000-0000-0000-000000000052"
     );
     let state: (String, String, String) =
         sqlx::query_as("SELECT failures,next_delay,blocked_until FROM mbr_login_attempt")

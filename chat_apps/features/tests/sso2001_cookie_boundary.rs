@@ -48,7 +48,7 @@ async fn ambiguous_cookie_cannot_renew_revoke_or_register_then_valid_logout_work
         vec![format!("chat_session={a}; chat_session ={b}")],
     ];
     for cookies in invalid {
-        let mut request = Request::get("/sso/sso2001/read-session");
+        let mut request = Request::get("/sso/sso2001/rat/read-session");
         for cookie in &cookies {
             request = request.header(header::COOKIE, cookie.as_str());
         }
@@ -60,7 +60,7 @@ async fn ambiguous_cookie_cannot_renew_revoke_or_register_then_valid_logout_work
                 .status(),
             StatusCode::UNAUTHORIZED
         );
-        let mut request = Request::post("/sso/sso2001/delete-session")
+        let mut request = Request::post("/sso/sso2001/rat/delete-session")
             .header(header::ORIGIN, "http://127.0.0.1:3000")
             .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
         for cookie in &cookies {
@@ -77,7 +77,7 @@ async fn ambiguous_cookie_cannot_renew_revoke_or_register_then_valid_logout_work
         assert_eq!(snapshot().await, before);
     }
 
-    let signup = Request::post("/mbr/mbr2001/create-member")
+    let signup = Request::post("/mbr/mbr2001/rat/create-member")
         .header(header::ORIGIN, "http://127.0.0.1:3000")
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header(
@@ -99,7 +99,7 @@ async fn ambiguous_cookie_cannot_renew_revoke_or_register_then_valid_logout_work
     assert_eq!(members, 1);
     assert_eq!(snapshot().await, before);
 
-    let valid = Request::get("/sso/sso2001/read-session")
+    let valid = Request::get("/sso/sso2001/rat/read-session")
         .header(header::COOKIE, "other=1")
         .header(header::COOKIE, format!("chat_session={a}"))
         .body(Body::empty())
@@ -109,7 +109,7 @@ async fn ambiguous_cookie_cannot_renew_revoke_or_register_then_valid_logout_work
         StatusCode::NO_CONTENT
     );
     let logout = |value: &str| {
-        Request::post("/sso/sso2001/delete-session")
+        Request::post("/sso/sso2001/rat/delete-session")
             .header(header::ORIGIN, "http://127.0.0.1:3000")
             .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
             .header(header::COOKIE, format!("other=1; chat_session={a}"))
@@ -129,7 +129,7 @@ async fn ambiguous_cookie_cannot_renew_revoke_or_register_then_valid_logout_work
             .contains("Max-Age=0")
     );
     for (raw, expected) in [(&a, StatusCode::UNAUTHORIZED), (&b, StatusCode::NO_CONTENT)] {
-        let req = Request::get("/sso/sso2001/read-session")
+        let req = Request::get("/sso/sso2001/rat/read-session")
             .header(header::COOKIE, format!("chat_session={raw}"))
             .body(Body::empty())
             .unwrap();
