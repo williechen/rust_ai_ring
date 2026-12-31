@@ -232,7 +232,7 @@ jobs:
         env:
             RING_ARTIFACTS: ${{ github.workspace }}/artifacts/analytics
             DATABASE_URL: postgres://ring_test:synthetic-ci-only@127.0.0.1:5432/ring_requirements
-            LEPTOS_OUTPUT_NAME: rust_ai_chat
+            LEPTOS_OUTPUT_NAME: rust_ai_analytics
         steps:
             - uses: actions/checkout@v4
             - uses: dtolnay/rust-toolchain@stable
