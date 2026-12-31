@@ -104,7 +104,7 @@ async function navigation(p, label) {
     );
 }
 async function signup(p, user) {
-    await p.goto(base + "/mbr/mbr2001/page");
+    await p.goto(base + "/mbr/mbr2001/index");
     for (const [name, value] of Object.entries({
         username: user,
         password: "Synthetic-hydration-password",
@@ -112,15 +112,18 @@ async function signup(p, user) {
         email: user + "@example.test",
     }))
         await p.locator(`[name=${name}]`).fill(value);
-    await Promise.all([p.waitForURL(base + "/mbr/mbr2001/page/complete"), p.locator('form[action="/mbr/mbr2001/create-member"] button').click()]);
+    await Promise.all([p.waitForURL(base + "/mbr/mbr2001/complete"), p.locator('form[action="/mbr/mbr2001/rat/create-member"] button').click()]);
 }
 async function login(p, user, next = "") {
-    await p.goto(base + "/sso/sso2001/page" + (next ? "?next=" + encodeURIComponent(next) : ""));
-    assert.equal(new URL(p.url()).pathname, "/sso/sso2001/page");
+    await p.goto(base + "/sso/sso2001/index" + (next ? "?next=" + encodeURIComponent(next) : ""));
+    assert.equal(new URL(p.url()).pathname, "/sso/sso2001/index");
     await navigation(p, "登入");
     await p.locator("[name=username]").fill(user);
     await p.locator("[name=password]").fill("Synthetic-hydration-password");
-    await Promise.all([p.waitForURL(base + (next || "/mbr/mbr2002/page")), p.locator('form[action="/sso/sso2001/create-session"] button').click()]);
+    await Promise.all([
+        p.waitForURL(base + (next || "/mbr/mbr2002/index")),
+        p.locator('form[action="/sso/sso2001/rat/create-session"] button').click(),
+    ]);
 }
 try {
     server = await start();
@@ -156,19 +159,19 @@ try {
     });
     const a = await context(),
         pa = await a.newPage();
-    await a.route("**/sso/sso2001/read-session", async (route) => {
+    await a.route("**/sso/sso2001/rat/read-session", async (route) => {
         await delay(200);
         await route.continue();
     });
     await pa.goto(base + "/");
     await navigation(pa, "登入");
-    assert.equal(await pa.locator('form[action="/sso/sso2001/delete-session"]').count(), 0);
+    assert.equal(await pa.locator('form[action="/sso/sso2001/rat/delete-session"]').count(), 0);
     record("匿名首頁水合完成、延遲Session回應後導覽可用");
 
     await wait(async () => (await pa.locator(".directory-panel").getAttribute("aria-busy")) === "false", "初始目錄");
     const originalLinks = await pa.locator(".room-directory .room-card").count();
     let held = false;
-    await a.route("**/rdi/rdi2001/list-room?**", async (route) => {
+    await a.route("**/rdi/rdi2001/rat/list-room?**", async (route) => {
         held = true;
         await delay(1400);
         try {
@@ -187,13 +190,13 @@ try {
     assert.equal(await pa.locator(".room-directory .room-card").count(), originalLinks);
     assert.equal(await pa.locator("#directory-query").inputValue(), "保留的新草稿");
     record("CHAT-66-取消已送出的查詢保留清單草稿且忽略晚回應");
-    await a.unroute("**/rdi/rdi2001/list-room?**");
+    await a.unroute("**/rdi/rdi2001/rat/list-room?**");
     await pa.getByRole("button", { name: "重新整理", exact: true }).click();
     await wait(async () => (await pa.locator(".directory-panel").getAttribute("aria-busy")) === "false", "取消後可重新查詢");
     const initial = await context(),
         ip = await initial.newPage();
     let initialHeld = false;
-    await initial.route("**/rdi/rdi2001/list-room-category", async (route) => {
+    await initial.route("**/rdi/rdi2001/rat/list-room-category", async (route) => {
         initialHeld = true;
         await delay(1400);
         try {
@@ -207,7 +210,7 @@ try {
     assert.equal(await ip.locator(".directory-empty").count(), 0);
     await delay(1600);
     assert.equal(await ip.locator(".directory-empty").count(), 0);
-    await initial.unroute("**/rdi/rdi2001/list-room-category");
+    await initial.unroute("**/rdi/rdi2001/rat/list-room-category");
     await ip.getByRole("button", { name: "重新整理", exact: true }).click();
     await wait(async () => (await ip.locator(".directory-panel").getAttribute("aria-busy")) === "false", "首次取消後重新讀取");
     assert.match(await ip.locator(".directory-count").innerText(), /顯示/);
@@ -239,8 +242,8 @@ try {
     await wait(async () => (await pa.locator(`[data-category="${ce}"]`).count()) === 1, "空分類也在獨立目錄");
     await pa.locator(`[data-category="${ca}"]`).click();
     await wait(async () => (await pa.locator(`[data-category="${ca}"]`).getAttribute("aria-pressed")) === "true", "分類A查詢完成");
-    assert.equal(await pa.locator(`a[href="/msg/msg2001/page/${ra}"]`).count(), 1);
-    assert.equal(await pa.locator(`a[href="/msg/msg2001/page/${rb}"]`).count(), 0);
+    assert.equal(await pa.locator(`a[href="/msg/msg2001/room/${ra}"]`).count(), 1);
+    assert.equal(await pa.locator(`a[href="/msg/msg2001/room/${rb}"]`).count(), 0);
     record("CHAT-64-同中文名稱分類按真正代碼隔離");
     const newCategoryRoom = "22222222-2222-4222-8222-000000000003";
     db.prepare("INSERT INTO rooms(id,category_room_id,name,desc,created_at,updated_at) VALUES(?,?,?,'',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").run(
@@ -250,27 +253,27 @@ try {
     );
     await pa.locator("#directory-query").fill("%_");
     await pa.getByRole("button", { name: "搜尋聊天室", exact: true }).click();
-    await wait(async () => (await pa.locator(`a[href="/msg/msg2001/page/${newCategoryRoom}"]`).count()) === 1, "伺服器取得新分類房間");
-    assert.equal(await pa.locator(`a[href="/msg/msg2001/page/${ra}"]`).count(), 0);
+    await wait(async () => (await pa.locator(`a[href="/msg/msg2001/room/${newCategoryRoom}"]`).count()) === 1, "伺服器取得新分類房間");
+    assert.equal(await pa.locator(`a[href="/msg/msg2001/room/${ra}"]`).count(), 0);
     record("CHAT-64-名稱與分類共同送到Server且LIKE特殊字元字面比對");
     await pa.getByRole("button", { name: "清除搜尋", exact: true }).click();
     await wait(
         async () =>
-            (await pa.locator("#directory-query").inputValue()) === "" && (await pa.locator(`a[href="/msg/msg2001/page/${ra}"]`).count()) === 1,
+            (await pa.locator("#directory-query").inputValue()) === "" && (await pa.locator(`a[href="/msg/msg2001/room/${ra}"]`).count()) === 1,
         "清除保留分類",
     );
-    assert.equal(await pa.locator(`a[href="/msg/msg2001/page/${rb}"]`).count(), 0);
+    assert.equal(await pa.locator(`a[href="/msg/msg2001/room/${rb}"]`).count(), 0);
     record("CHAT-64-清除送空名稱並保留分類代碼");
     const failedCat = async (route) => route.fulfill({ status: 503, body: "" });
-    await pa.route("**/rdi/rdi2001/list-room?*", failedCat);
+    await pa.route("**/rdi/rdi2001/rat/list-room?*", failedCat);
     await pa.locator(`[data-category="${cb}"]`).click();
     await wait(async () => (await pa.locator(".directory-error").count()) === 1, "分類查詢失敗");
-    assert.equal(await pa.locator(`a[href="/msg/msg2001/page/${ra}"]`).count(), 1);
+    assert.equal(await pa.locator(`a[href="/msg/msg2001/room/${ra}"]`).count(), 1);
     assert.equal(await pa.locator(`[data-category="${ca}"]`).getAttribute("aria-pressed"), "true");
-    await pa.unroute("**/rdi/rdi2001/list-room?*", failedCat);
+    await pa.unroute("**/rdi/rdi2001/rat/list-room?*", failedCat);
     await pa.getByRole("button", { name: "重試", exact: true }).click();
     await wait(
-        async () => (await pa.locator(`a[href="/msg/msg2001/page/${rb}"]`).count()) === 1 && (await pa.locator(".directory-error").count()) === 0,
+        async () => (await pa.locator(`a[href="/msg/msg2001/room/${rb}"]`).count()) === 1 && (await pa.locator(".directory-error").count()) === 0,
         "重試捕捉原分類B",
     );
     record("CHAT-64-分類失敗保原快照與分類，Retry原請求");
@@ -278,7 +281,7 @@ try {
     await wait(async () => (await pa.getByText("沒有符合條件的聊天室。", { exact: true }).count()) === 1, "空分類不是全站空房");
     record("CHAT-64-空分類不冒稱全站無房間");
     await pa.getByRole("button", { name: "清除篩選", exact: true }).click();
-    await wait(async () => (await pa.locator(`a[href="/msg/msg2001/page/${rb}"]`).count()) === 1, "回全部分類");
+    await wait(async () => (await pa.locator(`a[href="/msg/msg2001/room/${rb}"]`).count()) === 1, "回全部分類");
     const searchBounds = await pa.locator(".directory-search").boundingBox(),
         categoryBounds = await pa.locator(".directory-categories").boundingBox();
     assert(categoryBounds.y >= searchBounds.y + searchBounds.height);
@@ -305,12 +308,12 @@ try {
     await signup(pa, "hydrate_a");
     await login(pa, "hydrate_a");
     let nameReads = 0;
-    await a.route("**/msg/msg2001/read-room/" + demoRooms[0].id, async (route) => {
+    await a.route("**/msg/msg2001/rat/read-room/" + demoRooms[0].id, async (route) => {
         nameReads++;
         if (nameReads === 1) await route.fulfill({ status: 503, body: "" });
         else await route.continue();
     });
-    await pa.goto(base + "/msg/msg2001/page/" + demoRooms[0].id);
+    await pa.goto(base + "/msg/msg2001/room/" + demoRooms[0].id);
     await wait(
         async () =>
             await pa
@@ -327,14 +330,14 @@ try {
     assert.equal(await pa.getByRole("button", { name: "重試房間名稱", exact: true }).count(), 0);
     await pa.screenshot({ path: join(out, "day67-room-name-retry.png") });
     record("CHAT-67-房名失敗精確重試且不清草稿或重建頁面");
-    await a.unroute("**/msg/msg2001/read-room/" + demoRooms[0].id);
-    await pa.goto(base + "/mbr/mbr2002/page");
-    await pa.locator('form[action="/rom/rom2001/create-room"] [name=name]').waitFor();
+    await a.unroute("**/msg/msg2001/rat/read-room/" + demoRooms[0].id);
+    await pa.goto(base + "/mbr/mbr2002/index");
+    await pa.locator('form[action="/rom/rom2001/rat/create-room"] [name=name]').waitFor();
 
-    await pa.locator('form[action="/rom/rom2001/create-room"] [name=name]').fill("綜合聊天室");
+    await pa.locator('form[action="/rom/rom2001/rat/create-room"] [name=name]').fill("綜合聊天室");
     await Promise.all([
-        pa.waitForResponse((r) => r.url().endsWith("/rom/rom2001/create-room") && r.request().method() === "POST"),
-        pa.locator('form[action="/rom/rom2001/create-room"] button').click(),
+        pa.waitForResponse((r) => r.url().endsWith("/rom/rom2001/rat/create-room") && r.request().method() === "POST"),
+        pa.locator('form[action="/rom/rom2001/rat/create-room"] button').click(),
     ]);
     const room = db.prepare("SELECT id FROM rooms WHERE name=?").get("綜合聊天室").id;
     await pa.goto(base + "/");
@@ -345,42 +348,42 @@ try {
     await wait(async () => await (await pa.locator(".room-directory").innerText()).includes("綜合聊天室"), "初次目錄");
     const directoryRequests = [];
     pa.on("request", (r) => {
-        if (new URL(r.url()).pathname === "/rdi/rdi2001/list-room") directoryRequests.push(new URL(r.url()).searchParams.get("q"));
+        if (new URL(r.url()).pathname === "/rdi/rdi2001/rat/list-room") directoryRequests.push(new URL(r.url()).searchParams.get("q"));
     });
     const creationPage = await a.newPage();
-    await creationPage.goto(base + "/mbr/mbr2002/page");
-    await creationPage.locator('form[action="/rom/rom2001/create-room"] [name=name]').fill("即時%_房間");
+    await creationPage.goto(base + "/mbr/mbr2002/index");
+    await creationPage.locator('form[action="/rom/rom2001/rat/create-room"] [name=name]').fill("即時%_房間");
     await Promise.all([
-        creationPage.waitForResponse((r) => r.url().endsWith("/rom/rom2001/create-room") && r.request().method() === "POST"),
-        creationPage.locator('form[action="/rom/rom2001/create-room"] button').click(),
+        creationPage.waitForResponse((r) => r.url().endsWith("/rom/rom2001/rat/create-room") && r.request().method() === "POST"),
+        creationPage.locator('form[action="/rom/rom2001/rat/create-room"] button').click(),
     ]);
     const newId = db.prepare("SELECT id FROM rooms WHERE name=?").get("即時%_房間").id;
     await pa.locator("#directory-query").fill("%_");
-    assert.equal(await pa.locator(`a[href="/msg/msg2001/page/${newId}"]`).count(), 0);
+    assert.equal(await pa.locator(`a[href="/msg/msg2001/room/${newId}"]`).count(), 0);
     await pa.getByRole("button", { name: "搜尋聊天室", exact: true }).click();
-    await wait(async () => (await pa.locator(`a[href="/msg/msg2001/page/${newId}"]`).count()) === 1, "新建房間搜尋");
+    await wait(async () => (await pa.locator(`a[href="/msg/msg2001/room/${newId}"]`).count()) === 1, "新建房間搜尋");
     assert.equal(directoryRequests.at(-1), "%_");
-    assert.equal(await pa.locator(`a[href="/msg/msg2001/page/${room}"]`).count(), 0);
+    assert.equal(await pa.locator(`a[href="/msg/msg2001/room/${room}"]`).count(), 0);
     record("首頁向伺服器搜尋新建房間與LIKE字面值，草稿不冒充查詢成功");
     const failDirectory = async (route) => route.fulfill({ status: 503, body: "" });
-    await pa.route("**/rdi/rdi2001/list-room?*", failDirectory);
+    await pa.route("**/rdi/rdi2001/rat/list-room?*", failDirectory);
     await pa.getByRole("button", { name: "清除搜尋", exact: true }).click();
     await wait(async () => (await pa.locator(".directory-error").count()) === 1, "清除失敗");
     assert.equal(await pa.locator("#directory-query").inputValue(), "%_");
-    assert.equal(await pa.locator(`a[href="/msg/msg2001/page/${newId}"]`).count(), 1);
+    assert.equal(await pa.locator(`a[href="/msg/msg2001/room/${newId}"]`).count(), 1);
     record("失敗保留草稿、最近成功查詢與房間連結");
-    await pa.unroute("**/rdi/rdi2001/list-room?*", failDirectory);
+    await pa.unroute("**/rdi/rdi2001/rat/list-room?*", failDirectory);
     await pa.locator("#directory-query").fill("新輸入");
     await pa.getByRole("button", { name: "重試", exact: true }).click();
     await wait(
-        async () => (await pa.locator(".directory-error").count()) === 0 && (await pa.locator(`a[href="/msg/msg2001/page/${room}"]`).count()) === 1,
+        async () => (await pa.locator(".directory-error").count()) === 0 && (await pa.locator(`a[href="/msg/msg2001/room/${room}"]`).count()) === 1,
         "重試原失敗條件",
     );
     assert.equal(directoryRequests.at(-1), "");
     assert.equal(await pa.locator("#directory-query").inputValue(), "");
     record("重試捕捉原失敗條件並成功更新快照");
     let release;
-    await pa.route("**/rdi/rdi2001/list-room?*", async (route) => {
+    await pa.route("**/rdi/rdi2001/rat/list-room?*", async (route) => {
         await new Promise((resolve) => (release = resolve));
         await route.continue();
     });
@@ -389,7 +392,7 @@ try {
     await pa.locator("#directory-query").fill("晚到回應保留的新草稿");
     release();
     await wait(async () => await pa.getByRole("button", { name: "搜尋聊天室", exact: true }).isEnabled(), "刷新完成");
-    await pa.unroute("**/rdi/rdi2001/list-room?*");
+    await pa.unroute("**/rdi/rdi2001/rat/list-room?*");
     assert.equal(await pa.locator("#directory-query").inputValue(), "晚到回應保留的新草稿");
     record("刷新晚回應不抹除請求後的新輸入");
     await pa.locator("#directory-query").fill("不存在的房間");
@@ -400,12 +403,12 @@ try {
     await creationPage.close();
     db.prepare("UPDATE rooms SET name=? WHERE id=?").run("新成立聊天室", newId);
     const failed = async (route) => route.fulfill({ status: 503, body: "" });
-    await a.route("**/sso/sso2001/read-session", failed);
+    await a.route("**/sso/sso2001/rat/read-session", failed);
     await pa.reload();
     await navigation(pa, "登入");
     assert.match(await pa.locator(".site-status").innerText(), /無法確認登入狀態/);
-    assert.equal(await pa.locator('form[action="/sso/sso2001/delete-session"]').count(), 0);
-    await a.unroute("**/sso/sso2001/read-session", failed);
+    assert.equal(await pa.locator('form[action="/sso/sso2001/rat/delete-session"]').count(), 0);
+    await a.unroute("**/sso/sso2001/rat/read-session", failed);
     record("Session故障不顯示無效登出，重載可恢復");
     const second = await context(),
         secondPage = await second.newPage();
@@ -413,8 +416,8 @@ try {
     const b = await context(),
         pb = await b.newPage();
     await signup(pb, "hydrate_b");
-    await login(pb, "hydrate_b", "/msg/msg2001/page/" + room);
-    await pa.goto(base + "/msg/msg2001/page/" + room);
+    await login(pb, "hydrate_b", "/msg/msg2001/room/" + room);
+    await pa.goto(base + "/msg/msg2001/room/" + room);
     await wait(
         async () => (await pa.getByText("已連線", { exact: true }).count()) > 0 && (await pb.getByText("已連線", { exact: true }).count()) > 0,
         "雙人連線",
@@ -422,7 +425,7 @@ try {
     record("房間頁水合完成並建立雙人WebSocket");
     let memberFault = true,
         memberReads = 0;
-    await a.route("**/msg/msg2001/list-member/*", async (route) => {
+    await a.route("**/msg/msg2001/rat/list-member/*", async (route) => {
         memberReads++;
         if (memberFault) await route.fulfill({ status: 503, body: "" });
         else await route.continue();
@@ -438,7 +441,7 @@ try {
     assert.equal(await pa.getByRole("button", { name: "重試在線人員", exact: true }).count(), 0);
     await pa.screenshot({ path: join(out, "day68-members-retry.png") });
     record("CHAT-68-在線人員失敗手動重試且保留聊天草稿與連線");
-    await a.unroute("**/msg/msg2001/list-member/*");
+    await a.unroute("**/msg/msg2001/rat/list-member/*");
     await pa.locator(".chat-composer textarea").fill("");
 
     const popular = pa.locator(".popular-rooms");
@@ -446,7 +449,7 @@ try {
     writeFileSync(
         join(out, "popular-100-api.json"),
         JSON.stringify(
-            { expected_limit: 100, actual_count: (await (await fetch(base + "/rdi/rdi2001/list-room?popular=true")).json()).length },
+            { expected_limit: 100, actual_count: (await (await fetch(base + "/rdi/rdi2001/rat/list-room?popular=true")).json()).length },
             null,
             2,
         ),
@@ -478,7 +481,7 @@ try {
         await p.evaluate(
             (id) =>
                 new Promise((resolve, reject) => {
-                    const ws = new WebSocket(`ws://${location.host}/msg/msg2001/create-message/${id}`);
+                    const ws = new WebSocket(`ws://${location.host}/msg/msg2001/rat/connect-room/${id}`);
                     window.previewSockets ??= [];
                     window.previewSockets.push(ws);
                     ws.onopen = () => resolve(true);
@@ -488,7 +491,7 @@ try {
         );
     }
     async function currentPopular() {
-        const response = await fetch(base + "/rdi/rdi2001/list-room?popular=true");
+        const response = await fetch(base + "/rdi/rdi2001/rat/list-room?popular=true");
         assert.equal(response.status, 200);
         return response.json();
     }
@@ -506,7 +509,7 @@ try {
     await wait(async () => (await currentPopular())[0]?.id === hot && (await currentPopular())[0]?.online_count === 3, "3名在線會員排序");
     await wait(
         async () =>
-            (await popular.locator("li").first().locator("a").getAttribute("href")) === "/msg/msg2001/page/" + hot &&
+            (await popular.locator("li").first().locator("a").getAttribute("href")) === "/msg/msg2001/room/" + hot &&
             (await popular.locator("li").first().innerText()).includes("3 人在線"),
         "熱門列表自動更新",
     );
@@ -533,8 +536,8 @@ try {
     await wait(async () => (await roster.locator("li").count()) === 2, "右側真在線人員");
     assert.deepEqual((await roster.locator(".member-name").allTextContents()).sort(), ["小安", "小晴"]);
     assert.equal(await roster.locator("button:disabled").count(), 2);
-    assert.equal((await fetch(base + "/msg/msg2001/list-member/" + room + "")).status, 401);
-    const rosterReply = await pa.request.get(base + "/msg/msg2001/list-member/" + room + "");
+    assert.equal((await fetch(base + "/msg/msg2001/rat/list-member/" + room + "")).status, 401);
+    const rosterReply = await pa.request.get(base + "/msg/msg2001/rat/list-member/" + room + "");
     assert.equal(rosterReply.headers()["cache-control"], "no-store");
     assert.deepEqual((await rosterReply.json()).sort(), ["小安", "小晴"]);
     await assert.doesNotReject(() =>
@@ -638,15 +641,15 @@ try {
     const logoutC = await c.newPage();
     await logoutC.goto(base + "/");
     await navigation(logoutC, "管理");
-    await wait(async () => (await logoutC.locator('form[action="/sso/sso2001/delete-session"] [name=csrf]').count()) === 1, "C登出權杖");
-    await logoutC.locator('form[action="/sso/sso2001/delete-session"] button').click();
+    await wait(async () => (await logoutC.locator('form[action="/sso/sso2001/rat/delete-session"] [name=csrf]').count()) === 1, "C登出權杖");
+    await logoutC.locator('form[action="/sso/sso2001/rat/delete-session"] button').click();
     await wait(async () => (await currentPopular()).find((x) => x.id === hot)?.online_count === 2, "撤銷在線人數");
     record("會員登出撤銷連線後即移除在線人數");
     const failingPopular = async (route) => route.fulfill({ status: 503, body: "" });
-    await pa.route("**/rdi/rdi2001/list-room?popular=true", failingPopular);
+    await pa.route("**/rdi/rdi2001/rat/list-room?popular=true", failingPopular);
     await wait(async () => (await popular.innerText()).includes("暫時無法更新"), "熱門故障提示");
     assert.equal(await popular.locator("li").count(), 100);
-    await pa.unroute("**/rdi/rdi2001/list-room?popular=true", failingPopular);
+    await pa.unroute("**/rdi/rdi2001/rat/list-room?popular=true", failingPopular);
     await wait(async () => !(await popular.innerText()).includes("暫時無法更新"), "熱門自動恢復");
     record("熱門讀取失敗保留列表並自動恢復，無手動查詢按鈕");
 
