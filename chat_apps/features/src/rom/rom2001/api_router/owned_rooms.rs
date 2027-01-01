@@ -65,12 +65,12 @@ pub(crate) async fn page(
         .identity
         .active_member(&headers)
         .await
-        .map_err(status)?;
+        .map_err(AccessError::http_status)?;
     if state
         .password
         .requires_change(&member)
         .await
-        .map_err(status)?
+        .map_err(AccessError::http_status)?
     {
         return Err(StatusCode::FORBIDDEN);
     }
@@ -78,11 +78,4 @@ pub(crate) async fn page(
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(Html(super::super::web_ui::owned_rooms::render(rows, query)))
-}
-
-fn status(error: AccessError) -> StatusCode {
-    match error {
-        AccessError::Unauthorized => StatusCode::UNAUTHORIZED,
-        AccessError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-    }
 }

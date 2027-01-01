@@ -16,13 +16,14 @@ pub(crate) enum Lookup<T> {
 
 #[async_trait]
 pub(crate) trait PasswordDao: Sync {
-    type Change: ChangeTransaction + Send;
+    type Change: PasswordChange + Send;
 
     async fn begin(&self, digest: &str) -> Result<Lookup<Self::Change>, ()>;
 }
 
+/// 已讀取的改密請求；提交時須重驗工作階段、權限及原密碼未變。
 #[async_trait]
-pub(crate) trait ChangeTransaction {
+pub(crate) trait PasswordChange {
     fn current_hash(&self) -> &str;
     async fn finish(self, new_hash: &str, email: &str) -> Result<PasswordOutcome, ()>;
 }

@@ -8,23 +8,6 @@ use shared::auth::cookie_token;
 use shared::auth::token_digest;
 use sqlx::SqlitePool;
 
-/// 對 ROM2001 提供既有 Cookie 與 CSRF 契約，不傳遞明文憑證至 SQL 層。
-pub struct RoomCreateRequestAccess;
-
-impl crate::rom::rom2001::api_router::create::CreateRoomRequestAccess for RoomCreateRequestAccess {
-    fn session_digest(&self, headers: &HeaderMap) -> Result<String, StatusCode> {
-        Ok(token_digest(&session_cookie(headers)?))
-    }
-
-    fn create_csrf(&self, headers: &HeaderMap) -> Result<String, StatusCode> {
-        csrf_for_create_room(headers)
-    }
-
-    fn logout_csrf(&self, headers: &HeaderMap) -> Result<String, StatusCode> {
-        csrf_for_logout(headers)
-    }
-}
-
 pub struct SqliteMemberIdentity(pub SqlitePool);
 
 #[async_trait]
@@ -43,6 +26,50 @@ impl MemberIdentity for SqliteMemberIdentity {
         Ok(token_digest(
             &session_cookie(headers).map_err(|_| AccessError::Unauthorized)?,
         ))
+    }
+
+    fn optional_session_digest(&self, headers: &HeaderMap) -> Result<Option<String>, AccessError> {
+        Ok(optional_session_cookie(headers)
+            .map_err(|_| AccessError::Unauthorized)?
+            .map(|raw| token_digest(&raw)))
+    }
+
+    fn csrf(&self, headers: &HeaderMap, purpose: &str) -> Result<String, AccessError> {
+        let raw = session_cookie(headers).map_err(|_| AccessError::Unauthorized)?;
+        Ok(token_digest(&format!("{purpose}:{raw}")))
+    }
+
+    async fn renew_cookie(&self, headers: &HeaderMap) -> Result<String, AccessError> {
+        renew_member_cookie(&self.0, headers)
+            .await
+            .map_err(|status| {
+                if status == StatusCode::UNAUTHORIZED {
+                    AccessError::Unauthorized
+                } else {
+                    AccessError::Unavailable
+                }
+            })
+    }
+
+    async fn revoke_in(
+        &self,
+        connection: &mut sqlx::SqliteConnection,
+        digest: &str,
+    ) -> Result<(), AccessError> {
+        crate::sso::sso2001::sql_service::member_session::revoke(connection, digest)
+            .await
+            .map(|_| ())
+            .map_err(|_| AccessError::Unavailable)
+    }
+
+    async fn revoke_all_in(
+        &self,
+        connection: &mut sqlx::SqliteConnection,
+        member: &str,
+    ) -> Result<(), AccessError> {
+        crate::sso::sso2001::sql_service::member_session::revoke_all(connection, member)
+            .await
+            .map_err(|_| AccessError::Unavailable)
     }
 }
 
@@ -105,22 +132,11 @@ pub(crate) async fn renew_member_cookie(
     Ok(member_cookie(&raw))
 }
 
-pub fn csrf_for_logout(headers: &HeaderMap) -> Result<String, StatusCode> {
-    let raw = session_cookie(headers)?;
-    Ok(token_digest(&format!("logout:{raw}")))
-}
-
-pub fn csrf_for_create_room(headers: &HeaderMap) -> Result<String, StatusCode> {
-    let raw = session_cookie(headers)?;
-    Ok(token_digest(&format!("create-room:{raw}")))
-}
-
-// 核對 Cookie 解析與兩個 CSRF 呼叫者使用相同憑證契約。
 #[cfg(test)]
 mod tests {
     use crate::sso::sso2001::api_router::session::*;
     #[test]
-    fn cookie_parser_and_both_csrf_callers_keep_the_same_contract() {
+    fn cookie_parser_only_accepts_member_session_tokens() {
         let mut headers = HeaderMap::new();
         assert_eq!(session_cookie(&headers), Err(StatusCode::UNAUTHORIZED));
         headers.insert(header::COOKIE, "chat_session=bad".parse().unwrap());
@@ -131,14 +147,6 @@ mod tests {
             format!("x=1; chat_session={raw}").parse().unwrap(),
         );
         assert_eq!(session_cookie(&headers).unwrap(), raw);
-        assert_eq!(
-            csrf_for_logout(&headers).unwrap(),
-            token_digest(&format!("logout:{raw}"))
-        );
-        assert_eq!(
-            csrf_for_create_room(&headers).unwrap(),
-            token_digest(&format!("create-room:{raw}"))
-        );
     }
 
     #[tokio::test]
@@ -179,10 +187,6 @@ mod tests {
             format!("other=0; chat_session={raw}").parse().unwrap(),
         );
         assert_eq!(active_member(&db, &headers).await.unwrap(), "member-27");
-        assert_eq!(
-            csrf_for_logout(&headers).unwrap(),
-            token_digest(&format!("logout:{raw}"))
-        );
         sqlx::query("UPDATE mbr_user SET user_status='disabled' WHERE id='member-27'")
             .execute(&db)
             .await

@@ -43,14 +43,6 @@ impl RoomHub {
         (sender, receiver)
     }
 
-    pub fn subscriber_count(&self, room_id: &str) -> usize {
-        self.rooms
-            .lock()
-            .unwrap()
-            .get(room_id)
-            .map_or(0, |sender| sender.receiver_count())
-    }
-
     pub fn publish(&self, room_id: String, event: ServerEvent) {
         let sender = {
             let rooms = self.rooms.lock().unwrap();
@@ -123,7 +115,7 @@ impl RoomHub {
         }
     }
 }
-impl crate::rdi::rdi2001::api_service::implementation::OnlineRoomCounts for RoomHub {
+impl crate::common::room_presence::OnlineRoomCounts for RoomHub {
     fn snapshot(&self) -> HashMap<String, usize> {
         self.members
             .lock()
@@ -135,8 +127,8 @@ impl crate::rdi::rdi2001::api_service::implementation::OnlineRoomCounts for Room
 }
 #[cfg(test)]
 mod online_member_tests {
+    use crate::common::room_presence::OnlineRoomCounts;
     use crate::msg::msg2001::api_router::hub::*;
-    use crate::rdi::rdi2001::api_service::implementation::OnlineRoomCounts;
 
     #[test]
     fn tabs_are_deduplicated_and_last_disconnect_removes_member() {

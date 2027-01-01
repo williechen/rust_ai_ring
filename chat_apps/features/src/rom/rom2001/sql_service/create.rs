@@ -1,37 +1,19 @@
-use std::sync::Arc;
+use sqlx::SqlitePool;
 
-use sqlx::{SqliteConnection, SqlitePool};
-
+use crate::common::member_access::{AccessError, CREATE_ROOM_ACTION, MemberChecks};
 use crate::rom::rom2001::api_dto::implementation::MemberRoomInput;
 use crate::rom::rom2001::api_service::implementation::MemberRoomStore;
-use crate::rom::rom2001::sql_mapper::{
-    CreateRoomAction, CreateRoomFailure, CreateRoomPassword, CreateRoomSession,
-};
-
-const CREATE_ACTION: &str = "member-room-create";
 
 #[derive(Clone)]
 pub struct CreateRoomState {
     pub pool: SqlitePool,
-    pub sessions: Arc<dyn CreateRoomSession>,
-    pub passwords: Arc<dyn CreateRoomPassword>,
-    pub actions: Arc<dyn CreateRoomAction>,
+    pub checks: MemberChecks,
 }
 
 impl CreateRoomState {
-    /// 由組裝入口注入三種會員查核能力，供兩個建房入口共用。
-    pub fn new(
-        pool: SqlitePool,
-        sessions: Arc<dyn CreateRoomSession>,
-        passwords: Arc<dyn CreateRoomPassword>,
-        actions: Arc<dyn CreateRoomAction>,
-    ) -> Self {
-        Self {
-            pool,
-            sessions,
-            passwords,
-            actions,
-        }
+    /// 由組裝入口注入會員核對，供兩個建房入口共用。
+    pub fn new(pool: SqlitePool, checks: MemberChecks) -> Self {
+        Self { pool, checks }
     }
 
     /// 用同一 ROM2001 用例建立房間，身分只取自已解析的 Session 摘要。
@@ -60,31 +42,12 @@ struct CreateRoomAdapter<'a> {
     digest: String,
 }
 
-async fn member_for_create(
-    state: &CreateRoomState,
-    connection: &mut SqliteConnection,
-    digest: &str,
-) -> Result<String, CreateRoomFailure> {
-    let member = state
-        .sessions
-        .active_member(connection, digest)
-        .await
-        .map_err(|_| CreateRoomFailure::Unavailable)?
-        .ok_or(CreateRoomFailure::Unauthorized)?;
-    if state
-        .passwords
-        .requires_change(connection, &member)
-        .await
-        .map_err(|_| CreateRoomFailure::Unavailable)?
-        || !state
-            .actions
-            .allowed(connection, &member, CREATE_ACTION)
-            .await
-            .map_err(|_| CreateRoomFailure::Unavailable)?
-    {
-        return Err(CreateRoomFailure::Forbidden);
+fn access_error(error: AccessError) -> CreateRoomFailure {
+    match error {
+        AccessError::Unauthorized => CreateRoomFailure::Unauthorized,
+        AccessError::Forbidden => CreateRoomFailure::Forbidden,
+        AccessError::Unavailable => CreateRoomFailure::Unavailable,
     }
-    Ok(member)
 }
 
 fn db_error(error: sqlx::Error) -> CreateRoomFailure {
@@ -101,7 +64,11 @@ impl MemberRoomStore for CreateRoomAdapter<'_> {
 
     async fn authorize(&self) -> Result<(), Self::Error> {
         let mut connection = self.state.pool.acquire().await.map_err(db_error)?;
-        member_for_create(self.state, &mut connection, &self.digest).await?;
+        self.state
+            .checks
+            .authorize(&mut connection, &self.digest, CREATE_ROOM_ACTION)
+            .await
+            .map_err(access_error)?;
         Ok(())
     }
 
@@ -116,7 +83,12 @@ impl MemberRoomStore for CreateRoomAdapter<'_> {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(db_error)?;
-        let owner = member_for_create(self.state, &mut transaction, &self.digest).await?;
+        let owner = self
+            .state
+            .checks
+            .authorize(&mut transaction, &self.digest, CREATE_ROOM_ACTION)
+            .await
+            .map_err(access_error)?;
         let registered: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM codemap WHERE category='room_category' AND code=?1)",
         )

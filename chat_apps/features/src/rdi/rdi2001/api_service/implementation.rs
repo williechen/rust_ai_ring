@@ -1,4 +1,5 @@
 use crate::common::domain::Room;
+use crate::common::room_presence::OnlineRoomCounts;
 use crate::common::sql_mapper::room_message::RepositoryError;
 use crate::common::sql_mapper::room_message::RoomRepository;
 
@@ -6,22 +7,6 @@ use crate::common::sql_mapper::room_message::RoomRepository;
 pub enum DirectoryError {
     InvalidQuery,
     Store(RepositoryError),
-}
-
-/// 集中公開目錄的輸入驗證與儲存介面選擇。
-pub async fn list(
-    repository: &dyn RoomRepository,
-    query: &str,
-) -> Result<Vec<Room>, DirectoryError> {
-    if query.len() > 200 || query.contains('\0') {
-        return Err(DirectoryError::InvalidQuery);
-    }
-    let result = if query.is_empty() {
-        repository.list().await
-    } else {
-        repository.search_by_name(query).await
-    };
-    result.map_err(DirectoryError::Store)
 }
 
 /// 分類識別及顯示名稱從原房間讀取邊界取得。
@@ -53,11 +38,6 @@ pub async fn filtered(
         .directory(query, category)
         .await
         .map_err(DirectoryError::Store)
-}
-
-/// 只暴露每個房間去重後的人數，不洩漏會員身分或 Session。
-pub trait OnlineRoomCounts: Send + Sync {
-    fn snapshot(&self) -> std::collections::HashMap<String, usize>;
 }
 
 pub struct PopularRoom {

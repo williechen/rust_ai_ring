@@ -1,7 +1,3 @@
-use crate::common::domain::Room;
-use crate::common::sql_mapper::room_message::RepositoryError;
-use crate::common::sql_mapper::room_message::RoomRepository;
-
 /// 表單與 JSON 建房共用；保留合法輸入原字串。
 pub fn validate_room_name(name: &str) -> Result<(), &'static str> {
     if name.trim().is_empty() {
@@ -14,27 +10,6 @@ pub fn validate_room_name(name: &str) -> Result<(), &'static str> {
         return Err("聊天室名稱不得含控制字元");
     }
     Ok(())
-}
-
-#[derive(Debug, Clone)]
-pub struct CreateRoom {
-    pub id: String,
-    pub category_room_id: String,
-    pub name: String,
-}
-
-pub async fn create_room(
-    room_repository: &dyn RoomRepository,
-    input: CreateRoom,
-) -> Result<Room, RepositoryError> {
-    let room = Room {
-        id: input.id,
-        category_room_id: input.category_room_id,
-        category_label: None,
-        name: input.name,
-    };
-    room_repository.create(&room).await?;
-    Ok(room)
 }
 
 #[cfg(test)]

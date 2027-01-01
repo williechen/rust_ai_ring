@@ -60,7 +60,7 @@ impl RoomRepository for SqliteRoomRepository {
     async fn categories(
         &self,
     ) -> Result<Vec<crate::common::sql_mapper::room_message::RoomCategory>, RepositoryError> {
-        crate::rdi::rdi2001::sql_service::categories::list(&self.pool)
+        crate::common::room_categories::list(&self.pool)
             .await
             .map(|rows| {
                 rows.into_iter()
@@ -93,30 +93,6 @@ impl RoomRepository for SqliteRoomRepository {
         .fetch_optional(&self.pool)
         .await
         .map(|row| row.map(crate::common::domain::Room::from))
-        .map_err(|error| {
-            crate::common::sql_mapper::room_message::RepositoryError::RoomAccessError(
-                error.to_string(),
-            )
-        })
-    }
-
-    async fn create(&self, room: &Room) -> Result<(), RepositoryError> {
-        sqlx::query(
-            r#"INSERT INTO rooms (id
-                , category_room_id
-                , name
-                , desc
-                , created_at
-                , updated_at
-            ) VALUES ($1, $2, $3, '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-            "#,
-        )
-        .bind(&room.id)
-        .bind(&room.category_room_id)
-        .bind(&room.name)
-        .execute(&self.pool)
-        .await
-        .map(|_| ())
         .map_err(|error| {
             crate::common::sql_mapper::room_message::RepositoryError::RoomAccessError(
                 error.to_string(),
@@ -182,5 +158,43 @@ impl RoomRepository for SqliteRoomRepository {
         .map_err(|e| {
             crate::common::sql_mapper::room_message::RepositoryError::RoomAccessError(e.to_string())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::SqlitePool;
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn test_room_repository_find_by_id(pool: SqlitePool) {
+        sqlx::query(
+            r#"INSERT INTO rooms (id
+                ,category_room_id
+                ,name
+                ,desc
+                ,created_at
+                ,updated_at
+            ) VALUES ($1, $2, $3, '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            "#,
+        )
+        .bind("room-rust")
+        .bind("category-programming")
+        .bind("Rust")
+        .execute(&pool)
+        .await
+        .expect("Failed to seed test room");
+
+        let repo = SqliteRoomRepository::new(pool);
+
+        let room = repo
+            .find_by_id("room-rust")
+            .await
+            .expect("room query should succeed")
+            .expect("room-rust should exist");
+
+        assert_eq!(room.id, "room-rust");
+        assert_eq!(room.category_room_id, "category-programming");
+        assert_eq!(room.name, "Rust");
     }
 }

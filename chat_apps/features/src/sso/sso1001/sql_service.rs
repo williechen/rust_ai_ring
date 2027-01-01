@@ -1,5 +1,7 @@
 use super::sql_mapper::{BootstrapDao, BootstrapOutcome};
+use super::sql_mapper::{LoginAttempt, LoginDao};
 use async_trait::async_trait;
+use shared::login_wait::WaitState;
 use sqlx::SqlitePool;
 
 pub(crate) struct SqliteAdminAuth(pub(crate) SqlitePool);
@@ -406,13 +408,9 @@ mod tests {
     }
 }
 
-use super::sql_mapper::{LoginAttempt, LoginDao};
-use shared::login_wait::WaitState;
-use sqlx::{Sqlite, Transaction};
-
-/// 只在管理登入期間持有 SQLite 交易，前台 Session 資料不參與。
+/// 管理登入讀到的帳號與等待狀態；前台 Session 資料不參與。
 pub(crate) struct SqliteLoginAttempt {
-    tx: Transaction<'static, Sqlite>,
+    pool: SqlitePool,
     user_id: String,
     hash: String,
     restricted: bool,
@@ -424,16 +422,14 @@ impl LoginDao for SqliteAdminAuth {
     type Attempt = SqliteLoginAttempt;
 
     async fn start(&self, account: &str) -> Result<Option<Self::Attempt>, ()> {
-        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await.map_err(|_| ())?;
         let row: Option<(String, String, bool, String, String, String)> = sqlx::query_as(
             "SELECT u.id,u.user_pd,u.is_init_pd=1 OR (u.expired_pd_at IS NOT NULL AND              COALESCE(unixepoch(u.expired_pd_at)<=unixepoch(),1)),             COALESCE(a.failures,'0'),COALESCE(a.next_delay,'0'),COALESCE(a.blocked_until,'0')              FROM uac_user u LEFT JOIN uac_login_attempt a ON a.user_id=u.id              WHERE lower(u.user_acnt)=lower(?) AND u.user_status='active'",
-        ).bind(account).fetch_optional(&mut *tx).await.map_err(|_| ())?;
+         ).bind(account).fetch_optional(&self.0).await.map_err(|_| ())?;
         let Some((user_id, hash, restricted, failures, delay, until)) = row else {
-            tx.rollback().await.map_err(|_| ())?;
             return Ok(None);
         };
         Ok(Some(SqliteLoginAttempt {
-            tx,
+            pool: self.0.clone(),
             user_id,
             hash,
             restricted,
@@ -458,36 +454,65 @@ impl LoginAttempt for SqliteLoginAttempt {
         &self.waiting
     }
 
-    async fn now(&mut self) -> Result<u64, ()> {
+    async fn now(&self) -> Result<u64, ()> {
         let now: i64 = sqlx::query_scalar("SELECT unixepoch()")
-            .fetch_one(&mut *self.tx)
+            .fetch_one(&self.pool)
             .await
             .map_err(|_| ())?;
         u64::try_from(now).map_err(|_| ())
     }
 
-    async fn reject(mut self, state: WaitState) -> Result<(), ()> {
-        sqlx::query("INSERT INTO uac_login_attempt(user_id,failures,next_delay,blocked_until) VALUES(?,?,?,?)             ON CONFLICT(user_id) DO UPDATE SET failures=excluded.failures,next_delay=excluded.next_delay,blocked_until=excluded.blocked_until")
-            .bind(&self.user_id).bind(state.failures).bind(state.delay).bind(state.until)
-            .execute(&mut *self.tx).await.map_err(|_| ())?;
-        self.tx.commit().await.map_err(|_| ())
+    async fn reject(&self, next: WaitState) -> Result<bool, ()> {
+        sqlx::query(
+            "INSERT INTO uac_login_attempt(user_id,failures,next_delay,blocked_until) VALUES(?1,?2,?3,?4)
+            ON CONFLICT(user_id) DO UPDATE SET failures=excluded.failures,next_delay=excluded.next_delay,blocked_until=excluded.blocked_until
+            WHERE uac_login_attempt.failures=?5 AND uac_login_attempt.next_delay=?6 AND uac_login_attempt.blocked_until=?7",
+        )
+        .bind(&self.user_id)
+        .bind(next.failures)
+        .bind(next.delay)
+        .bind(next.until)
+        .bind(&self.waiting.failures)
+        .bind(&self.waiting.delay)
+        .bind(&self.waiting.until)
+        .execute(&self.pool)
+        .await
+        .map(|done| done.rows_affected() == 1)
+        .map_err(|_| ())
     }
 
-    async fn accept(mut self, digest: &str, idle_seconds: i64) -> Result<(), ()> {
-        sqlx::query("DELETE FROM uac_login_attempt WHERE user_id=?")
+    async fn accept(&self, digest: &str, idle_seconds: i64) -> Result<bool, ()> {
+        let mut tx = self.pool.begin().await.map_err(|_| ())?;
+        sqlx::query("DELETE FROM uac_login_attempt WHERE user_id=? AND failures=? AND next_delay=? AND blocked_until=?")
             .bind(&self.user_id)
-            .execute(&mut *self.tx)
+            .bind(&self.waiting.failures)
+            .bind(&self.waiting.delay)
+            .bind(&self.waiting.until)
+            .execute(&mut *tx)
             .await
             .map_err(|_| ())?;
-        sqlx::query("UPDATE uac_user SET last_login_at=CURRENT_TIMESTAMP WHERE id=?")
-            .bind(&self.user_id)
-            .execute(&mut *self.tx)
-            .await
-            .map_err(|_| ())?;
+
+        // 仍有等待資料表示其他登入已先記錄失敗；密碼或狀態改變時也不建立工作階段。
+        let current = sqlx::query(
+            "UPDATE uac_user SET last_login_at=CURRENT_TIMESTAMP
+            WHERE id=? AND user_pd=? AND user_status='active'
+            AND NOT EXISTS(SELECT 1 FROM uac_login_attempt a WHERE a.user_id=uac_user.id)",
+        )
+        .bind(&self.user_id)
+        .bind(&self.hash)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ())?
+        .rows_affected()
+            == 1;
+        if !current {
+            return Ok(false);
+        }
         sqlx::query("INSERT INTO uac_login_session(id,user_id,token_hash,restricted,expires_at) VALUES(?,?,?,?,unixepoch()+?)")
             .bind(uuid::Uuid::new_v4().to_string()).bind(&self.user_id).bind(digest)
-            .bind(self.restricted).bind(idle_seconds).execute(&mut *self.tx).await.map_err(|_| ())?;
-        self.tx.commit().await.map_err(|_| ())
+            .bind(self.restricted).bind(idle_seconds).execute(&mut *tx).await.map_err(|_| ())?;
+        tx.commit().await.map_err(|_| ())?;
+        Ok(true)
     }
 }
 

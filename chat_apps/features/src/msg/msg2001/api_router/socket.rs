@@ -3,7 +3,8 @@ use std::time::Duration;
 use crate::common::contract::ClientEvent;
 use crate::common::contract::ServerEvent;
 use crate::common::member_access::AccessError;
-use crate::config::state::{AppState, MemberAccessState};
+use crate::common::member_access::MemberAccessState;
+use crate::config::state::AppState;
 use crate::msg::msg2001::api_service::rules::room_matches_connection;
 use crate::msg::msg2001::api_service::rules::valid_message_content;
 use axum::Extension;
@@ -57,7 +58,7 @@ fn typing_event_for_room(
 
 #[cfg(test)]
 async fn socket_session_active(pool: &SqlitePool, headers: &HeaderMap) -> bool {
-    MemberAccessState::new(pool.clone())
+    crate::config::composition::member_access(pool.clone())
         .identity
         .active_member(headers)
         .await
@@ -76,12 +77,12 @@ pub(crate) async fn authorize_socket(
         .identity
         .active_member(headers)
         .await
-        .map_err(access_status)?;
+        .map_err(AccessError::http_status)?;
     if access
         .password
         .requires_change(&member)
         .await
-        .map_err(access_status)?
+        .map_err(AccessError::http_status)?
     {
         return Err(StatusCode::FORBIDDEN);
     }
@@ -101,13 +102,6 @@ pub(crate) async fn authorize_socket(
         return Err(StatusCode::NOT_FOUND);
     }
     Ok(member)
-}
-
-fn access_status(error: AccessError) -> axum::http::StatusCode {
-    match error {
-        AccessError::Unauthorized => axum::http::StatusCode::UNAUTHORIZED,
-        AccessError::Unavailable => axum::http::StatusCode::SERVICE_UNAVAILABLE,
-    }
 }
 
 async fn handle_socket(
@@ -389,14 +383,7 @@ mod member_author_tests {
         );
         let rooms =
             crate::rom::rom2001::sql_service::rooms::SqliteRoomRepository::new(pool.clone());
-        crate::rom::rom2001::api_service::create::create_room(
-            &rooms,
-            crate::rom::rom2001::api_service::create::CreateRoom {
-                id: "room47".into(),
-                category_room_id: "default-category".into(),
-                name: "會員聊天室".into(),
-            },
-        )
+        sqlx::query("INSERT INTO rooms(id,category_room_id,name,desc,created_at,updated_at) VALUES(?1,?2,?3,'',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind("room47").bind("default-category").bind("會員聊天室").execute(&pool)
         .await
         .unwrap();
         let state = crate::config::state::AppState::new(
@@ -410,7 +397,7 @@ mod member_author_tests {
                 ),
             ),
         );
-        let access = MemberAccessState::new(pool.clone());
+        let access = crate::config::composition::member_access(pool.clone());
         assert!(
             authorize_socket(&state, &access, &pool, &headers, "room47")
                 .await
@@ -440,14 +427,7 @@ mod member_author_tests {
         );
         let rooms =
             crate::rom::rom2001::sql_service::rooms::SqliteRoomRepository::new(pool.clone());
-        crate::rom::rom2001::api_service::create::create_room(
-            &rooms,
-            crate::rom::rom2001::api_service::create::CreateRoom {
-                id: "room47".into(),
-                category_room_id: "default-category".into(),
-                name: "會員聊天室".into(),
-            },
-        )
+        sqlx::query("INSERT INTO rooms(id,category_room_id,name,desc,created_at,updated_at) VALUES(?1,?2,?3,'',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind("room47").bind("default-category").bind("會員聊天室").execute(&pool)
         .await
         .unwrap();
         let messages =
@@ -463,7 +443,7 @@ mod member_author_tests {
                 ),
             ),
         );
-        let access = MemberAccessState::new(pool.clone());
+        let access = crate::config::composition::member_access(pool.clone());
         let (_, mut events) = state.room_hub.subscribe("room47".into());
         let member = authorize_socket(&state, &access, &pool, &headers, "room47")
             .await

@@ -27,7 +27,7 @@ pub(crate) enum LoginOutcome {
     Accepted { token: String, restricted: bool },
 }
 
-/// 登入管理身分。鎖在驗密前取得，以原子提交清等待及建立工作階段。
+/// 登入管理身分；其他登入先更新等待狀態時重新讀取並判斷。
 pub(crate) async fn login(
     dao: &impl LoginDao,
     account: &str,
@@ -41,8 +41,23 @@ pub(crate) async fn login(
     if account.is_empty() || account.len() > 32 || password.is_empty() || password.len() > 128 {
         return Ok(LoginOutcome::Denied);
     }
-    let Some(mut attempt) = dao.start(account).await? else {
-        return Ok(LoginOutcome::Denied);
+    for _ in 0..login_wait::LOGIN_ROUNDS {
+        if let Some(outcome) = try_login(dao, account, password, idle_seconds).await? {
+            return Ok(outcome);
+        }
+    }
+    Err(())
+}
+
+/// 讀取一次狀態並驗證密碼；狀態已被其他登入更新時回傳 `None`。
+async fn try_login(
+    dao: &impl LoginDao,
+    account: &str,
+    password: &str,
+    idle_seconds: i64,
+) -> Result<Option<LoginOutcome>, ()> {
+    let Some(attempt) = dao.start(account).await? else {
+        return Ok(Some(LoginOutcome::Denied));
     };
     let now = attempt.now().await?;
     let waiting = attempt.waiting().clone();
@@ -54,7 +69,7 @@ pub(crate) async fn login(
     }
     let remaining = login_wait::remaining(&waiting, now).map_err(|_| ())?;
     if remaining != "0" {
-        return Ok(LoginOutcome::Waiting(remaining));
+        return Ok(Some(LoginOutcome::Waiting(remaining)));
     }
     let (hash, password) = (attempt.password_hash().to_owned(), password.to_owned());
     let valid = tokio::task::spawn_blocking(move || {
@@ -68,8 +83,8 @@ pub(crate) async fn login(
     if !valid {
         let current = attempt.now().await?;
         let next = login_wait::failed(&waiting, current).map_err(|_| ())?;
-        attempt.reject(next).await?;
-        return Ok(LoginOutcome::Denied);
+        let recorded = attempt.reject(next).await?;
+        return Ok(recorded.then_some(LoginOutcome::Denied));
     }
     let token = format!(
         "{}{}",
@@ -77,8 +92,8 @@ pub(crate) async fn login(
         uuid::Uuid::new_v4().simple()
     );
     let restricted = attempt.restricted();
-    attempt.accept(&token_digest(&token), idle_seconds).await?;
-    Ok(LoginOutcome::Accepted { token, restricted })
+    let accepted = attempt.accept(&token_digest(&token), idle_seconds).await?;
+    Ok(accepted.then_some(LoginOutcome::Accepted { token, restricted }))
 }
 
 /// 登出只撤銷本次管理工作階段，不接觸前台或管理員的其他裝置。

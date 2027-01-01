@@ -4,23 +4,17 @@ pub mod api_service;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod sql_mapper;
 pub mod sql_service;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod web_service;
 pub mod web_ui;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn routes(db: sqlx::SqlitePool) -> axum::Router {
+pub(crate) fn routes(
+    db: sqlx::SqlitePool,
+    create_state: api_router::create::CreateRoomHttpState,
+    access: crate::common::member_access::MemberAccessState,
+) -> axum::Router {
     use axum::routing::post;
     let create_state = crate::config::composition::room_create_http_state(db.clone());
-    let owned = api_router::owned_rooms::routes(
-        db.clone(),
-        std::sync::Arc::new(
-            crate::sso::sso2001::api_router::session::SqliteMemberIdentity(db.clone()),
-        ),
-        std::sync::Arc::new(
-            crate::mbr::mbr2002::sql_service::member_profile::SqlitePasswordStatus(db.clone()),
-        ),
-    );
+    let owned = api_router::owned_rooms::routes(db, access.identity, access.password);
     axum::Router::new()
         .route(
             "/rat/create-room/api",

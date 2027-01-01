@@ -54,7 +54,7 @@ async fn fixture(pool: &SqlitePool) -> (AppState, HeaderMap) {
     assert_eq!(
         authorize_socket(
             &state,
-            &crate::config::state::MemberAccessState::new((*pool).clone()),
+            &crate::config::composition::member_access((*pool).clone()),
             pool,
             &headers,
             ROOM
@@ -69,7 +69,7 @@ async fn fixture(pool: &SqlitePool) -> (AppState, HeaderMap) {
 async fn send(state: &AppState, pool: &SqlitePool, headers: &HeaderMap) -> bool {
     persist_member_event(
         state,
-        &crate::config::state::MemberAccessState::new((*pool).clone()),
+        &crate::config::composition::member_access((*pool).clone()),
         pool,
         headers,
         ROOM.into(),
@@ -121,7 +121,7 @@ async fn session_expires_while_waiting_for_writer(pool: SqlitePool) {
     assert_eq!(
         authorize_socket(
             &state,
-            &crate::config::state::MemberAccessState::new(writer.clone()),
+            &crate::config::composition::member_access(writer.clone()),
             &writer,
             &headers,
             ROOM
@@ -247,7 +247,7 @@ async fn authorization_changes_after_precheck_fail_closed(pool: SqlitePool) {
         assert_eq!(
             authorize_socket(
                 &state,
-                &crate::config::state::MemberAccessState::new(pool.clone()),
+                &crate::config::composition::member_access(pool.clone()),
                 &pool,
                 &headers,
                 ROOM

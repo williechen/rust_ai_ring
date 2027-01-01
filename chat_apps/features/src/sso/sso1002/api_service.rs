@@ -1,4 +1,4 @@
-use super::sql_mapper::{ChangeTransaction, Lookup, PasswordDao, PasswordOutcome};
+use super::sql_mapper::{Lookup, PasswordChange, PasswordDao, PasswordOutcome};
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use shared::auth::token_digest;
 
@@ -33,13 +33,13 @@ pub(crate) async fn change(
     {
         return Ok(PasswordOutcome::Invalid);
     }
-    let tx = match dao.begin(&token_digest(raw)).await? {
-        Lookup::Ready(tx) => tx,
+    let change = match dao.begin(&token_digest(raw)).await? {
+        Lookup::Ready(change) => change,
         Lookup::SignedOut => return Ok(PasswordOutcome::SignedOut),
         Lookup::Forbidden => return Ok(PasswordOutcome::Forbidden),
     };
     let (snapshot, current, password) = (
-        tx.current_hash().to_owned(),
+        change.current_hash().to_owned(),
         current.to_owned(),
         password.to_owned(),
     );
@@ -57,7 +57,7 @@ pub(crate) async fn change(
     .await
     .map_err(|_| ())??;
     match hash {
-        Some(next) => tx.finish(&next, &email).await,
+        Some(next) => change.finish(&next, &email).await,
         None => Ok(PasswordOutcome::Invalid),
     }
 }

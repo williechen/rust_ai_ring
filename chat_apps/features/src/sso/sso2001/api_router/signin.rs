@@ -19,6 +19,8 @@ use shared::auth::token_digest;
 use sqlx::SqlitePool;
 
 use crate::common::web::room_path::canonical_room_id;
+use crate::sso::sso2001::sql_service::login_attempt::LoginAttempt;
+use shared::login_wait::LOGIN_ROUNDS;
 
 #[derive(Deserialize)]
 struct Credentials {
@@ -35,17 +37,6 @@ pub fn routes(pool: SqlitePool) -> Router {
         .route("/rat/read-session", get(session_status))
         .layer(DefaultBodyLimit::max(4096))
         .with_state(pool)
-}
-
-pub fn account_routes(pool: SqlitePool) -> Router {
-    Router::new().route("/index", get(account)).with_state(pool)
-}
-
-#[cfg(test)]
-fn test_routes(pool: SqlitePool) -> Router {
-    Router::new()
-        .nest("/sso/sso2001", routes(pool.clone()))
-        .nest("/mbr/mbr2002", account_routes(pool))
 }
 
 /// 同步延長有效工作階段與瀏覽器 Cookie。

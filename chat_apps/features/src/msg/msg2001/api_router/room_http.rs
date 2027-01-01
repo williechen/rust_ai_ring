@@ -1,7 +1,7 @@
 use crate::common::contract::RoomDetails;
 use crate::common::member_access::AccessError;
+use crate::common::member_access::MemberAccessState;
 use crate::config::state::AppState;
-use crate::config::state::MemberAccessState;
 use axum::Extension;
 use axum::Json;
 use axum::extract::Path;
@@ -54,12 +54,12 @@ pub async fn room_history(
         .identity
         .active_member(&headers)
         .await
-        .map_err(access_status)?;
+        .map_err(AccessError::http_status)?;
     if access
         .password
         .requires_change(&member)
         .await
-        .map_err(access_status)?
+        .map_err(AccessError::http_status)?
     {
         return Err(StatusCode::FORBIDDEN);
     }
@@ -88,13 +88,6 @@ pub async fn room_history(
             StatusCode::SERVICE_UNAVAILABLE
         }
     })
-}
-
-fn access_status(error: AccessError) -> StatusCode {
-    match error {
-        AccessError::Unauthorized => StatusCode::UNAUTHORIZED,
-        AccessError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-    }
 }
 
 /// 只允許已授權房間會員讀取該房間目前在線的顯示名稱。
@@ -150,14 +143,7 @@ mod room_details_tests {
         let rooms = Arc::new(
             crate::rom::rom2001::sql_service::rooms::SqliteRoomRepository::new(pool.clone()),
         );
-        crate::rom::rom2001::api_service::create::create_room(
-            rooms.as_ref(),
-            crate::rom::rom2001::api_service::create::CreateRoom {
-                id: "room-14".into(),
-                category_room_id: "category-14".into(),
-                name: "第十四天房間".into(),
-            },
-        )
+        sqlx::query("INSERT INTO rooms(id,category_room_id,name,desc,created_at,updated_at) VALUES(?1,?2,?3,'',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind("room-14").bind("category-14").bind("第十四天房間").execute(&pool)
         .await
         .unwrap();
         let state = crate::config::state::AppState::new(
@@ -236,7 +222,7 @@ mod roster_tests {
             room_members(
                 State(state.clone()),
                 Extension(pool.clone()),
-                Extension(MemberAccessState::new(pool.clone())),
+                Extension(crate::config::composition::member_access(pool.clone())),
                 Path("roster".into()),
                 HeaderMap::new()
             )
@@ -258,7 +244,7 @@ mod roster_tests {
         let (cache, Json(names)) = room_members(
             State(state.clone()),
             Extension(pool.clone()),
-            Extension(MemberAccessState::new(pool.clone())),
+            Extension(crate::config::composition::member_access(pool.clone())),
             Path("roster".into()),
             headers.clone(),
         )
@@ -273,7 +259,7 @@ mod roster_tests {
             room_members(
                 State(state.clone()),
                 Extension(pool.clone()),
-                Extension(MemberAccessState::new(pool.clone())),
+                Extension(crate::config::composition::member_access(pool.clone())),
                 Path("roster".into()),
                 headers.clone()
             )
@@ -288,7 +274,7 @@ mod roster_tests {
             room_members(
                 State(state),
                 Extension(pool.clone()),
-                Extension(MemberAccessState::new(pool.clone())),
+                Extension(crate::config::composition::member_access(pool.clone())),
                 Path("roster".into()),
                 headers
             )
