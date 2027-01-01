@@ -33,7 +33,7 @@ async fn rpt1001_e2e_001_invalid_dates_can_be_corrected_without_losing_fuzzy_fil
     let login = |pass: &str| {
         b.fill("[name=username]", "admin");
         b.fill("[name=password]", pass);
-        b.click("form[action='/sso/sso1001/index'] button[type=submit]");
+        b.click("form[action='/sso/sso1001/rat/create-session'] button[type=submit]");
     };
     b.go("http://127.0.0.1:3100/sso/sso1001/index");
     login("admin");
@@ -48,11 +48,11 @@ async fn rpt1001_e2e_001_invalid_dates_can_be_corrected_without_losing_fuzzy_fil
         ("email", "sso1001@example.test"),
     ] {
         b.fill(
-            &format!("form[action='/sso/sso1002/index'] [name={name}]"),
+            &format!("form[action='/sso/sso1002/rat/update-password'] [name={name}]"),
             value,
         );
     }
-    b.click("form[action='/sso/sso1002/index'] button[type=submit]");
+    b.click("form[action='/sso/sso1002/rat/update-password'] button[type=submit]");
     b.until(
         "改密後登入",
         "return location.pathname==='/sso/sso1001/index';",
@@ -144,7 +144,7 @@ async fn rpt1001_e2e_002_forbidden_source_returns_to_authorized_report_without_l
     let login = |pass: &str| {
         b.fill("[name=username]", "admin");
         b.fill("[name=password]", pass);
-        b.click("form[action='/sso/sso1001/index'] button[type=submit]");
+        b.click("form[action='/sso/sso1001/rat/create-session'] button[type=submit]");
     };
     b.go("http://127.0.0.1:3100/sso/sso1001/index");
     login("admin");
@@ -159,11 +159,11 @@ async fn rpt1001_e2e_002_forbidden_source_returns_to_authorized_report_without_l
         ("email", "sso1001@example.test"),
     ] {
         b.fill(
-            &format!("form[action='/sso/sso1002/index'] [name={name}]"),
+            &format!("form[action='/sso/sso1002/rat/update-password'] [name={name}]"),
             value,
         );
     }
-    b.click("form[action='/sso/sso1002/index'] button[type=submit]");
+    b.click("form[action='/sso/sso1002/rat/update-password'] button[type=submit]");
     b.until(
         "改密後登入",
         "return location.pathname==='/sso/sso1001/index';",
@@ -339,7 +339,7 @@ async fn rpt1001_e2e_003_invalid_pagination_is_correctable_with_fuzzy_date_conte
     let login = |pass: &str| {
         b.fill("[name=username]", "admin");
         b.fill("[name=password]", pass);
-        b.click("form[action='/sso/sso1001/index'] button[type=submit]");
+        b.click("form[action='/sso/sso1001/rat/create-session'] button[type=submit]");
     };
     b.go("http://127.0.0.1:3100/sso/sso1001/index");
     login("admin");
@@ -354,11 +354,11 @@ async fn rpt1001_e2e_003_invalid_pagination_is_correctable_with_fuzzy_date_conte
         ("email", "sso1001@example.test"),
     ] {
         b.fill(
-            &format!("form[action='/sso/sso1002/index'] [name={name}]"),
+            &format!("form[action='/sso/sso1002/rat/update-password'] [name={name}]"),
             value,
         );
     }
-    b.click("form[action='/sso/sso1002/index'] button[type=submit]");
+    b.click("form[action='/sso/sso1002/rat/update-password'] button[type=submit]");
     b.until(
         "改密後登入",
         "return location.pathname==='/sso/sso1001/index';",
@@ -426,7 +426,7 @@ async fn rpt1001_e2e_004_invalid_text_is_correctable_without_scope_loss_or_cooki
     let login = |pass: &str| {
         b.fill("[name=username]", "admin");
         b.fill("[name=password]", pass);
-        b.click("form[action='/sso/sso1001/index'] button[type=submit]");
+        b.click("form[action='/sso/sso1001/rat/create-session'] button[type=submit]");
     };
     b.go("http://127.0.0.1:3100/sso/sso1001/index");
     login("admin");
@@ -441,11 +441,11 @@ async fn rpt1001_e2e_004_invalid_text_is_correctable_without_scope_loss_or_cooki
         ("email", "sso1001@example.test"),
     ] {
         b.fill(
-            &format!("form[action='/sso/sso1002/index'] [name={name}]"),
+            &format!("form[action='/sso/sso1002/rat/update-password'] [name={name}]"),
             value,
         );
     }
-    b.click("form[action='/sso/sso1002/index'] button[type=submit]");
+    b.click("form[action='/sso/sso1002/rat/update-password'] button[type=submit]");
     b.until(
         "改密後登入",
         "return location.pathname==='/sso/sso1001/index';",

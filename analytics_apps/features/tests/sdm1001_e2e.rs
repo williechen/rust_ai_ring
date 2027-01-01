@@ -53,12 +53,15 @@ async fn sdm1001_e2e_001_register_from_dashboard_and_read_back_after_restart(poo
     let server = spawn(&database, &artifacts.join("server.log"));
     let browser = Browser::start("sdm1001_e2e_001", None);
     let login = |password: &str| {
-        browser.fill("form[action='/sso/sso1001/index'] [name=username]", "admin");
         browser.fill(
-            "form[action='/sso/sso1001/index'] [name=password]",
+            "form[action='/sso/sso1001/rat/create-session'] [name=username]",
+            "admin",
+        );
+        browser.fill(
+            "form[action='/sso/sso1001/rat/create-session'] [name=password]",
             password,
         );
-        browser.click("form[action='/sso/sso1001/index'] button[type=submit]");
+        browser.click("form[action='/sso/sso1001/rat/create-session'] button[type=submit]");
     };
     browser.go(&format!("{ORIGIN}/sso/sso1001/index"));
     login("admin");
@@ -73,11 +76,11 @@ async fn sdm1001_e2e_001_register_from_dashboard_and_read_back_after_restart(poo
         ("email", "sdm1001@example.test"),
     ] {
         browser.fill(
-            &format!("form[action='/sso/sso1002/index'] [name={name}]"),
+            &format!("form[action='/sso/sso1002/rat/update-password'] [name={name}]"),
             value,
         );
     }
-    browser.click("form[action='/sso/sso1002/index'] button[type=submit]");
+    browser.click("form[action='/sso/sso1002/rat/update-password'] button[type=submit]");
     browser.until(
         "首次改密後必須重登",
         "return location.pathname==='/sso/sso1001/index';",

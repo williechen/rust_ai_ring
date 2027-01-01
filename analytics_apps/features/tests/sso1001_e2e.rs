@@ -40,7 +40,7 @@ async fn sso1001_e2e_001_expired_report_login_restores_query_and_rejects_externa
     let login = |pass: &str| {
         b.fill("[name=username]", "admin");
         b.fill("[name=password]", pass);
-        b.click("form[action='/sso/sso1001/index'] button[type=submit]");
+        b.click("form[action='/sso/sso1001/rat/create-session'] button[type=submit]");
     };
     b.go("http://127.0.0.1:3100/sso/sso1001/index");
     b.until("登入頁載入", "return document.readyState==='complete';");
@@ -66,11 +66,11 @@ async fn sso1001_e2e_001_expired_report_login_restores_query_and_rejects_externa
         ("email", "sso1001@example.test"),
     ] {
         b.fill(
-            &format!("form[action='/sso/sso1002/index'] [name={name}]"),
+            &format!("form[action='/sso/sso1002/rat/update-password'] [name={name}]"),
             value,
         );
     }
-    b.click("form[action='/sso/sso1002/index'] button[type=submit]");
+    b.click("form[action='/sso/sso1002/rat/update-password'] button[type=submit]");
     b.until(
         "改密後登入",
         "return location.pathname==='/sso/sso1001/index';",
