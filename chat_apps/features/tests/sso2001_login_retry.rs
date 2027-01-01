@@ -44,7 +44,7 @@ async fn failed_login_keeps_safe_room_and_username_then_retry_creates_one_sessio
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert!(!response.headers().contains_key("set-cookie"));
     let html = String::from_utf8(
-        to_bytes(response.into_body(), 20000)
+        to_bytes(response.into_body(), 65536)
             .await
             .unwrap()
             .to_vec(),
@@ -88,7 +88,7 @@ async fn failed_login_keeps_safe_room_and_username_then_retry_creates_one_sessio
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     let html = String::from_utf8(
-        to_bytes(response.into_body(), 20000)
+        to_bytes(response.into_body(), 65536)
             .await
             .unwrap()
             .to_vec(),

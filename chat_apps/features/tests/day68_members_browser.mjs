@@ -342,7 +342,7 @@ try {
     const room = db.prepare("SELECT id FROM rooms WHERE name=?").get("綜合聊天室").id;
     await pa.goto(base + "/");
     await navigation(pa, "管理");
-    await wait(async () => (await pa.locator('form[action="/sso/sso2001/delete-session"] [name=csrf]').count()) === 1, "登出權杖");
+    await wait(async () => (await pa.locator('form[action="/sso/sso2001/rat/delete-session"] [name=csrf]').count()) === 1, "登出權杖");
     record("登入後導覽切換管理與真CSRF登出表單");
 
     await wait(async () => await (await pa.locator(".room-directory").innerText()).includes("綜合聊天室"), "初次目錄");

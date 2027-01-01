@@ -13,7 +13,6 @@ use serde_json::Value;
 use serde_json::json;
 use sqlx::SqlitePool;
 use sqlx::migrate::Migrator;
-use sqlx::sqlite::SqlitePoolOptions;
 use tower::ServiceExt;
 
 async fn setup(pool: &SqlitePool) -> Router {

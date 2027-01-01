@@ -49,7 +49,7 @@ async fn persistent_account_wait_blocks_correct_password_without_extending_and_s
     assert!(wait.headers().contains_key("retry-after"));
     assert!(!wait.headers().contains_key("set-cookie"));
     let html =
-        String::from_utf8(to_bytes(wait.into_body(), 20000).await.unwrap().to_vec()).unwrap();
+        String::from_utf8(to_bytes(wait.into_body(), 65536).await.unwrap().to_vec()).unwrap();
     assert!(html.contains("尚須等待"));
     assert!(html.contains("/msg/msg2001/room/00000000-0000-0000-0000-000000000052"));
     assert!(!html.contains("correct-password"));

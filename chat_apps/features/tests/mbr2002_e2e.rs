@@ -35,7 +35,7 @@ async fn mbr2002_e2e_001_profile_entry_save_cancel_and_session_scope(pool: sqlx:
             &root.join("server.log"),
         )
     };
-    let mut server = Some(start());
+    let _server = start();
     wait("Chat啟動", || {
         TcpStream::connect(("127.0.0.1", 3000)).ok()
     });

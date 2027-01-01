@@ -220,7 +220,11 @@ async fn room_creation_requires_action_and_deny_leaves_no_room() {
     )
     .await
     .unwrap();
-    assert!(!String::from_utf8_lossy(&body).contains("action=\"/rom/rom2001/rat/create-room\""));
+    // 頁面樣式的選擇器也含 action 字串，只核對實際表單。
+    assert!(
+        !String::from_utf8_lossy(&body)
+            .contains("<form method=\"post\" action=\"/rom/rom2001/rat/create-room\"")
+    );
 }
 
 #[tokio::test]

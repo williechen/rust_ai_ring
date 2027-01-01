@@ -2,7 +2,6 @@ mod storage {
     use chat_features::common::domain::ChatMessage;
     use chat_features::common::domain::MessageAuthor;
     use chat_features::common::sql_mapper::room_message::MessageRepository;
-    use chat_features::common::sql_mapper::room_message::RoomRepository;
     use chat_features::msg::msg2001::sql_service::messages::SqliteMessageRepository;
     use chat_features::rom::rom2001::api_service::create::CreateRoom;
     use chat_features::rom::rom2001::api_service::create::create_room;
