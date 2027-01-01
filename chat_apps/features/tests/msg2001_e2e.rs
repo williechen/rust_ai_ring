@@ -59,7 +59,7 @@ async fn msg2001_e2e_001_reconnect_keeps_draft_recovers_history_and_rechecks_ses
     ] {
         b.fill(&format!("[name={name}]"), value);
     }
-    b.click("form[action='/mbr/mbr2001/index'] button");
+    b.click("form[action='/mbr/mbr2001/rat/create-member'] button");
     b.until(
         "註冊完成",
         "return location.pathname==='/mbr/mbr2001/complete';",
@@ -73,7 +73,7 @@ async fn msg2001_e2e_001_reconnect_keeps_draft_recovers_history_and_rechecks_ses
     );
     b.fill("[name=username]", "rust_msg2001");
     b.fill("[name=password]", "Synthetic-reconnect-msg2001");
-    b.click("form[action='/sso/sso2001/index'] button");
+    b.click("form[action='/sso/sso2001/rat/create-session'] button");
     b.until("房間連線成功","return !!document.querySelector('.chat-composer textarea')&&document.querySelector('.conversation-heading').textContent.includes('已連線');");
     b.fill(".chat-composer textarea", "斷線前的送出狀態");
     b.click(".chat-composer button");
@@ -241,7 +241,7 @@ async fn msg2001_e2e_002_offline_send_is_disabled_and_explicit_resend_is_once(
     ] {
         b.fill(&format!("[name={name}]"), value);
     }
-    b.click("form[action='/mbr/mbr2001/index'] button");
+    b.click("form[action='/mbr/mbr2001/rat/create-member'] button");
     b.until(
         "註冊完成",
         "return location.pathname==='/mbr/mbr2001/complete';",
@@ -255,7 +255,7 @@ async fn msg2001_e2e_002_offline_send_is_disabled_and_explicit_resend_is_once(
     );
     b.fill("[name=username]", "rust_msg2001");
     b.fill("[name=password]", "Synthetic-reconnect-msg2001");
-    b.click("form[action='/sso/sso2001/index'] button");
+    b.click("form[action='/sso/sso2001/rat/create-session'] button");
     b.until("房間連線成功","return !!document.querySelector('.chat-composer textarea')&&document.querySelector('.conversation-heading').textContent.includes('已連線');");
     b.fill(".chat-composer textarea", "離線後仍保留的草稿");
     drop(server.take());

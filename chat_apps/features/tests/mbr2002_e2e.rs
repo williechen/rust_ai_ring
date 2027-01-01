@@ -50,7 +50,7 @@ async fn mbr2002_e2e_001_profile_entry_save_cancel_and_session_scope(pool: sqlx:
     ] {
         b.fill(&format!("[name={name}]"), value);
     }
-    b.click("form[action='/mbr/mbr2001/index'] button");
+    b.click("form[action='/mbr/mbr2001/rat/create-member'] button");
     b.until(
         "註冊完成",
         "return location.pathname==='/mbr/mbr2001/complete';",
@@ -58,7 +58,7 @@ async fn mbr2002_e2e_001_profile_entry_save_cancel_and_session_scope(pool: sqlx:
     b.go("http://127.0.0.1:3000/sso/sso2001/index");
     b.fill("[name=username]", "rust_mbr2002");
     b.fill("[name=password]", "Synthetic-profile-mbr2002");
-    b.click("form[action='/sso/sso2001/index'] button");
+    b.click("form[action='/sso/sso2001/rat/create-session'] button");
     b.until(
         "個人管理",
         "return location.pathname==='/mbr/mbr2002/index';",
@@ -91,7 +91,7 @@ async fn mbr2002_e2e_001_profile_entry_save_cancel_and_session_scope(pool: sqlx:
     );
     b.fill("#profile-display-name", "已儲存會員");
     b.fill("#profile-email", "mbr2002-updated@example.test");
-    b.click("form[action='/mbr/mbr2002/profile'] button");
+    b.click("form[action='/mbr/mbr2002/rat/update-profile'] button");
     b.until(
         "儲存成功回饋",
         "return document.querySelector('[role=alert]')?.textContent==='本人資料已儲存';",

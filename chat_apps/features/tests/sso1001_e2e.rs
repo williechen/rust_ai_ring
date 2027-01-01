@@ -174,7 +174,7 @@ async fn journey(pool: SqlitePool, browser_case: Option<&str>) {
         TcpStream::connect(("127.0.0.1", 3000)).ok()
     });
     let origin = ("Origin", "http://127.0.0.1:3000");
-    let home = call("GET", "/", &[], "");
+    let home = call("GET", "/rdi/rdi2001/index", &[], "");
     status(&home, "200");
     assert!(home.contains("href=\"/sso/sso1001/index\""));
     let start = call(
@@ -349,7 +349,7 @@ async fn journey(pool: SqlitePool, browser_case: Option<&str>) {
     );
     if let Some(case) = browser_case {
         let browser = Browser::start(case, None);
-        browser.go("http://127.0.0.1:3000/");
+        browser.go("http://127.0.0.1:3000/rdi/rdi2001/index");
         browser.click("a[href='/sso/sso1001/index']");
         browser.until(
         "以瀏覽器看到管理登入表單",
@@ -357,7 +357,7 @@ async fn journey(pool: SqlitePool, browser_case: Option<&str>) {
     );
         browser.fill("#admin-account", "admin");
         browser.fill("#admin-secret", "N3wLocalFixture!");
-        browser.click("form[action='/sso/sso1001/index'] button[type=submit]");
+        browser.click("form[action='/sso/sso1001/rat/create-session'] button[type=submit]");
         browser.until("以瀏覽器看到 SQLite 的實際會員","return location.pathname==='/mbr/mbr1001/index' && document.querySelector('tbody')?.textContent.includes('fixture-member');");
         browser.click("form[action='/sso/sso1001/rat/delete-session'] button[type=submit]");
         browser.until(

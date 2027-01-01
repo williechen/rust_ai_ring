@@ -40,7 +40,7 @@ async fn rdi2001_e2e_001_search_enter_respects_ime_modifiers_and_category(pool: 
         sqlx::query("INSERT INTO rooms(id,category_room_id,name,desc,created_at,updated_at) VALUES(?,'rdi_keyboard',?,'',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(uuid::Uuid::new_v4().to_string()).bind(name).execute(&pool).await.unwrap();
     }
     let b = Browser::start("rdi2001_e2e_001", None);
-    b.go("http://127.0.0.1:3000/");
+    b.go("http://127.0.0.1:3000/rdi/rdi2001/index");
     b.until("目錄水合就緒","return !!document.querySelector('[data-category=rdi_keyboard]')&&!document.querySelector('.directory-search button[type=submit]').disabled;");
     b.click("[data-category=rdi_keyboard]");
     b.until("分類資料就緒","return document.querySelectorAll('.room-card').length===3&&!document.querySelector('.directory-search button[type=submit]').disabled;");
@@ -202,7 +202,7 @@ async fn rdi2001_e2e_002_missing_page_returns_to_directory_without_changing_api_
     b.go("http://127.0.0.1:3000/missing-page?secret=synthetic-not-for-page");
     b.until(
         "可明確返回清單",
-        "return !!document.querySelector('a[href=\"/\"]');",
+        "return !!document.querySelector('a[href=\"/rdi/rdi2001/index\"]');",
     );
     assert!(b.read("return document.body.textContent.includes('找不到頁面')&&!document.body.textContent.includes('synthetic-not-for-page');",json!([])).as_bool().unwrap());
     b.save("遺失頁面");
@@ -215,7 +215,7 @@ async fn rdi2001_e2e_002_missing_page_returns_to_directory_without_changing_api_
         assert_eq!(responses[i][0], json!(404));
         assert_eq!(responses[i][2], json!(""));
     }
-    b.click("a[href='/']");
+    b.click("a[href='/rdi/rdi2001/index']");
     b.until("真目錄水合完成","return !!document.querySelector('#directory-query')&&!document.querySelector('.directory-search button[type=submit]').disabled;");
     b.save("返回聊天室清單");
 }

@@ -43,6 +43,13 @@ pub async fn require_room_member(
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
+    // `nest` 會移除模組前綴；以完整網址解析房間識別碼。
+    let path = request
+        .extensions()
+        .get::<axum::extract::OriginalUri>()
+        .map_or_else(|| request.uri(), |original| &original.0)
+        .path()
+        .to_owned();
     match state
         .access
         .identity
@@ -52,7 +59,7 @@ pub async fn require_room_member(
     {
         Ok(member) => {
             use crate::msg::msg2001::api_service::room_entry::{self, RoomEntryError};
-            let id = canonical_room_id(request.uri().path());
+            let id = canonical_room_id(&path);
             let excluded = state.excluded(&member, id.as_deref().unwrap_or_default());
             match room_entry::authorize_room_entry(
                 state.rooms.as_ref(),
@@ -74,7 +81,7 @@ pub async fn require_room_member(
             }
         }
         Err(StatusCode::UNAUTHORIZED) => {
-            let id = canonical_room_id(request.uri().path()).ok_or(StatusCode::UNAUTHORIZED)?;
+            let id = canonical_room_id(&path).ok_or(StatusCode::UNAUTHORIZED)?;
             Ok(
                 Redirect::to(&format!("/sso/sso2001/index?next=/msg/msg2001/room/{id}"))
                     .into_response(),
