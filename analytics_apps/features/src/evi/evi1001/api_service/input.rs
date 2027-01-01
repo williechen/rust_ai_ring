@@ -1,8 +1,5 @@
+use crate::common::event_type::valid_event_type;
 use crate::evi::evi1001::api_dto::EventInput;
-
-pub fn valid_event_type(value: &str) -> bool {
-    crate::evi::evi1001::api_dto::event_type::valid(value)
-}
 
 pub fn valid_event(event: &EventInput) -> bool {
     event.schema_version == 1

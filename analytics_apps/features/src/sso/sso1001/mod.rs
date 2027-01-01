@@ -9,7 +9,7 @@ pub mod sql_service;
 pub mod web_ui;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn routes() -> axum::Router<crate::evi::evi1001::api_router::ingestion::IngestState> {
+pub(crate) fn routes() -> axum::Router<crate::config::state::AppState> {
     use axum::routing::{get, post};
     axum::Router::new()
         .route("/index", get(api_router::implementation::login_page))

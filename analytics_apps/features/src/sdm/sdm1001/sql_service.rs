@@ -3,22 +3,43 @@ use super::api_dto::{
 };
 use super::sql_dto::SourceRow;
 use super::sql_mapper::SourceStore;
-use crate::acl::acl1001::sql_service::permissions::PERMISSION_SQL;
+use crate::common::access::{Crud, Permissions};
 use sqlx::{PgPool, Postgres, Transaction};
 
 #[derive(Clone)]
-pub(super) struct PgSources(pub(super) PgPool);
+pub(super) struct PgSources {
+    pub(super) pool: PgPool,
+    pub(super) permissions: std::sync::Arc<dyn Permissions>,
+}
+
+impl PgSources {
+    /// 在同一交易快照內核對來源管理頁的操作權限。
+    async fn permit(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        hash: &str,
+        operation: Crud,
+    ) -> Result<bool, Error> {
+        self.permissions
+            .allowed_in(tx, hash, super::PAGE_PATH, operation)
+            .await
+            .map_err(|_| Error::Unavailable)
+    }
+}
 
 async fn context(tx: &mut Transaction<'_, Postgres>, session_hash: &str) -> Result<String, Error> {
-    // Account and Session writers use these existing rows. The transaction
-    // evaluates ACL and source visibility under a single PostgreSQL snapshot.
+    // 身分、權限與來源可見範圍在同一個 PostgreSQL 快照判斷，不鎖定帳號或工作階段。
     let row: Option<(String, String, String, bool)> = sqlx::query_as(
-        r#"SELECT u.id, u.user_pd, s.credential_fingerprint, s.restricted OR u.is_init_pd
-           FROM uac_login_session s
-           JOIN uac_user u ON u.id = s.user_id
-           WHERE s.token_hash = $1 AND u.user_status = 'active'
-             AND s.expires_at > floor(extract(epoch FROM now()))::bigint
-           FOR SHARE OF u, s"#,
+        r#"SELECT u.id
+            , u.user_pd
+            , s.credential_fingerprint
+            , s.restricted OR u.is_init_pd
+        FROM uac_login_session s
+        JOIN uac_user u 
+            ON u.id = s.user_id
+        WHERE s.token_hash = $1 
+            AND u.user_status = 'active'
+            AND s.expires_at > floor(extract(epoch FROM now()))::bigint"#,
     )
     .bind(session_hash)
     .fetch_optional(&mut **tx)
@@ -34,20 +55,6 @@ async fn context(tx: &mut Transaction<'_, Postgres>, session_hash: &str) -> Resu
     Ok(actor)
 }
 
-async fn permit(
-    tx: &mut Transaction<'_, Postgres>,
-    hash: &str,
-    operation: &str,
-) -> Result<bool, Error> {
-    sqlx::query_scalar(PERMISSION_SQL)
-        .bind(hash)
-        .bind(super::PAGE_PATH)
-        .bind(operation)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(|_| Error::Unavailable)
-}
-
 async fn begin(pool: &PgPool) -> Result<Transaction<'_, Postgres>, Error> {
     let mut tx = pool.begin().await.map_err(|_| Error::Unavailable)?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
@@ -59,13 +66,13 @@ async fn begin(pool: &PgPool) -> Result<Transaction<'_, Postgres>, Error> {
 
 impl SourceStore for PgSources {
     async fn list_sources(&self, hash: &str) -> Result<Catalog, Error> {
-        let mut tx = begin(&self.0).await?;
+        let mut tx = begin(&self.pool).await?;
         let actor = context(&mut tx, hash).await?;
-        if !permit(&mut tx, hash, "read").await? {
+        if !self.permit(&mut tx, hash, Crud::Read).await? {
             return Err(Error::Denied);
         }
-        let all = permit(&mut tx, hash, "read-all").await?;
-        let can_register = permit(&mut tx, hash, "create").await?;
+        let all = self.permit(&mut tx, hash, Crud::ReadAll).await?;
+        let can_register = self.permit(&mut tx, hash, Crud::Create).await?;
         let sources = sqlx::query_as::<_, SourceRow>(
             r#"SELECT s.source_id::text AS id, s.display_name, s.source_code, u.user_acnt AS registrant
                FROM service_source s
@@ -101,12 +108,12 @@ impl SourceStore for PgSources {
         hash: &str,
         id: uuid::Uuid,
     ) -> Result<RegistrationAudit, Error> {
-        let mut tx = begin(&self.0).await?;
+        let mut tx = begin(&self.pool).await?;
         let actor = context(&mut tx, hash).await?;
-        if !permit(&mut tx, hash, "read").await? {
+        if !self.permit(&mut tx, hash, Crud::Read).await? {
             return Err(Error::Denied);
         }
-        let all = permit(&mut tx, hash, "read-all").await?;
+        let all = self.permit(&mut tx, hash, Crud::ReadAll).await?;
         let id = id.to_string();
         let source_name = sqlx::query_scalar::<_, String>(
             "SELECT display_name FROM service_source WHERE source_id=CAST($1 AS uuid) AND ($2 OR owner_id=$3)",
@@ -143,12 +150,12 @@ impl SourceStore for PgSources {
         id: uuid::Uuid,
         input: NewSource,
     ) -> Result<bool, Error> {
-        let mut tx = begin(&self.0).await?;
+        let mut tx = begin(&self.pool).await?;
         let actor = context(&mut tx, hash).await?;
-        if !permit(&mut tx, hash, "create").await? {
+        if !self.permit(&mut tx, hash, Crud::Create).await? {
             return Err(Error::Denied);
         }
-        let can_read = permit(&mut tx, hash, "read").await?;
+        let can_read = self.permit(&mut tx, hash, Crud::Read).await?;
         let id = id.to_string();
         sqlx::query(
             "INSERT INTO service_source (source_id,owner_id,display_name,source_code) VALUES ($1::text::uuid,$2,$3,$4)",
@@ -163,11 +170,7 @@ impl SourceStore for PgSources {
             Some(db) if db.is_unique_violation() && db.constraint() == Some("service_source_owner_code_key") => Error::Duplicate,
             _ => Error::Unavailable,
         })?;
-        sqlx::query("INSERT INTO analytics_account_audit (id,actor_id,target_id,action,result) VALUES ($1,$2,$3,'register_source','registered')")
-            .bind(uuid::Uuid::new_v4().to_string())
-            .bind(actor)
-            .bind(id)
-            .execute(&mut *tx)
+        crate::common::audit::record(&mut *tx, &actor, &id, "register_source", "registered")
             .await
             .map_err(|_| Error::Unavailable)?;
         tx.commit().await.map_err(|_| Error::Unavailable)?;

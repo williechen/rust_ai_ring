@@ -1,1 +1,1 @@
-pub mod navigation;
+pub mod session_settings;

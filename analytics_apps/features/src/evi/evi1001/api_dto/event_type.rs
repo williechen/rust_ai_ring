@@ -1,8 +1,3 @@
-/// 事件代碼保留原始值，僅驗既有位元組長度及前後空白界線。
-pub fn valid(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 128 && value.trim() == value
-}
-
 /// 此切片只接受UTC的明確日期時間；真正日期由PostgreSQL型別再次核對。
 pub fn utc_timestamp(value: &str) -> bool {
     let b = value.as_bytes();

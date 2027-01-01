@@ -2,18 +2,16 @@ use crate::rpt::rpt1001::web_dto::DailyChartView;
 use crate::rpt::rpt1001::web_service::{report_export_url, report_view_url};
 use std::collections::BTreeMap;
 
-use crate::sam::sam1001::web_ui::navigation::NavigationPage;
+use crate::common::web::navigation::NavigationPage;
 use leptos::prelude::*;
 
-use crate::evi::evi1001::sql_service::storage::EventSummary;
+use crate::rpt::rpt1001::sql_dto::SummaryRow;
 
 use crate::common::web::management::ManagementShell;
 use crate::rpt::rpt1001::api_service::implementation::PageWindow;
 use crate::rpt::rpt1001::web_service::dashboard_url;
 
 use crate::rpt::rpt1001::web_service::summary_count_label;
-pub use crate::sso::sso1001::web_ui::implementation::render_login;
-pub use crate::sso::sso1001::web_ui::implementation::render_login_result;
 
 /// 只格式化既有篩選文案，不影響來源與事件類型的授權。
 fn filter_description(event_type: &str) -> String {
@@ -380,152 +378,12 @@ pub(crate) fn render_invalid_date_range(
     }.to_html())
 }
 
-pub fn render_dashboard_filtered(
-    source_label: &'static str,
-    total: i64,
-    source: &str,
-    event_type: &str,
-) -> String {
-    render_dashboard_with_rows(source_label, total, source, event_type, &[])
-}
-
-/// 以已提交的 PostgreSQL 彙總資料呈現報表，並保留既有呈現呼叫契約。
-pub fn render_dashboard_with_rows(
-    source_label: &'static str,
-    total: i64,
-    source: &str,
-    event_type: &str,
-    rows: &[EventSummary],
-) -> String {
-    render_dashboard_with_rows_csrf(source_label, total, source, event_type, rows, "")
-}
-
-/// 由已驗證的工作階段提供登出 CSRF，不能由畫面自行產生授權依據。
-/// 快照測試使用的呈現函式不負責授權判斷。
-pub fn render_dashboard_with_rows_csrf(
-    source_label: &'static str,
-    total: i64,
-    source: &str,
-    event_type: &str,
-    rows: &[EventSummary],
-    logout_csrf: &str,
-) -> String {
-    // 相容快照明示授權頁；正式路由傳入資料庫計算結果。
-    let pages = vec![NavigationPage {
-        category_id: "snapshot-member".into(),
-        category_name: "會員管理".into(),
-        page_id: "snapshot-password".into(),
-        page_name: "修改密碼".into(),
-        path: "/sso/sso1002/index".into(),
-    }];
-    render_dashboard_authorized(
-        source_label,
-        total,
-        source,
-        event_type,
-        rows,
-        logout_csrf,
-        true,
-        true,
-        pages,
-        true,
-    )
-}
-
-/// 正式後台只輸出已授權來源的導覽連結；伺服器查詢仍獨立核權。
-pub fn render_dashboard_with_rows_csrf_acl(
-    source_label: &'static str,
-    total: i64,
-    source: &str,
-    event_type: &str,
-    rows: &[EventSummary],
-    logout_csrf: &str,
-    allow_chat: bool,
-    allow_pet: bool,
-) -> String {
-    render_dashboard_authorized(
-        source_label,
-        total,
-        source,
-        event_type,
-        rows,
-        logout_csrf,
-        allow_chat,
-        allow_pet,
-        Vec::new(),
-        true,
-    )
-}
-
-pub(crate) fn render_dashboard_authorized(
-    source_label: &'static str,
-    total: i64,
-    source: &str,
-    event_type: &str,
-    rows: &[EventSummary],
-    logout_csrf: &str,
-    allow_chat: bool,
-    allow_pet: bool,
-    pages: Vec<NavigationPage>,
-    can_export: bool,
-) -> String {
-    render_dashboard_dictionary(
-        source_label,
-        total,
-        source,
-        event_type,
-        rows,
-        logout_csrf,
-        allow_chat,
-        allow_pet,
-        pages,
-        can_export,
-        Vec::new(),
-        1,
-        rows.len().max(1),
-    )
-}
-
-pub(crate) fn render_dashboard_dictionary(
-    source_label: &'static str,
-    total: i64,
-    source: &str,
-    event_type: &str,
-    rows: &[EventSummary],
-    logout_csrf: &str,
-    allow_chat: bool,
-    allow_pet: bool,
-    pages: Vec<NavigationPage>,
-    can_export: bool,
-    dictionary: Vec<(String, String, String)>,
-    page: usize,
-    page_size: usize,
-) -> String {
-    render_dashboard_with_daily(
-        source_label,
-        total,
-        source,
-        event_type,
-        rows,
-        logout_csrf,
-        allow_chat,
-        allow_pet,
-        pages,
-        can_export,
-        dictionary,
-        page,
-        page_size,
-        None,
-        false,
-    )
-}
-
 pub(crate) fn render_dashboard_with_daily(
     source_label: &'static str,
     total: i64,
     source: &str,
     event_type: &str,
-    rows: &[EventSummary],
+    rows: &[SummaryRow],
     logout_csrf: &str,
     allow_chat: bool,
     allow_pet: bool,
@@ -581,150 +439,66 @@ pub(crate) fn render_dashboard_with_daily(
     )
 }
 
-// 兩參數呼叫仍使用相同的報表呈現契約。
-pub fn render_dashboard(source_label: &'static str, total: i64) -> String {
-    let source = if source_label == "Pet" {
-        "desktop_pet"
-    } else {
-        "web_chat"
-    };
-    render_dashboard_filtered(source_label, total, source, "")
+/// 測試案例的報表條件；只需列出與預設不同的欄位，仍由正式呈現入口產生頁面。
+#[cfg(test)]
+struct ReportCase<'a> {
+    label: &'static str,
+    total: i64,
+    source: &'a str,
+    event_type: &'a str,
+    rows: &'a [SummaryRow],
+    csrf: &'a str,
+    allow_chat: bool,
+    allow_pet: bool,
+    pages: Vec<NavigationPage>,
+    can_export: bool,
+    dictionary: Vec<(String, String, String)>,
+    page: usize,
+    page_size: usize,
 }
 
-#[component]
-fn ChangePasswordView(
-    restricted: bool,
-    csrf: String,
-    logout_csrf: String,
-    pages: Vec<NavigationPage>,
-    can_update: bool,
-) -> impl IntoView {
-    let heading = if restricted {
-        "首次登入須更換密碼與Email"
-    } else {
-        "修改密碼與Email"
-    };
-    view! {
-        <html lang="zh-Hant">
-            <head>
-                <meta charset="utf-8"/>
-                <meta name="viewport" content="width=device-width, initial-scale=1"/>
-                <title>"修改密碼"</title>
-                <style data-project-style="analytics">{include_str!("../../../../assets/server/css/dashboard.css")}</style>
-            </head>
-            <body><ManagementShell pages logout_csrf>
-                <h1>{heading}</h1>
-                {if can_update { view! { <form method="post" action="/sso/sso1002/rat/update-password">
-                    <input type="hidden" name="csrf" value=csrf/>
-                    <p>
-                        <label for="change-current">"目前密碼"</label>
-                        <input id="change-current" type="password" name="current_password"
-                            autocomplete="current-password" required maxlength="128"/>
-                    </p>
-                    <p>
-                        <label for="change-new">"新密碼"</label>
-                        <input id="change-new" type="password" name="new_password"
-                            autocomplete="new-password" required minlength="8" maxlength="128"/>
-                    </p>
-                    <p>
-                        <label for="change-confirm">"確認新密碼"</label>
-                        <input id="change-confirm" type="password" name="confirm_password"
-                            autocomplete="new-password" required minlength="8" maxlength="128"/>
-                    </p>
-                    <p>
-                       <label for="change-email">"唯一Email"</label>
-                        <input id="change-email" type="email" name="email"
-                            autocomplete="email" required maxlength="254"/>
-                    </p>
-                    <button type="submit">"儲存並重新登入"</button>
-                </form> }.into_any() } else { view! { <p>"沒有修改密碼 action；請聯絡管理員處理授權。"</p> }.into_any() }}
-                <p>"成功後所有裝置都須重新登入。Email不驗證；寄信重設尚未接通。"</p>
-                </ManagementShell></body>
-        </html>
+#[cfg(test)]
+impl Default for ReportCase<'_> {
+    fn default() -> Self {
+        Self {
+            label: "Chat",
+            total: 0,
+            source: "web_chat",
+            event_type: "",
+            rows: &[],
+            csrf: "",
+            allow_chat: true,
+            allow_pet: true,
+            pages: Vec::new(),
+            can_export: true,
+            dictionary: Vec::new(),
+            page: 1,
+            page_size: 25,
+        }
     }
 }
 
-pub fn render_change_password(restricted: bool, csrf: String) -> String {
-    render_change_password_with_logout(restricted, csrf, String::new())
-}
-
-pub fn render_change_password_with_logout(
-    restricted: bool,
-    csrf: String,
-    logout_csrf: String,
-) -> String {
-    render_change_password_authorized(restricted, csrf, logout_csrf, Vec::new(), true)
-}
-
-pub(crate) fn render_change_password_authorized(
-    restricted: bool,
-    csrf: String,
-    logout_csrf: String,
-    pages: Vec<NavigationPage>,
-    can_update: bool,
-) -> String {
-    format!(
-        "<!doctype html>{}",
-        view! {
-            <ChangePasswordView restricted csrf logout_csrf pages can_update/>
-        }
-        .to_html()
-    )
-}
-
-#[component]
-fn SessionSettingsView(
-    seconds: i64,
-    csrf: String,
-    logout_csrf: String,
-    pages: Vec<NavigationPage>,
-    can_update: bool,
-) -> impl IntoView {
-    view! {
-        <html lang="zh-Hant">
-        <head>
-            <meta charset="utf-8"/>
-            <meta name="viewport" content="width=device-width, initial-scale=1"/>
-            <title>"工作階段設定"</title>
-            <style data-project-style="analytics">{include_str!("../../../../assets/server/css/dashboard.css")}</style>
-        </head>
-        <body>
-            <ManagementShell pages logout_csrf>
-                <section aria-labelledby="session-settings-title">
-                    <h1 id="session-settings-title">"管理工作階段閒置秒數"</h1>
-                    <p>"範圍 60 至 86400 秒；有效登入與續期套用目前設定。"</p>
-                    {if can_update {
-                        view! { <form method="post" action="/sam/sam1001/rat/update-session-settings">
-                            <input type="hidden" name="csrf" value=csrf/>
-                            <label for="session-seconds">"閒置秒數"</label>
-                            <input id="session-seconds" type="number" name="idle_seconds"
-                                min="60" max="86400" required value=seconds/>
-                            <button type="submit">"儲存閒置期限"</button>
-                        </form> }.into_any()
-                    } else {
-                        view! { <p>"沒有修改工作階段設定的權限。"</p> }.into_any()
-                    }}
-                </section>
-            </ManagementShell>
-        </body>
-        </html>
+#[cfg(test)]
+impl ReportCase<'_> {
+    fn html(self) -> String {
+        render_dashboard_with_daily(
+            self.label,
+            self.total,
+            self.source,
+            self.event_type,
+            self.rows,
+            self.csrf,
+            self.allow_chat,
+            self.allow_pet,
+            self.pages,
+            self.can_export,
+            self.dictionary,
+            self.page,
+            self.page_size,
+            None,
+            false,
+        )
     }
-}
-
-pub(crate) fn render_session_settings(
-    seconds: i64,
-    csrf: String,
-    logout_csrf: String,
-    pages: Vec<NavigationPage>,
-    can_update: bool,
-) -> String {
-    format!(
-        "<!doctype html>{}",
-        view! {
-            <SessionSettingsView seconds csrf logout_csrf pages can_update/>
-        }
-        .to_html()
-    )
 }
 
 #[cfg(test)]
@@ -733,7 +507,11 @@ mod results_jump_tests {
 
     #[test]
     fn confirmed_compact_filters_omit_jump_and_keep_query_contract() {
-        let html = render_dashboard_filtered("Chat", 0, "web_chat", "chat.message.persisted");
+        let html = ReportCase {
+            event_type: "chat.message.persisted",
+            ..ReportCase::default()
+        }
+        .html();
         assert!(!html.contains("跳至查詢結果"));
         assert!(!html.contains("href=\"#report-results-title\""));
         assert!(html.contains("id=\"report-results-title\" tabindex=\"-1\""));
@@ -750,7 +528,12 @@ mod source_switch_tests {
     use crate::rpt::rpt1001::web_ui::dashboard::*;
     #[test]
     fn source_navigation_preserves_exact_utf8_filter_and_escapes_markup() {
-        let html = render_dashboard_filtered("Chat", 1, "web_chat", "chat.中文 &");
+        let html = ReportCase {
+            total: 1,
+            event_type: "chat.中文 &",
+            ..ReportCase::default()
+        }
+        .html();
         assert!(html.contains("name=\"source\""));
         assert!(html.contains("value=\"desktop_pet\""));
         assert!(html.contains("value=\"chat.中文 &amp;\""));
@@ -763,17 +546,16 @@ mod kind_navigation_tests {
     use crate::rpt::rpt1001::web_ui::dashboard::*;
     #[test]
     fn kind_carow_links_to_real_exact_filter_and_escapes_html() {
-        let html = render_dashboard_with_rows(
-            "Chat",
-            1,
-            "web_chat",
-            "",
-            &[EventSummary {
+        let html = ReportCase {
+            total: 1,
+            rows: &[SummaryRow {
                 source_app: "web_chat".into(),
                 event_type: "chat.中文 &".into(),
                 total: 1,
             }],
-        );
+            ..ReportCase::default()
+        }
+        .html();
         assert!(html.contains("event_type=chat.%E4%B8%AD%E6%96%87%20%26"));
         assert!(html.contains("href="));
         assert!(html.contains("chat.中文 &amp;"));
@@ -787,7 +569,13 @@ mod tests {
 
     #[test]
     fn active_source_is_marked_for_accessibility() {
-        let html = render_dashboard("Pet", 3);
+        let html = ReportCase {
+            label: "Pet",
+            total: 3,
+            source: "desktop_pet",
+            ..ReportCase::default()
+        }
+        .html();
         assert!(html.contains("desktop_pet"));
         assert!(html.contains("for=\"analytics-source\""));
         assert!(html.contains("value=\"desktop_pet\" selected"));
@@ -799,7 +587,7 @@ mod tests {
 mod login_page_is_server_rendered_with_accessible_fields_cases {
     #[test]
     fn login_page_is_server_rendered_with_accessible_fields() {
-        let html = crate::sso::sso1001::web_ui::implementation::render_login();
+        let html = crate::sso::sso1001::web_ui::implementation::render_login_with_next("", "", "");
         assert_eq!(html.matches("<!doctype html>").count(), 1);
         assert!(html.contains("action=\"/sso/sso1001/rat/create-session\""));
         assert!(html.contains("name=\"username\""));
@@ -812,10 +600,8 @@ mod login_page_is_server_rendered_with_accessible_fields_cases {
 mod change_form_keeps_wire_names_and_escapes_attribute_values_cases {
     #[test]
     fn change_form_keeps_wire_names_and_escapes_attribute_values() {
-        let html = crate::rpt::rpt1001::web_ui::dashboard::render_change_password(
-            true,
-            "a\" onfocus=\"bad".into(),
-        );
+        let html =
+            crate::sso::sso1002::web_ui::render_change_password(true, "a\" onfocus=\"bad".into());
         assert_eq!(html.matches("<!doctype html>").count(), 1);
         for name in [
             "current_password",
@@ -829,10 +615,8 @@ mod change_form_keeps_wire_names_and_escapes_attribute_values_cases {
         assert!(html.contains("&quot;"));
         assert!(!html.contains("value=\"a\" onfocus="));
         assert!(html.contains("首次登入須更換密碼與Email"));
-        let ordinary = crate::rpt::rpt1001::web_ui::dashboard::render_change_password(
-            false,
-            "test-csrf".into(),
-        );
+        let ordinary =
+            crate::sso::sso1002::web_ui::render_change_password(false, "test-csrf".into());
         assert!(ordinary.contains("修改密碼與Email"));
         assert!(!ordinary.contains("首次登入須更換密碼與Email"));
         assert!(!ordinary.contains("lesson-only-password"));
@@ -843,12 +627,11 @@ mod change_form_keeps_wire_names_and_escapes_attribute_values_cases {
 mod filter_tests {
     #[test]
     fn dashboard_has_accessible_exact_kind_filter_and_escaped_value() {
-        let html = crate::rpt::rpt1001::web_ui::dashboard::render_dashboard_filtered(
-            "Chat",
-            0,
-            "web_chat",
-            "chat.\" onfocus=\"bad",
-        );
+        let html = super::ReportCase {
+            event_type: "chat.\" onfocus=\"bad",
+            ..super::ReportCase::default()
+        }
+        .html();
         assert_eq!(html.matches("<!doctype html>").count(), 1);
         assert!(html.contains("method=\"get\""));
         assert!(html.contains("action=\"/rpt/rpt1001/index\""));
@@ -888,12 +671,12 @@ mod summary_caption_tests {
 
     #[test]
     fn real_leptos_ssr_escapes_filtered_type_in_count_label() {
-        let html = crate::rpt::rpt1001::web_ui::dashboard::render_dashboard_filtered(
-            "Chat",
-            3,
-            "web_chat",
-            "<img src=x onerror=alert(1)>",
-        );
+        let html = super::ReportCase {
+            total: 3,
+            event_type: "<img src=x onerror=alert(1)>",
+            ..super::ReportCase::default()
+        }
+        .html();
         assert!(html.contains("3 筆已提交事件"));
         assert!(html.contains("class=\"summary-count\""));
         assert!(!html.contains("<img src=x onerror=alert(1)>"));
@@ -910,10 +693,15 @@ mod csv_filter_ui_tests {
             crate::rpt::rpt1001::web_service::encode_query_component("a &中文"),
             "a%20%26%E4%B8%AD%E6%96%87"
         );
-        let html = render_dashboard_filtered("Chat", 1, "web_chat", "x&y");
+        let html = ReportCase {
+            total: 1,
+            event_type: "x&y",
+            ..ReportCase::default()
+        }
+        .html();
         assert!(html.contains("/rpt/rpt1001/rat/export-summary/web_chat?event_type=x%26y"));
         assert!(!html.contains("event_type=x&y"));
-        let empty = render_dashboard_filtered("Chat", 0, "web_chat", "");
+        let empty = ReportCase::default().html();
         assert!(empty.contains("/rpt/rpt1001/rat/export-summary/web_chat"));
     }
 }
@@ -923,24 +711,23 @@ mod event_table_tests {
     use crate::rpt::rpt1001::web_ui::dashboard::*;
     #[test]
     fn committed_kind_rows_are_rendered_in_a_real_leptos_table_and_escaped() {
-        let html = render_dashboard_with_rows(
-            "Chat",
-            3,
-            "web_chat",
-            "",
-            &[
-                EventSummary {
+        let html = ReportCase {
+            total: 3,
+            rows: &[
+                SummaryRow {
                     source_app: "web_chat".into(),
                     event_type: "chat.message.persisted".into(),
                     total: 2,
                 },
-                EventSummary {
+                SummaryRow {
                     source_app: "web_chat".into(),
                     event_type: "<script>bad</script>".into(),
                     total: 1,
                 },
             ],
-        );
+            ..ReportCase::default()
+        }
+        .html();
         assert!(html.contains("<table"));
         assert!(html.contains("已提交事件類型明細"));
         assert!(html.contains("chat.message.persisted"));
@@ -956,7 +743,13 @@ mod logout_form_tests {
 
     #[test]
     fn dashboard_includes_logout_form_with_csrf() {
-        let html = render_dashboard_with_rows_csrf("Pet", 0, "desktop_pet", "", &[], "logout-hex");
+        let html = ReportCase {
+            label: "Pet",
+            source: "desktop_pet",
+            csrf: "logout-hex",
+            ..ReportCase::default()
+        }
+        .html();
         assert!(html.contains("action=\"/sso/sso1001/rat/delete-session\""));
         assert!(html.contains("name=\"csrf\" value=\"logout-hex\""));
     }
@@ -967,14 +760,21 @@ mod logout_csrf_ssr_tests {
     use crate::rpt::rpt1001::web_ui::dashboard::*;
     #[test]
     fn both_leptos_forms_include_distinct_logout_csrf_without_leaking_raw_cookie() {
-        let html = render_dashboard_with_rows_csrf("Chat", 0, "web_chat", "", &[], "logout-hex");
+        let html = ReportCase {
+            csrf: "logout-hex",
+            ..ReportCase::default()
+        }
+        .html();
         let logout = html
             .split("action=\"/sso/sso1001/rat/delete-session\"")
             .nth(1)
             .unwrap();
         assert!(logout.contains("name=\"csrf\" value=\"logout-hex\""));
-        let change =
-            render_change_password_with_logout(true, "change-hex".into(), "logout-hex".into());
+        let change = crate::sso::sso1002::web_ui::render_change_password_with_logout(
+            true,
+            "change-hex".into(),
+            "logout-hex".into(),
+        );
         assert!(change.contains("name=\"csrf\" value=\"change-hex\""));
         let logout = change
             .split("action=\"/sso/sso1001/rat/delete-session\"")
@@ -990,29 +790,23 @@ mod source_navigation_acl_tests {
 
     #[test]
     fn source_picker_only_shows_authorized_sources() {
-        let only_pet = render_dashboard_with_rows_csrf_acl(
-            "Pet",
-            0,
-            "desktop_pet",
-            "",
-            &[],
-            "csrf",
-            false,
-            true,
-        );
+        let only_pet = ReportCase {
+            label: "Pet",
+            source: "desktop_pet",
+            csrf: "csrf",
+            allow_chat: false,
+            ..ReportCase::default()
+        }
+        .html();
         assert!(only_pet.contains("value=\"desktop_pet\""));
         assert!(!only_pet.contains("value=\"web_chat\""));
         assert!(!only_pet.contains("source=web_chat"));
-        let only_chat = render_dashboard_with_rows_csrf_acl(
-            "Chat",
-            0,
-            "web_chat",
-            "",
-            &[],
-            "csrf",
-            true,
-            false,
-        );
+        let only_chat = ReportCase {
+            csrf: "csrf",
+            allow_pet: false,
+            ..ReportCase::default()
+        }
+        .html();
         assert!(only_chat.contains("value=\"web_chat\""));
         assert!(!only_chat.contains("value=\"desktop_pet\""));
         assert!(!only_chat.contains("source=desktop_pet"));
@@ -1024,7 +818,11 @@ mod grid_layout_tests {
     use crate::rpt::rpt1001::web_ui::dashboard::*;
     #[test]
     fn real_dashboard_has_semantic_three_row_two_column_shell() {
-        let html = render_dashboard_filtered("Chat", 1, "web_chat", "");
+        let html = ReportCase {
+            total: 1,
+            ..ReportCase::default()
+        }
+        .html();
         for tag in [
             "<header class=\"analytics-header\"",
             "<aside class=\"analytics-sidebar\"",
@@ -1056,16 +854,13 @@ mod component_acl_revision_tests {
     use crate::rpt::rpt1001::web_ui::dashboard::*;
     #[test]
     fn ungranted_management_shortcuts_are_absent_before_serialization() {
-        let html = render_dashboard_with_rows_csrf_acl(
-            "Chat",
-            0,
-            "web_chat",
-            "",
-            &[],
-            "csrf",
-            false,
-            false,
-        );
+        let html = ReportCase {
+            csrf: "csrf",
+            allow_chat: false,
+            allow_pet: false,
+            ..ReportCase::default()
+        }
+        .html();
         assert!(!html.contains("href=\"/usr/usr1001/index\""));
         assert!(!html.contains("href=\"/sso/sso1002/index\""));
         assert!(!html.contains("source=desktop_pet"));
@@ -1073,8 +868,11 @@ mod component_acl_revision_tests {
     }
     #[test]
     fn password_page_uses_the_same_semantic_shell() {
-        let html =
-            render_change_password_with_logout(true, "change-token".into(), "logout-token".into());
+        let html = crate::sso::sso1002::web_ui::render_change_password_with_logout(
+            true,
+            "change-token".into(),
+            "logout-token".into(),
+        );
         for marker in [
             "<header",
             "<aside",
@@ -1117,24 +915,21 @@ mod authorized_view_tests {
             page_name: "自身密碼".into(),
             path: "/sso/sso1002/index".into(),
         }];
-        let html = render_dashboard_authorized(
-            "Chat",
-            0,
-            "web_chat",
-            "",
-            &[],
-            "logout",
-            false,
-            false,
-            pages.clone(),
-            false,
-        );
+        let html = ReportCase {
+            csrf: "logout",
+            allow_chat: false,
+            allow_pet: false,
+            pages: pages.clone(),
+            can_export: false,
+            ..ReportCase::default()
+        }
+        .html();
         assert!(html.contains("href=\"/sso/sso1002/index\""));
         assert!(html.contains("&lt;會員&gt;"));
         assert!(!html.contains("href=\"/usr/usr1001/index\""));
         assert!(!html.contains("匯出目前篩選 CSV"));
         assert!(!html.contains("data-acl-action"));
-        let denied = render_change_password_authorized(
+        let denied = crate::sso::sso1002::web_ui::render_change_password_authorized(
             false,
             "change".into(),
             "logout".into(),
@@ -1150,12 +945,12 @@ mod authorized_view_tests {
 mod page_jump_tests {
     #[test]
     fn jump_preserves_the_exact_filter_in_escaped_get_fields() {
-        let html = crate::rpt::rpt1001::web_ui::dashboard::render_dashboard_filtered(
-            "Chat",
-            1,
-            "web_chat",
-            "kind.\"&<",
-        );
+        let html = super::ReportCase {
+            total: 1,
+            event_type: "kind.\"&<",
+            ..super::ReportCase::default()
+        }
+        .html();
         assert!(html.contains("report-page-number"));
         assert!(html.contains("action=\"/rpt/rpt1001/index\""));
         assert!(html.contains("name=\"page_size\""));
@@ -1169,8 +964,8 @@ mod report_navigation_tests {
     use crate::rpt::rpt1001::web_ui::dashboard::*;
     #[test]
     fn navigation_preserves_page_size_and_exact_kind_and_targets_results() {
-        let rows: Vec<EventSummary> = (0..27)
-            .map(|i| EventSummary {
+        let rows: Vec<SummaryRow> = (0..27)
+            .map(|i| SummaryRow {
                 source_app: "web_chat".into(),
                 event_type: if i == 25 {
                     "chat.中文 &".into()
@@ -1180,21 +975,15 @@ mod report_navigation_tests {
                 total: 1,
             })
             .collect();
-        let html = render_dashboard_dictionary(
-            "Chat",
-            27,
-            "web_chat",
-            "",
-            &rows,
-            "test",
-            true,
-            false,
-            vec![],
-            true,
-            vec![],
-            2,
-            25,
-        );
+        let html = ReportCase {
+            total: 27,
+            rows: &rows,
+            csrf: "test",
+            allow_pet: false,
+            page: 2,
+            ..ReportCase::default()
+        }
+        .html();
         let decoded = html.replace("&amp;", "&");
         assert!(decoded.contains(
             "href=\"/rpt/rpt1001/index?source=web_chat&event_type=&page=1&page_size=25\""
@@ -1205,21 +994,14 @@ mod report_navigation_tests {
         assert!(!decoded.contains("下一頁"));
         assert!(!html.contains("source=desktop_pet"));
         assert!(html.contains("chat.中文 &amp;"));
-        let first = render_dashboard_dictionary(
-            "Chat",
-            27,
-            "web_chat",
-            "",
-            &rows,
-            "test",
-            true,
-            false,
-            vec![],
-            true,
-            vec![],
-            1,
-            25,
-        )
+        let first = ReportCase {
+            total: 27,
+            rows: &rows,
+            csrf: "test",
+            allow_pet: false,
+            ..ReportCase::default()
+        }
+        .html()
         .replace("&amp;", "&");
         assert!(first.contains(
             "href=\"/rpt/rpt1001/index?source=web_chat&event_type=&page=2&page_size=25\""
@@ -1233,21 +1015,14 @@ mod source_shortcut_tests {
     use crate::rpt::rpt1001::web_ui::dashboard::*;
     #[test]
     fn source_select_keeps_filters_and_acl_without_duplicate_shortcuts() {
-        let html = render_dashboard_dictionary(
-            "Chat",
-            0,
-            "web_chat",
-            "kind.中文 &",
-            &[],
-            "csrf",
-            true,
-            true,
-            vec![],
-            true,
-            vec![],
-            9,
-            50,
-        )
+        let html = ReportCase {
+            event_type: "kind.中文 &",
+            csrf: "csrf",
+            page: 9,
+            page_size: 50,
+            ..ReportCase::default()
+        }
+        .html()
         .replace("&amp;", "&");
         assert!(!html.contains("aria-label=\"切換報表來源\""));
         assert!(html.contains("id=\"analytics-source\""));
@@ -1256,21 +1031,16 @@ mod source_shortcut_tests {
         assert!(html.contains("kind.中文 &"));
         assert!(html.contains("name=\"page_size\""));
         assert!(html.contains("value=\"50\""));
-        let pet = render_dashboard_dictionary(
-            "Pet",
-            0,
-            "desktop_pet",
-            "",
-            &[],
-            "csrf",
-            false,
-            true,
-            vec![],
-            false,
-            vec![],
-            1,
-            10,
-        );
+        let pet = ReportCase {
+            label: "Pet",
+            source: "desktop_pet",
+            csrf: "csrf",
+            allow_chat: false,
+            can_export: false,
+            page_size: 10,
+            ..ReportCase::default()
+        }
+        .html();
         assert!(!pet.contains("source=web_chat"));
         assert!(!pet.contains("匯出目前篩選 CSV"));
     }
@@ -1281,22 +1051,16 @@ mod dictionary_suggestions_tests {
     use crate::rpt::rpt1001::web_ui::dashboard::*;
     #[test]
     fn exact_wire_suggestions_are_escaped_and_do_not_replace_free_text() {
-        let html = render_dashboard_dictionary(
-            "Chat",
-            0,
-            "web_chat",
-            "未知&原值",
-            &[EventSummary {
+        let html = ReportCase {
+            event_type: "未知&原值",
+            rows: &[SummaryRow {
                 source_app: "web_chat".into(),
                 event_type: "wire.<&中文".into(),
                 total: 1,
             }],
-            "csrf",
-            true,
-            false,
-            vec![],
-            true,
-            vec![
+            csrf: "csrf",
+            allow_pet: false,
+            dictionary: vec![
                 (
                     "event_type".into(),
                     "wire.<&中文".into(),
@@ -1309,9 +1073,9 @@ mod dictionary_suggestions_tests {
                     "其他來源的類型".into(),
                 ),
             ],
-            1,
-            25,
-        );
+            ..ReportCase::default()
+        }
+        .html();
         assert!(html.contains("list=\"report-event-types\""));
         assert!(html.contains("<datalist"));
         assert!(html.contains("value=\"wire.&lt;&amp;中文\""));
@@ -1327,7 +1091,7 @@ mod dictionary_suggestions_tests {
 mod all_dates_is_explicit_and_preserves_filter_cases {
     #[test]
     fn all_dates_is_explicit_and_preserves_filter() {
-        let html = crate::rpt::rpt1001::web_ui::dashboard::render_dashboard("Chat", 0);
+        let html = super::ReportCase::default().html();
         assert!(html.contains("全部日期"));
     }
 }
@@ -1405,7 +1169,7 @@ mod recent_week_navigation_tests {
     #[test]
     fn rpt1001_unit_001_clear_and_page_links_keep_the_recent_week_mode() {
         let rows: Vec<_> = (0..21)
-            .map(|n| EventSummary {
+            .map(|n| SummaryRow {
                 source_app: "web_chat".into(),
                 event_type: format!("chat.message.{n}"),
                 total: 1,

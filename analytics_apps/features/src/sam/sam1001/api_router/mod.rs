@@ -1,2 +1,2 @@
 #[cfg(not(target_arch = "wasm32"))]
-pub mod navigation;
+pub mod session_settings;

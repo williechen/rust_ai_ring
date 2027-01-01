@@ -31,8 +31,7 @@ where
     let event_type = filter.event_type.trim();
     if !matches!(source, "web_chat" | "desktop_pet")
         || event_type.contains('\0')
-        || (!event_type.is_empty()
-            && !crate::evi::evi1001::api_service::input::valid_event_type(event_type))
+        || (!event_type.is_empty() && !crate::common::event_type::valid_event_type(event_type))
     {
         return Err(ExportError::Invalid);
     }

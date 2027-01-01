@@ -1,93 +1,11 @@
 use argon2::Argon2;
 use argon2::PasswordHasher;
 
-pub async fn initialize(pool: &sqlx::PgPool, password: String) -> Result<String, String> {
-    if !(8..=128).contains(&password.len()) {
-        return Err("密碼須為 8 到 128 bytes".into());
-    }
-    let hash = tokio::task::spawn_blocking(move || {
-        Argon2::default()
-            .hash_password(password.as_bytes())
-            .map(|hash| hash.to_string())
-            .map_err(|_| "密碼雜湊失敗")
-    })
-    .await
-    .map_err(|_| "密碼工作失敗")??;
-
-    let mut tx = pool.begin().await.map_err(|_| "無法開始初始化")?;
-    // 同時啟動的初始化會序列化；不使用先查後寫而無鎖的競態。
-    sqlx::query("LOCK TABLE uac_user IN EXCLUSIVE MODE")
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| "無法鎖定帳號表")?;
-
-    let exists: bool = sqlx::query_scalar(
-        r#"SELECT EXISTS(
-            SELECT 1
-            FROM uac_user
-            WHERE lower(user_acnt)='admin')"#,
-    )
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|_| "無法查核管理員")?;
-    if exists {
-        return Err("管理員已存在；不覆寫密碼".into());
-    }
-
-    let id = uuid::Uuid::new_v4().to_string();
-    sqlx::query(r#"INSERT INTO uac_user (id
-        ,user_acnt
-        ,user_pd
-        ,user_email
-        ,user_name
-        ,user_status
-        ,is_init_pd
-        ,created_at
-        ,updated_at
-    ) VALUES ($1,'admin',$2,'admin@localhost.invalid','管理員','active',TRUE,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"#)
-        .bind(&id)
-        .bind(hash)
-        .execute(&mut *tx).await.map_err(|_| "管理員寫入失敗")?;
-
-    sqlx::query("INSERT INTO uac_user_role(user_id,role_id,created_at) VALUES($1,'analytics-admin',now()) ON CONFLICT DO NOTHING")
-        .bind(&id).execute(&mut *tx).await.map_err(|_| "管理員角色寫入失敗")?;
-
-    tx.commit().await.map_err(|_| "管理員提交失敗")?;
-
-    Ok(id)
-}
-
 /// 只在空帳號庫建立預設管理員；存在資料時不改任何帳密或狀態。
 pub async fn ensure_default(pool: &sqlx::PgPool) -> Result<String, String> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| "無法開始初始化".to_owned())?;
-    sqlx::query("LOCK TABLE uac_user IN EXCLUSIVE MODE")
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| "無法鎖定帳號表".to_owned())?;
-    let admins: Vec<(String,)> =
-        sqlx::query_as("SELECT id FROM uac_user WHERE lower(user_acnt)='admin' LIMIT 2")
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|_| "無法查核管理員".to_owned())?;
-    if admins.len() > 1 {
-        return Err("管理員身分重複；停止初始化，需人工查核".into());
-    }
-    if let Some((id,)) = admins.into_iter().next() {
+    if let Some(id) = existing_admin(pool).await? {
         // 既有帳號保留目前授權，包含使用者刻意撤銷的角色權限。
-        tx.commit()
-            .await
-            .map_err(|_| "初始化查核提交失敗".to_owned())?;
         return Ok(id);
-    }
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM uac_user")
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|_| "無法查核帳號庫".to_owned())?;
-    if count != 0 {
-        return Err("非空帳號庫缺管理員；不自動重建預設帳密".into());
     }
     // 使用 Argon2 密碼雜湊器提供的隨機鹽值，不儲存明碼。
     let hash = tokio::task::spawn_blocking(|| {
@@ -99,11 +17,31 @@ pub async fn ensure_default(pool: &sqlx::PgPool) -> Result<String, String> {
     .await
     .map_err(|_| "密碼工作失敗".to_owned())??;
     let id = uuid::Uuid::new_v4().to_string();
-    sqlx::query(
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| "無法開始初始化".to_owned())?;
+    // 空庫條件與唯一帳號索引決定唯一勝出者，不鎖資料表。
+    let created = sqlx::query(
         "INSERT INTO uac_user (id,user_acnt,user_pd,user_email,user_name,user_status,is_init_pd,created_at,updated_at)
-         VALUES ($1,'admin',$2,'admin@localhost.invalid','管理員','active',TRUE,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"
-    ).bind(&id).bind(hash).execute(&mut *tx).await
-        .map_err(|_| "管理員寫入失敗".to_owned())?;
+         SELECT $1,'admin',$2,'admin@localhost.invalid','管理員','active',TRUE,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP
+         WHERE NOT EXISTS(SELECT 1 FROM uac_user)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(&id)
+    .bind(hash)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| "管理員寫入失敗".to_owned())?
+    .rows_affected()
+        == 1;
+    if !created {
+        // 其他程序已先完成初始化，沿用其建立的管理員。
+        drop(tx);
+        return existing_admin(pool)
+            .await?
+            .ok_or_else(|| "管理員初始化未完成".to_owned());
+    }
 
     sqlx::query("INSERT INTO uac_user_role(user_id,role_id,created_at) VALUES($1,'analytics-admin',now()) ON CONFLICT DO NOTHING")
         .bind(&id).execute(&mut *tx).await.map_err(|_| "管理員角色寫入失敗")?;
@@ -112,46 +50,19 @@ pub async fn ensure_default(pool: &sqlx::PgPool) -> Result<String, String> {
     Ok(id)
 }
 
-#[cfg(all(test, feature = "postgres-integration"))]
-mod tests {
-    use crate::sso::sso1001::api_router::bootstrap::*;
-    use argon2::PasswordHash;
-    use argon2::PasswordVerifier;
-    #[sqlx::test(migrations = "./migrations")]
-    async fn bootstrap_serializes_and_preserves_hash(pool: sqlx::PgPool) {
-        let password = "lesson-only-password".to_owned();
-        let (a, b) = tokio::join!(
-            initialize(&pool, password.clone()),
-            initialize(&pool, password.clone())
-        );
-        assert_eq!(usize::from(a.is_ok()) + usize::from(b.is_ok()), 1);
-        assert!(initialize(&pool, "short".into()).await.is_err());
-        let (count,): (i64,) = sqlx::query_as("SELECT count(*) FROM uac_user")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(count, 1);
-        let (hash, must_change): (String, bool) =
-            sqlx::query_as("SELECT user_pd,is_init_pd FROM uac_user WHERE user_acnt='admin'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert!(must_change);
-        assert!(hash.starts_with("$argon2id$"));
-        Argon2::default()
-            .verify_password(password.as_bytes(), &PasswordHash::new(&hash).unwrap())
-            .unwrap();
-        assert!(
-            initialize(&pool, "different-lesson-password".into())
-                .await
-                .is_err()
-        );
-        let (after,): (String,) =
-            sqlx::query_as("SELECT user_pd FROM uac_user WHERE user_acnt='admin'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(after, hash);
+/// 讀取既有管理員；空帳號庫回傳 `None`，非空但缺管理員時拒絕初始化。
+async fn existing_admin(pool: &sqlx::PgPool) -> Result<Option<String>, String> {
+    let (admins, total): (Vec<String>, i64) = sqlx::query_as(
+        "SELECT COALESCE(array_agg(id) FILTER (WHERE lower(user_acnt)='admin'), '{}'), count(*) FROM uac_user",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(|_| "無法查核帳號庫".to_owned())?;
+    match admins.as_slice() {
+        [id] => Ok(Some(id.clone())),
+        [] if total == 0 => Ok(None),
+        [] => Err("非空帳號庫缺管理員；不自動重建預設帳密".into()),
+        _ => Err("管理員身分重複；停止初始化，需人工查核".into()),
     }
 }
 
@@ -199,13 +110,18 @@ mod default_tests {
     #[sqlx::test(migrations = "./migrations")]
     async fn real_login_change_and_restart_never_reset_password(pool: sqlx::PgPool) {
         ensure_default(&pool).await.unwrap();
-        let app = crate::routes(crate::evi::evi1001::api_router::ingestion::IngestState {
-            pool: pool.clone(),
-            tokens: Arc::new(crate::evi::evi1001::api_router::ingestion::IngestTokens {
-                chat: "fixture-chat".into(),
-                pet: "fixture-pet".into(),
-            }),
-        });
+        let app = crate::routes(
+            crate::config::state::AppState::new(
+                pool.clone(),
+                Arc::new(crate::evi::evi1001::api_router::ingestion::IngestTokens {
+                    chat: "fixture-chat".into(),
+                    pet: "fixture-pet".into(),
+                }),
+            ),
+            &leptos_config::LeptosOptions::builder()
+                .output_name("rust_ai_analytics")
+                .build(),
+        );
         let login_page = app
             .clone()
             .oneshot(

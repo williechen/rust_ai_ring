@@ -1,4 +1,4 @@
-use crate::sam::sam1001::web_ui::navigation::{Navigation, NavigationPage};
+use crate::common::web::navigation::{Navigation, NavigationPage};
 use leptos::prelude::*;
 
 pub(super) fn roles(

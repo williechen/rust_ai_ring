@@ -9,23 +9,18 @@ pub(crate) mod web_dto;
 pub mod web_service;
 pub mod web_ui;
 
-pub(crate) fn routes(
-    pool: sqlx::PgPool,
-) -> axum::Router<crate::evi::evi1001::api_router::ingestion::IngestState> {
+pub(crate) fn routes(pool: sqlx::PgPool) -> axum::Router<crate::config::state::AppState> {
     use axum::{Extension, Router, routing::get};
     let reports = sql_service::daily::PgDailyReport(pool);
     Router::new()
-        .route(
-            "/index",
-            get(crate::sso::sso1001::api_router::login::dashboard),
-        )
+        .route("/index", get(api_router::dashboard::dashboard))
         .route(
             "/rat/read-summary/{source}",
-            get(crate::sso::sso1001::api_router::login::summary),
+            get(api_router::dashboard::summary),
         )
         .route(
             "/rat/read-event-summary/{source}/{event_type}",
-            get(crate::evi::evi1001::api_router::ingestion::source_kind_summary),
+            get(api_router::dashboard::source_kind_summary),
         )
         .route(
             "/rat/export-summary/{source}",

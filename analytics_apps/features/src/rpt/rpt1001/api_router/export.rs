@@ -1,9 +1,8 @@
-use crate::evi::evi1001::api_router::ingestion::IngestState;
+use super::source::require_source_session;
+use crate::config::state::AppState;
 use crate::rpt::rpt1001::api_dto::ExportQuery;
-pub use crate::rpt::rpt1001::api_router::csv::render_csv;
 use crate::rpt::rpt1001::api_service::export::{self, ExportError, ExportKind};
 use crate::rpt::rpt1001::sql_service::daily::{DailyError, PgDailyReport};
-use crate::sso::sso1001::api_router::login::require_source_session;
 
 use axum::Extension;
 use axum::extract::Path;
@@ -17,7 +16,7 @@ use axum::response::Response;
 
 /// 匯出 CSV 必須具有有效的人員工作階段；機器服務憑證不能授權匯出。
 pub async fn export_summary(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     Path(source): Path<String>,
     Query(query): Query<ExportQuery>,
     Extension(store): Extension<PgDailyReport>,
@@ -44,13 +43,13 @@ pub async fn export_summary(
             .parse()
             .expect("source allowlist"),
     );
-    Ok(crate::sso::sso1001::api_router::login::renewed(
-        response, &raw, seconds,
+    Ok(crate::common::access::renewed(
+        &state, response, &raw, seconds,
     ))
 }
 
 pub async fn export_daily(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     Path(source): Path<String>,
     Query(query): Query<ExportQuery>,
     Extension(store): Extension<PgDailyReport>,
@@ -80,8 +79,8 @@ pub async fn export_daily(
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
-    Ok(crate::sso::sso1001::api_router::login::renewed(
-        response, &raw, seconds,
+    Ok(crate::common::access::renewed(
+        &state, response, &raw, seconds,
     ))
 }
 

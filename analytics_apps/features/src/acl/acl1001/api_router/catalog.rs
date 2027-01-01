@@ -16,9 +16,6 @@ pub(crate) struct RoleQuery {
 #[derive(Clone)]
 pub(crate) struct CatalogPermit(pub(crate) String);
 
-#[derive(Clone)]
-pub(crate) struct CatalogReadSucceeded;
-
 /// 取得已授權的權限定義，並依 GET 關鍵字呈現清單。
 pub(in crate::acl::acl1001) async fn list(
     Extension(CatalogPermit(digest)): Extension<CatalogPermit>,
@@ -32,7 +29,9 @@ pub(in crate::acl::acl1001) async fn list(
         Ok(Some(rows)) => {
             let mut response =
                 Html(super::super::web_ui::permission_catalog(rows, keyword)).into_response();
-            response.extensions_mut().insert(CatalogReadSucceeded);
+            response
+                .extensions_mut()
+                .insert(crate::common::access::CatalogReadSucceeded);
             response
         }
         Ok(None) => StatusCode::FORBIDDEN.into_response(),
@@ -55,7 +54,9 @@ pub(crate) async fn role_grants(
         Ok(super::super::sql_mapper::RoleGrantRead::Visible { role, rows }) => {
             telemetry::business_event("analytics", "admin_role_grants_read", "read");
             let mut response = Html(super::super::web_ui::role_grants(role, rows)).into_response();
-            response.extensions_mut().insert(CatalogReadSucceeded);
+            response
+                .extensions_mut()
+                .insert(crate::common::access::CatalogReadSucceeded);
             response
         }
         Err(()) => StatusCode::SERVICE_UNAVAILABLE.into_response(),

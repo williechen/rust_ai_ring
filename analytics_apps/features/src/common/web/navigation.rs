@@ -56,7 +56,7 @@ pub fn Navigation(pages: Vec<NavigationPage>) -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use crate::sam::sam1001::web_ui::navigation::*;
+    use crate::common::web::navigation::*;
 
     #[test]
     fn duplicate_rows_share_one_page_and_unknown_routes_stay_labels() {

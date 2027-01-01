@@ -1,4 +1,4 @@
-use analytics_features::evi::evi1001::api_router::ingestion::IngestState;
+use analytics_features::config::state::AppState;
 use analytics_features::evi::evi1001::api_router::ingestion::IngestTokens;
 use std::sync::Arc;
 
@@ -31,13 +31,7 @@ async fn application() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(std::io::Error::other)?;
 
-    let app = analytics_features::routes_with_options(
-        IngestState {
-            pool,
-            tokens: Arc::new(tokens),
-        },
-        Some(&leptos_options),
-    );
+    let app = analytics_features::routes(AppState::new(pool, Arc::new(tokens)), &leptos_options);
 
     let bind_addr = match std::env::var("ANALYTICS_BIND_ADDR") {
         Ok(value) => value,

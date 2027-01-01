@@ -1,9 +1,7 @@
-use crate::evi::evi1001::api_router::ingestion::IngestState;
+use crate::config::state::AppState;
 use axum::{Router, routing::get};
 
-pub(crate) fn routes(
-    catalog: impl super::sql_mapper::CatalogReader + 'static,
-) -> Router<IngestState> {
+pub(crate) fn routes(catalog: impl super::sql_mapper::CatalogReader + 'static) -> Router<AppState> {
     let catalog: std::sync::Arc<dyn super::sql_mapper::CatalogReader> =
         std::sync::Arc::new(catalog);
     Router::new()

@@ -1,4 +1,4 @@
-use crate::acl::acl1001::api_service::{PermissionReadPort, ReportRead};
+use crate::common::access::{PermissionReadPort, ReportRead};
 
 // 共用頁面與動作判斷，正式 Session 及管理查詢只替換受查人的來源。
 macro_rules! permission_sql {

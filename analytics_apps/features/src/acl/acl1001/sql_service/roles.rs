@@ -58,7 +58,7 @@ pub(crate) async fn rename(
         "SELECT u.id,u.user_pd,s.credential_fingerprint,s.restricted OR u.is_init_pd
          FROM uac_login_session s JOIN uac_user u ON u.id=s.user_id
          WHERE s.token_hash=$1 AND s.expires_at>floor(extract(epoch FROM now()))::bigint
-         AND u.user_status='active' FOR SHARE OF u,s",
+         AND u.user_status='active'",
     )
     .bind(hash)
     .fetch_optional(&mut *tx)
@@ -89,11 +89,10 @@ pub(crate) async fn rename(
     {
         return Ok(RenameRole::Invalid);
     }
-    let role: Option<String> =
-        sqlx::query_scalar("SELECT id FROM uac_role WHERE role_name=$1 FOR UPDATE")
-            .bind(from)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let role: Option<String> = sqlx::query_scalar("SELECT id FROM uac_role WHERE role_name=$1")
+        .bind(from)
+        .fetch_optional(&mut *tx)
+        .await?;
     let Some(role) = role else {
         return Ok(RenameRole::Missing);
     };
@@ -110,13 +109,24 @@ pub(crate) async fn rename(
     if duplicate {
         return Ok(RenameRole::Duplicate);
     }
-    sqlx::query("UPDATE uac_role SET role_name=$1,updated_at=now() WHERE id=$2")
-        .bind(name)
-        .bind(&role)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("INSERT INTO analytics_account_audit(id,actor_id,target_id,action,result) VALUES($1,$2,$3,'rename_role','renamed')")
-        .bind(uuid::Uuid::new_v4().to_string()).bind(actor).bind(role).execute(&mut *tx).await?;
+    // 名稱仍是讀到的值才更新；同時改名或撞名由條件與唯一索引判定。
+    let renamed = sqlx::query(
+        "UPDATE uac_role SET role_name=$1,updated_at=now() WHERE id=$2 AND role_name=$3",
+    )
+    .bind(name)
+    .bind(&role)
+    .bind(from)
+    .execute(&mut *tx)
+    .await;
+    match renamed {
+        Ok(done) if done.rows_affected() == 0 => return Ok(RenameRole::Missing),
+        Ok(_) => (),
+        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
+            return Ok(RenameRole::Duplicate);
+        }
+        Err(error) => return Err(error),
+    }
+    crate::common::audit::record(&mut *tx, &actor, &role, "rename_role", "renamed").await?;
     tx.commit().await?;
     Ok(RenameRole::Renamed)
 }
@@ -131,7 +141,7 @@ pub(crate) async fn create(
         "SELECT u.id,u.user_pd,s.credential_fingerprint,s.restricted OR u.is_init_pd
          FROM uac_login_session s JOIN uac_user u ON u.id=s.user_id
          WHERE s.token_hash=$1 AND s.expires_at>floor(extract(epoch FROM now()))::bigint
-         AND u.user_status='active' FOR SHARE OF u,s",
+         AND u.user_status='active'",
     )
     .bind(hash)
     .fetch_optional(&mut *tx)
@@ -170,9 +180,7 @@ pub(crate) async fn create(
     if result.rows_affected() == 0 {
         return Ok(CreateRole::Duplicate);
     }
-    sqlx::query("INSERT INTO analytics_account_audit(id,actor_id,target_id,action,result) VALUES($1,$2,$3,'create_role','created')")
-        .bind(uuid::Uuid::new_v4().to_string()).bind(actor).bind(role_id)
-        .execute(&mut *tx).await?;
+    crate::common::audit::record(&mut *tx, &actor, &role_id, "create_role", "created").await?;
     tx.commit().await?;
     Ok(CreateRole::Created)
 }
@@ -180,13 +188,12 @@ pub(crate) async fn create(
 #[cfg(all(test, feature = "postgres-integration"))]
 mod tests {
     use super::*;
-    use crate::sso::sso1001::api_router::{bootstrap, login::digest};
+    use crate::sso::sso1001::api_router::bootstrap;
+    use shared::auth::token_digest as digest;
 
     #[sqlx::test(migrations = "./migrations")]
     async fn acl1001_integration_001_roles_follow_current_read_grant(pool: sqlx::PgPool) {
-        let id = bootstrap::initialize(&pool, "role-password".into())
-            .await
-            .unwrap();
+        let id = bootstrap::ensure_default(&pool).await.unwrap();
         sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")
             .bind(&id)
             .execute(&pool)

@@ -1,5 +1,5 @@
-use crate::sam::sam1001::web_ui::navigation::Navigation;
-use crate::sam::sam1001::web_ui::navigation::NavigationPage;
+use crate::common::web::navigation::Navigation;
+use crate::common::web::navigation::NavigationPage;
 use leptos::prelude::*;
 
 /// 呈現正式處理器提供的權限資料；元件本身不查詢資料庫。

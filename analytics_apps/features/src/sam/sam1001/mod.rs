@@ -1,15 +1,15 @@
-pub mod sql_service;
+pub mod api_router;
 pub mod web_ui;
 
-pub(crate) fn routes() -> axum::Router<crate::evi::evi1001::api_router::ingestion::IngestState> {
+pub(crate) fn routes() -> axum::Router<crate::config::state::AppState> {
     use axum::routing::{get, post};
     axum::Router::new()
         .route(
             "/index",
-            get(crate::sso::sso1001::api_router::login::session_settings_page),
+            get(api_router::session_settings::session_settings_page),
         )
         .route(
             "/rat/update-session-settings",
-            post(crate::sso::sso1001::api_router::login::update_session_settings),
+            post(api_router::session_settings::update_session_settings),
         )
 }

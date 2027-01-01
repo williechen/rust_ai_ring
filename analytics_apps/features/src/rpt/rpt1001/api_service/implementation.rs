@@ -156,6 +156,17 @@ mod tests {
 #[cfg(test)]
 mod csv_contract_tests {
     #[test]
+    fn summary_csv_escapes_quotes_and_spreadsheet_formulas() {
+        let csv = crate::rpt::rpt1001::api_service::implementation::render_csv([
+            ("web_chat", "=1+1", 2),
+            ("desktop_pet", "say \"hi\",\nagain", 1),
+        ]);
+        assert!(csv.starts_with("\u{feff}source_app,event_type,total\r\n"));
+        assert!(csv.contains("\"web_chat\",\"'=1+1\",2\r\n"));
+        assert!(csv.contains("\"desktop_pet\",\"say \"\"hi\"\",\nagain\",1\r\n"));
+    }
+
+    #[test]
     fn daily_csv_keeps_dates_zero_days_unknown_count_and_formula_safety() {
         let r = crate::rpt::rpt1001::sql_dto::DailyReport {
             requested_start: None,

@@ -1,9 +1,11 @@
+use crate::common::access::renewed;
 use crate::config::authentication::auth::ORIGIN;
-use crate::evi::evi1001::api_router::ingestion::IngestState;
+use crate::config::state::AppState;
 use crate::sso::sso1001::api_dto::implementation::Login;
 use crate::sso::sso1001::api_dto::implementation::LoginReturn;
-use crate::sso::sso1001::api_router::login::digest;
-use crate::sso::sso1001::api_router::login::renewed;
+use crate::sso::sso1001::sql_service::attempt::LoginAttempt;
+use shared::auth::token_digest as digest;
+use shared::login_wait::LOGIN_ROUNDS;
 
 use argon2::Argon2;
 use argon2::PasswordHash;
@@ -53,7 +55,7 @@ fn login_feedback(status: StatusCode, name: &str, wait: &str, next: &str) -> Res
 }
 
 pub(crate) async fn login(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     headers: HeaderMap,
     Form(form): Form<Login>,
 ) -> Result<Response, StatusCode> {
@@ -74,77 +76,64 @@ pub(crate) async fn login(
         ));
     }
 
-    let mut attempt =
-        crate::sso::sso1001::sql_service::attempt::LoginAttempt::begin(&state.pool, &username)
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let Some(mut attempt) = attempt.take() else {
-        return Ok(login_feedback(
+    let valid = crate::sso::sso1001::api_service::input::valid(&form.username, &form.password);
+    for _ in 0..LOGIN_ROUNDS {
+        if let Some(response) =
+            try_login(&state, &username, &form.password, valid, &return_to).await?
+        {
+            return Ok(response);
+        }
+    }
+    Err(StatusCode::SERVICE_UNAVAILABLE)
+}
+
+/// 讀取一次狀態並驗證密碼；其他登入已先更新狀態時回傳 `None`，由呼叫端重讀。
+async fn try_login(
+    state: &AppState,
+    username: &str,
+    password: &str,
+    valid: bool,
+    return_to: &str,
+) -> Result<Option<Response>, StatusCode> {
+    let unavailable = |_| StatusCode::SERVICE_UNAVAILABLE;
+    let Some(attempt) = LoginAttempt::read(&state.pool, username)
+        .await
+        .map_err(unavailable)?
+    else {
+        return Ok(Some(login_feedback(
             StatusCode::UNAUTHORIZED,
-            &username,
+            username,
             "0",
-            &return_to,
-        ));
+            return_to,
+        )));
     };
-    let now = attempt
-        .now()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let wait = crate::sso::sso1001::api_service::implementation::pending(&mut attempt, now)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let wait = attempt.wait().await.map_err(unavailable)?;
     if wait != "0" {
-        attempt
-            .commit()
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        return Ok(login_feedback(
+        return Ok(Some(login_feedback(
             StatusCode::TOO_MANY_REQUESTS,
-            &username,
+            username,
             &wait,
-            &return_to,
-        ));
+            return_to,
+        )));
     }
 
-    let encoded = attempt.password_hash.clone();
-    let fingerprint = digest(&encoded);
-    let restricted = attempt.initial;
-    let shape = crate::sso::sso1001::api_service::input::valid(&form.username, &form.password);
-    let verified = if shape {
-        tokio::task::spawn_blocking(move || {
-            let parsed = PasswordHash::new(&encoded).map_err(|_| ())?;
-            Argon2::default()
-                .verify_password(form.password.as_bytes(), &parsed)
-                .map_err(|_| ())
+    let (encoded, password) = (attempt.password_hash.clone(), password.to_owned());
+    let verified = valid
+        && tokio::task::spawn_blocking(move || {
+            PasswordHash::new(&encoded).is_ok_and(|parsed| {
+                Argon2::default()
+                    .verify_password(password.as_bytes(), &parsed)
+                    .is_ok()
+            })
         })
         .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
-        .is_ok()
-    } else {
-        false
-    };
-    if !verified {
-        let now = attempt
-            .now()
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        let wait = crate::sso::sso1001::api_service::implementation::reject(&mut attempt, now)
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        attempt
-            .commit()
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        return Ok(login_feedback(
-            StatusCode::UNAUTHORIZED,
-            &username,
-            &wait,
-            &return_to,
-        ));
-    }
-    crate::sso::sso1001::api_service::implementation::accepted(&mut attempt)
-        .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if !verified {
+        let wait = attempt.reject().await.map_err(unavailable)?;
+        return Ok(
+            wait.map(|wait| login_feedback(StatusCode::UNAUTHORIZED, username, &wait, return_to))
+        );
+    }
 
     let raw = format!(
         "{}{}",
@@ -152,17 +141,13 @@ pub(crate) async fn login(
         uuid::Uuid::new_v4().simple()
     );
     let seconds = attempt
-        .session(&digest(&raw), &fingerprint)
+        .accept(&digest(&raw), &digest(&attempt.password_hash))
         .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-
-    Ok(renewed(
-        Redirect::to(if restricted {
-            "/sso/sso1002/index"
-        } else {
-            &return_to
-        }),
-        &raw,
-        seconds,
-    ))
+        .map_err(unavailable)?;
+    let target = if attempt.initial {
+        "/sso/sso1002/index"
+    } else {
+        return_to
+    };
+    Ok(seconds.map(|seconds| renewed(state, Redirect::to(target), &raw, seconds)))
 }

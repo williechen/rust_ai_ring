@@ -1,98 +1,148 @@
-use crate::sso::sso1001::api_service::implementation::AttemptStore;
 use shared::login_wait::WaitState;
+use shared::login_wait::failed;
+use shared::login_wait::remaining;
 use sqlx::PgPool;
 use sqlx::Postgres;
-use sqlx::Transaction;
 
 pub struct LoginAttempt {
-    tx: Transaction<'static, Postgres>,
-    pub user_id: String,
+    pool: PgPool,
+    user_id: String,
     pub password_hash: String,
     pub initial: bool,
+    pub waiting: WaitState,
 }
 
 impl LoginAttempt {
-    pub async fn begin(pool: &PgPool, name: &str) -> Result<Option<Self>, String> {
-        let mut tx = pool.begin().await.map_err(|_| "無法開始登入交易")?;
-        // 帳號列鎖將同帳號的跨連線、跨程序登入序列化。
-        let rows: Vec<(String, String, bool, String)> = sqlx::query_as(
-            r#"SELECT id
-                ,user_pd
-                ,is_init_pd
-                ,user_status 
-            FROM uac_user 
-            WHERE lower(user_acnt)=lower($1) 
-            ORDER BY id 
-            LIMIT 2 
-            FOR UPDATE"#,
+    /// 讀取唯一且啟用中的帳號；找不到時回傳 `None`。
+    pub async fn read(pool: &PgPool, name: &str) -> Result<Option<Self>, String> {
+        let rows: Vec<(String, String, bool, String, String, String, String)> = sqlx::query_as(
+            r#"SELECT u.id
+                ,u.user_pd
+                ,u.is_init_pd
+                ,u.user_status
+                ,COALESCE(a.failures,'0')
+                ,COALESCE(a.next_delay,'0')
+                ,COALESCE(a.blocked_until,'0')
+            FROM uac_user u
+            LEFT JOIN uac_login_attempt a
+                ON a.user_id=u.id
+            WHERE lower(u.user_acnt)=lower($1)
+            ORDER BY u.id
+            LIMIT 2"#,
         )
         .bind(name)
-        .fetch_all(&mut *tx)
+        .fetch_all(pool)
         .await
         .map_err(|_| "無法讀取帳號")?;
 
-        if rows.len() != 1 || rows[0].3 != "active" {
+        let mut rows = rows.into_iter();
+        let (Some((user_id, password_hash, initial, status, failures, delay, until)), None) =
+            (rows.next(), rows.next())
+        else {
+            return Ok(None);
+        };
+        if status != "active" {
             return Ok(None);
         }
 
-        let (user_id, password_hash, initial, _) = rows.into_iter().next().unwrap();
-        sqlx::query(r#"INSERT INTO uac_login_attempt(user_id) VALUES($1) ON CONFLICT DO NOTHING"#)
-            .bind(&user_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|_| "無法準備等待資料")?;
         Ok(Some(Self {
-            tx,
+            pool: pool.clone(),
             user_id,
             password_hash,
             initial,
+            waiting: WaitState {
+                failures,
+                delay,
+                until,
+            },
         }))
     }
-    pub async fn now(&mut self) -> Result<u64, String> {
-        let n: i64 =
-            sqlx::query_scalar(r#"SELECT floor(extract(epoch from clock_timestamp()))::bigint"#)
-                .fetch_one(&mut *self.tx)
+
+    async fn now(&self) -> Result<u64, String> {
+        let now: i64 =
+            sqlx::query_scalar("SELECT floor(extract(epoch from clock_timestamp()))::bigint")
+                .fetch_one(&self.pool)
                 .await
                 .map_err(|_| "無法讀取時鐘")?;
-        u64::try_from(n).map_err(|_| "時鐘超出範圍".into())
+        u64::try_from(now).map_err(|_| "時鐘超出範圍".into())
     }
-    pub async fn commit(self) -> Result<(), String> {
-        self.tx
-            .commit()
+
+    /// 依資料庫時鐘計算尚須等待的秒數；`"0"` 表示可以驗證密碼。
+    pub async fn wait(&self) -> Result<String, String> {
+        remaining(&self.waiting, self.now().await?)
+    }
+
+    /// 記錄一次失敗並回傳等待秒數；其他登入已先更新時回傳 `None`。
+    pub async fn reject(&self) -> Result<Option<String>, String> {
+        let now = self.now().await?;
+        let next = failed(&self.waiting, now)?;
+        let wait = remaining(&next, now)?;
+        Ok(self.replace(&self.pool, &next).await?.then_some(wait))
+    }
+
+    /// 清除等待並建立工作階段；等待狀態或密碼已變更時整筆回滾並回傳 `None`。
+    pub async fn accept(&self, token_hash: &str, fingerprint: &str) -> Result<Option<i64>, String> {
+        let mut tx = self.pool.begin().await.map_err(|_| "無法開始登入交易")?;
+        if !self.replace(&mut *tx, &WaitState::default()).await? {
+            return Ok(None);
+        }
+        sqlx::query(r#"DELETE FROM uac_login_session WHERE expires_at<=floor(extract(epoch from clock_timestamp()))::bigint"#)
+            .execute(&mut *tx)
             .await
-            .map_err(|_| "無法提交等待資料".into())
-    }
-    pub async fn session(mut self, token_hash: &str, fingerprint: &str) -> Result<i64, String> {
-        sqlx::query(r#"DELETE FROM uac_login_session WHERE expires_at<=floor(extract(epoch from clock_timestamp()))::bigint"#).execute(&mut *self.tx).await.map_err(|_|"無法清理Session")?;
-        let seconds: i64 = sqlx::query_scalar(
-            r#"SELECT idle_seconds FROM analytics_session_policy WHERE id=1 FOR SHARE"#,
+            .map_err(|_| "無法清理Session")?;
+        let seconds: Option<i64> = sqlx::query_scalar(
+            r#"WITH policy AS (SELECT idle_seconds FROM analytics_session_policy WHERE id=1),
+            created AS (
+                INSERT INTO uac_login_session(token_hash,user_id,credential_fingerprint,restricted,expires_at)
+                SELECT $1,u.id,$2,$3,floor(extract(epoch from clock_timestamp()))::bigint+p.idle_seconds
+                FROM uac_user u CROSS JOIN policy p
+                WHERE u.id=$4 AND u.user_pd=$5 AND u.user_status='active'
+                RETURNING 1
+            )
+            SELECT p.idle_seconds FROM policy p WHERE EXISTS(SELECT 1 FROM created)"#,
         )
-        .fetch_one(&mut *self.tx)
+        .bind(token_hash)
+        .bind(fingerprint)
+        .bind(self.initial)
+        .bind(&self.user_id)
+        .bind(&self.password_hash)
+        .fetch_optional(&mut *tx)
         .await
-        .map_err(|_| "無法讀取閒置期限")?;
-        sqlx::query(r#"INSERT INTO uac_login_session(token_hash,user_id,credential_fingerprint,restricted,expires_at) VALUES($1,$2,$3,$4,floor(extract(epoch from clock_timestamp()))::bigint+$5)"#).bind(token_hash).bind(&self.user_id).bind(fingerprint).bind(self.initial).bind(seconds).execute(&mut *self.tx).await.map_err(|_|"無法建立Session")?;
-        self.commit().await?;
+        .map_err(|_| "無法建立Session")?;
+        if seconds.is_some() {
+            tx.commit().await.map_err(|_| "無法提交登入")?;
+        }
         Ok(seconds)
     }
-}
 
-impl AttemptStore for LoginAttempt {
-    async fn read(&mut self) -> Result<WaitState, String> {
-        let r: (String, String, String) = sqlx::query_as(
-            r#"SELECT failures,next_delay,blocked_until FROM uac_login_attempt WHERE user_id=$1"#,
+    /// 只有目前狀態仍等於讀取值時才寫入；已被其他登入更新時不寫入。
+    async fn replace<'e>(
+        &self,
+        executor: impl sqlx::Executor<'e, Database = Postgres>,
+        next: &WaitState,
+    ) -> Result<bool, String> {
+        sqlx::query(
+            r#"INSERT INTO uac_login_attempt(user_id,failures,next_delay,blocked_until)
+            VALUES($1,$2,$3,$4)
+            ON CONFLICT(user_id) DO UPDATE
+            SET failures=excluded.failures
+                ,next_delay=excluded.next_delay
+                ,blocked_until=excluded.blocked_until
+            WHERE uac_login_attempt.failures=$5
+                AND uac_login_attempt.next_delay=$6
+                AND uac_login_attempt.blocked_until=$7"#,
         )
         .bind(&self.user_id)
-        .fetch_one(&mut *self.tx)
+        .bind(&next.failures)
+        .bind(&next.delay)
+        .bind(&next.until)
+        .bind(&self.waiting.failures)
+        .bind(&self.waiting.delay)
+        .bind(&self.waiting.until)
+        .execute(executor)
         .await
-        .map_err(|_| "無法讀取等待")?;
-        Ok(WaitState {
-            failures: r.0,
-            delay: r.1,
-            until: r.2,
-        })
-    }
-    async fn write(&mut self, s: &WaitState) -> Result<(), String> {
-        sqlx::query(r#"UPDATE uac_login_attempt SET failures=$1,next_delay=$2,blocked_until=$3 WHERE user_id=$4"#).bind(&s.failures).bind(&s.delay).bind(&s.until).bind(&self.user_id).execute(&mut *self.tx).await.map_err(|_|"無法保存等待")?;
-        Ok(())
+        .map(|done| done.rows_affected() == 1)
+        .map_err(|_| "無法保存等待".into())
     }
 }
+//6273

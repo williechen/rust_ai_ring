@@ -1,6 +1,6 @@
 use super::web_dto::SourcePage;
 use crate::common::web::management::ManagementShell;
-use crate::sam::sam1001::web_ui::navigation::NavigationPage;
+use crate::common::web::navigation::NavigationPage;
 use leptos::prelude::*;
 
 pub(super) fn render_catalog(

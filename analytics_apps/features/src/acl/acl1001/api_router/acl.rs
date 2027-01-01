@@ -1,9 +1,9 @@
-use crate::evi::evi1001::api_router::ingestion::IngestState;
-use crate::sam::sam1001::sql_service::navigation::TreeRow;
-use crate::sam::sam1001::web_ui::navigation::Navigation;
-use crate::sam::sam1001::web_ui::navigation::NavigationPage;
-use crate::sso::sso1001::api_router::login::digest;
-use crate::sso::sso1001::api_router::login::session;
+use crate::acl::acl1001::sql_service::navigation::TreeRow;
+use crate::common::access::Crud;
+use crate::common::access::session;
+use crate::common::web::navigation::Navigation;
+use crate::common::web::navigation::NavigationPage;
+use crate::config::state::AppState;
 use axum::extract::MatchedPath;
 use axum::extract::Request;
 use axum::extract::State;
@@ -15,28 +15,7 @@ use axum::response::Redirect;
 use axum::response::Response;
 use leptos::prelude::*;
 
-// 必須具有有效的三層權限樹，頁面與操作也必須分別取得授權。
-// 使用者在分類、頁面或操作上的拒絕優先；允許分類不會自動授予下層操作。
-pub(crate) use crate::acl::acl1001::sql_service::permissions::PERMISSION_SQL;
-
-#[derive(Clone, Copy)]
-pub(crate) enum Crud {
-    Create,
-    Read,
-    Update,
-    Delete,
-}
-
-impl Crud {
-    fn key(self) -> &'static str {
-        match self {
-            Self::Create => "create",
-            Self::Read => "read",
-            Self::Update => "update",
-            Self::Delete => "delete",
-        }
-    }
-}
+use shared::auth::token_digest as digest;
 
 // 由伺服器將實際協定操作對應至權限，呼叫者不能自行指定權限名稱。
 fn operation(route: &str, method: &Method) -> Option<Crud> {
@@ -55,7 +34,7 @@ fn operation(route: &str, method: &Method) -> Option<Crud> {
 }
 
 pub(crate) async fn require(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     mut request: Request,
     next: Next,
 ) -> Response {
@@ -105,8 +84,7 @@ pub(crate) async fn require(
         Err(StatusCode::UNAUTHORIZED)
             if page == "/sso/sso1002/index" && request.method() == Method::GET =>
         {
-            let html =
-                crate::sso::sso1001::web_ui::implementation::render_password_login_required();
+            let html = state.sessions.password_login_page();
             return (StatusCode::UNAUTHORIZED, axum::response::Html(html)).into_response();
         }
         Err(e) => return e.into_response(),
@@ -121,9 +99,13 @@ pub(crate) async fn require(
     let permit = if request.method() == Method::GET
         && matches!(page, "/sso/sso1002/index" | "/usr/usr1001/index")
     {
-        page_allowed(&state, &raw, page).await
+        page_allowed(&state, &raw, page).await.map_err(|_| ())
     } else {
-        allowed(&state, &raw, page, crud).await
+        state
+            .permissions
+            .allowed(&raw, page, crud)
+            .await
+            .map_err(|_| ())
     };
     match permit {
         Ok(true) => {
@@ -141,29 +123,19 @@ pub(crate) async fn require(
     }
 }
 
-pub(crate) async fn allowed(
-    state: &IngestState,
-    raw: &str,
-    path: &str,
-    operation: Crud,
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(PERMISSION_SQL)
-        .bind(digest(raw))
-        .bind(path)
-        .bind(operation.key())
-        .fetch_one(&state.pool)
-        .await
+async fn rows(state: &AppState, raw: &str) -> Result<Vec<TreeRow>, sqlx::Error> {
+    rows_in(&state.pool, raw).await
 }
 
-async fn rows(state: &IngestState, raw: &str) -> Result<Vec<TreeRow>, sqlx::Error> {
-    crate::sam::sam1001::sql_service::navigation::rows(&state.pool, &digest(raw)).await
+async fn rows_in(pool: &sqlx::PgPool, raw: &str) -> Result<Vec<TreeRow>, sqlx::Error> {
+    crate::acl::acl1001::sql_service::navigation::rows(pool, &digest(raw)).await
 }
 
-async fn page_allowed(state: &IngestState, raw: &str, path: &str) -> Result<bool, sqlx::Error> {
+async fn page_allowed(state: &AppState, raw: &str, path: &str) -> Result<bool, sqlx::Error> {
     Ok(rows(state, raw).await?.iter().any(|r| r.4 == path))
 }
 
-pub(crate) async fn tree(state: &IngestState, raw: &str) -> Result<String, sqlx::Error> {
+pub(crate) async fn tree(state: &AppState, raw: &str) -> Result<String, sqlx::Error> {
     Ok(render_navigation(rows(state, raw).await?))
 }
 
@@ -188,11 +160,12 @@ fn render_navigation(items: Vec<TreeRow>) -> String {
 }
 
 pub(crate) async fn navigation(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     headers: axum::http::HeaderMap,
 ) -> Result<Response, StatusCode> {
     let (_, raw, seconds) = session(&state, &headers).await?;
-    Ok(crate::sso::sso1001::api_router::login::renewed(
+    Ok(crate::common::access::renewed(
+        &state,
         axum::response::Html(
             tree(&state, &raw)
                 .await
@@ -204,11 +177,11 @@ pub(crate) async fn navigation(
 }
 
 /// 在序列化前取得有效頁面；查詢失敗不輸出業務頁面。
-pub(crate) async fn pages(
-    state: &IngestState,
+pub(crate) async fn pages_in(
+    pool: &sqlx::PgPool,
     raw: &str,
 ) -> Result<Vec<NavigationPage>, StatusCode> {
-    rows(state, raw)
+    rows_in(pool, raw)
         .await
         .map(navigation_pages)
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
@@ -221,12 +194,9 @@ mod hierarchy_tests {
     use std::sync::Arc;
     #[sqlx::test(migrations = "./migrations")]
     async fn three_levels_and_each_crud_grant_are_checked_independently(pool: sqlx::PgPool) {
-        let id = crate::sso::sso1001::api_router::bootstrap::initialize(
-            &pool,
-            "hierarchy-password".into(),
-        )
-        .await
-        .unwrap();
+        let id = crate::sso::sso1001::api_router::bootstrap::ensure_default(&pool)
+            .await
+            .unwrap();
         sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")
             .bind(&id)
             .execute(&pool)
@@ -240,13 +210,13 @@ mod hierarchy_tests {
         let raw = "f".repeat(64);
         sqlx::query("INSERT INTO uac_login_session(token_hash,user_id,credential_fingerprint,restricted,expires_at) VALUES($1,$2,$3,FALSE,floor(extract(epoch from now()))::bigint+1800)")
             .bind(digest(&raw)).bind(&id).bind(digest(&credential)).execute(&pool).await.unwrap();
-        let state = IngestState {
-            pool: pool.clone(),
-            tokens: Arc::new(IngestTokens {
+        let state = AppState::new(
+            pool.clone(),
+            Arc::new(IngestTokens {
                 chat: "fixture-chat".into(),
                 pet: "fixture-pet".into(),
             }),
-        };
+        );
         let roots:Vec<String>=sqlx::query_scalar("SELECT acl_name FROM uac_acl WHERE acl_category='category' AND acl_parent_id IS NULL ORDER BY acl_name").fetch_all(&pool).await.unwrap();
         assert_eq!(roots.len(), 3);
         for name in ["會員管理", "資訊分析", "認證管理"] {
@@ -256,48 +226,64 @@ mod hierarchy_tests {
         assert_eq!(malformed, 0);
         for op in [Crud::Create, Crud::Read, Crud::Update, Crud::Delete] {
             assert!(
-                allowed(&state, &raw, "/usr/usr1001/index", op)
+                state
+                    .permissions
+                    .allowed(&raw, "/usr/usr1001/index", op)
                     .await
                     .unwrap()
             );
         }
         sqlx::query("DELETE FROM uac_role_acl WHERE role_id='analytics-admin' AND acl_id='analytics-accounts-delete'").execute(&pool).await.unwrap();
         assert!(
-            !allowed(&state, &raw, "/usr/usr1001/index", Crud::Delete)
+            !state
+                .permissions
+                .allowed(&raw, "/usr/usr1001/index", Crud::Delete)
                 .await
                 .unwrap()
         );
         assert!(
-            allowed(&state, &raw, "/usr/usr1001/index", Crud::Read)
+            state
+                .permissions
+                .allowed(&raw, "/usr/usr1001/index", Crud::Read)
                 .await
                 .unwrap()
         );
         sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) VALUES($1,'analytics-accounts-delete','allow',now())").bind(&id).execute(&pool).await.unwrap();
         assert!(
-            allowed(&state, &raw, "/usr/usr1001/index", Crud::Delete)
+            state
+                .permissions
+                .allowed(&raw, "/usr/usr1001/index", Crud::Delete)
                 .await
                 .unwrap()
         );
         sqlx::query("UPDATE uac_user_acl SET acl_filter='deny' WHERE user_id=$1 AND acl_id='analytics-accounts-delete'").bind(&id).execute(&pool).await.unwrap();
         assert!(
-            !allowed(&state, &raw, "/usr/usr1001/index", Crud::Delete)
+            !state
+                .permissions
+                .allowed(&raw, "/usr/usr1001/index", Crud::Delete)
                 .await
                 .unwrap()
         );
         assert!(
-            allowed(&state, &raw, "/usr/usr1001/index", Crud::Create)
+            state
+                .permissions
+                .allowed(&raw, "/usr/usr1001/index", Crud::Create)
                 .await
                 .unwrap()
         );
         // Parent deny closes the subtree, leaving the other category usable.
         sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) VALUES($1,'analytics-members','deny',now())").bind(&id).execute(&pool).await.unwrap();
         assert!(
-            !allowed(&state, &raw, "/usr/usr1001/index", Crud::Read)
+            !state
+                .permissions
+                .allowed(&raw, "/usr/usr1001/index", Crud::Read)
                 .await
                 .unwrap()
         );
         assert!(
-            allowed(&state, &raw, "/rpt/rpt1001/index", Crud::Read)
+            state
+                .permissions
+                .allowed(&raw, "/rpt/rpt1001/index", Crud::Read)
                 .await
                 .unwrap()
         );
@@ -314,7 +300,9 @@ mod hierarchy_tests {
         .await
         .unwrap();
         assert!(
-            !allowed(&state, &raw, "/usr/usr1001/index", Crud::Read)
+            !state
+                .permissions
+                .allowed(&raw, "/usr/usr1001/index", Crud::Read)
                 .await
                 .unwrap()
         );
@@ -329,13 +317,17 @@ mod hierarchy_tests {
             .await
             .unwrap();
         assert!(
-            !allowed(&state, &raw, "/sso/sso1002/index", Crud::Update)
+            !state
+                .permissions
+                .allowed(&raw, "/sso/sso1002/index", Crud::Update)
                 .await
                 .unwrap()
         );
         sqlx::query("INSERT INTO uac_acl(id,acl_name,acl_path,acl_category,acl_parent_id,acl_status,created_at,updated_at) VALUES('duplicate-read','read','read','action','analytics-accounts','active',now(),now())").execute(&pool).await.unwrap();
         assert!(
-            !allowed(&state, &raw, "/usr/usr1001/index", Crud::Read)
+            !state
+                .permissions
+                .allowed(&raw, "/usr/usr1001/index", Crud::Read)
                 .await
                 .unwrap()
         );

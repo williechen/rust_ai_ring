@@ -6,22 +6,7 @@ impl SummaryStore for PgSummary {
     type Error = sqlx::Error;
 
     async fn read(&self, source: &str, kind: &str) -> Result<Vec<SummaryRow>, Self::Error> {
-        let rows = if kind.is_empty() {
-            crate::evi::evi1001::sql_service::storage::summary_for_source(&self.0, source).await?
-        } else {
-            crate::evi::evi1001::sql_service::storage::summary_for_source_and_type(
-                &self.0, source, kind,
-            )
-            .await?
-        };
-        Ok(rows
-            .into_iter()
-            .map(|r| SummaryRow {
-                source_app: r.source_app,
-                event_type: r.event_type,
-                total: r.total,
-            })
-            .collect())
+        super::event_summary::summary_for_source_and_type(&self.0, source, kind).await
     }
 }
 
@@ -53,7 +38,7 @@ impl SummaryStore for PgFilteredSummary {
         if !valid {
             return Err(crate::rpt::rpt1001::sql_service::daily::DailyError::Invalid);
         }
-        let rows = sqlx::query_as::<_, crate::evi::evi1001::sql_service::storage::EventSummary>(
+        sqlx::query_as::<_, SummaryRow>(
             r#"SELECT p.source_app
                 ,c.wire_value AS event_type
                 ,COUNT(*)::bigint AS total
@@ -77,15 +62,8 @@ impl SummaryStore for PgFilteredSummary {
         .bind(start)
         .bind(end)
         .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| SummaryRow {
-                source_app: r.source_app,
-                event_type: r.event_type,
-                total: r.total,
-            })
-            .collect())
+        .await
+        .map_err(Into::into)
     }
 }
 

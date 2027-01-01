@@ -1,16 +1,19 @@
 use super::PAGE_PATH;
 use super::api_dto::{Error, RegisterForm};
 use super::{api_service, sql_service::PgSources, web_router, web_service};
-use crate::acl::acl1001::api_router::acl;
+use crate::common::access::{renewed, session};
 use crate::config::authentication::auth::ORIGIN;
-use crate::evi::evi1001::api_router::ingestion::IngestState;
-use crate::sso::sso1001::api_router::login::{digest, renewed, session};
+use crate::config::state::AppState;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::{Extension, Form, Router, routing::get};
+use shared::auth::token_digest as digest;
 
-pub(crate) fn routes(pool: sqlx::PgPool) -> Router<IngestState> {
+pub(crate) fn routes(
+    pool: sqlx::PgPool,
+    permissions: std::sync::Arc<dyn crate::common::access::Permissions>,
+) -> Router<AppState> {
     Router::new()
         .route("/index", get(list))
         .route("/rat/register-source", axum::routing::post(register))
@@ -18,7 +21,7 @@ pub(crate) fn routes(pool: sqlx::PgPool) -> Router<IngestState> {
             "/list-source-registration-audit/{id}",
             get(registration_audit),
         )
-        .layer(Extension(PgSources(pool)))
+        .layer(Extension(PgSources { pool, permissions }))
 }
 
 fn csrf(raw: &str) -> String {
@@ -26,7 +29,7 @@ fn csrf(raw: &str) -> String {
 }
 
 async fn list(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     Extension(store): Extension<PgSources>,
     headers: HeaderMap,
 ) -> Response {
@@ -39,7 +42,7 @@ async fn list(
 }
 
 async fn registration_audit(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     Extension(store): Extension<PgSources>,
     Path(id): Path<uuid::Uuid>,
     headers: HeaderMap,
@@ -52,7 +55,7 @@ async fn registration_audit(
         Ok(audit) => audit,
         Err(error) => return status(&error).into_response(),
     };
-    let pages = match acl::pages(&state, &raw).await {
+    let pages = match state.permissions.pages(&raw).await {
         Ok(pages) => pages,
         Err(status) => return status.into_response(),
     };
@@ -61,11 +64,11 @@ async fn registration_audit(
         pages,
         digest(&format!("logout:{raw}")),
     ));
-    renewed(html, &raw, seconds)
+    renewed(&state, html, &raw, seconds)
 }
 
 async fn register(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     Extension(store): Extension<PgSources>,
     headers: HeaderMap,
     Form(form): Form<RegisterForm>,
@@ -106,7 +109,7 @@ async fn register(
 }
 
 async fn catalog(
-    state: &IngestState,
+    state: &AppState,
     store: &PgSources,
     raw: &str,
     seconds: i64,
@@ -118,7 +121,7 @@ async fn catalog(
         Err(Error::Denied) if error.is_some() => return fail(error.unwrap()),
         Err(e) => return fail(e),
     };
-    let pages = match acl::pages(state, raw).await {
+    let pages = match state.permissions.pages(raw).await {
         Ok(value) => value,
         Err(e) => return e.into_response(),
     };
@@ -131,7 +134,7 @@ async fn catalog(
     if let Some(error) = error {
         (status(&error), html).into_response()
     } else {
-        renewed(html, raw, seconds)
+        renewed(&state, html, raw, seconds)
     }
 }
 
@@ -189,9 +192,10 @@ mod tests {
             .unwrap();
         let tokens =
             Arc::new(IngestTokens::new("fixture-chat".into(), "fixture-pet".into()).unwrap());
+        let state = AppState::new(pool.clone(), tokens);
         let app = Router::new()
-            .nest("/sdm", crate::sdm::routes(pool.clone()))
-            .with_state(IngestState { pool, tokens });
+            .nest("/sdm", crate::sdm::routes(pool, state.permissions.clone()))
+            .with_state(state);
         let request = Request::get(
             "/sdm/sdm1001/list-source-registration-audit/00000000-0000-0000-0000-000000000001",
         )

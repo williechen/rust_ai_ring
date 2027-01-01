@@ -12,6 +12,7 @@ pub struct DailyReport {
 }
 
 /// 單一來源、事件種類的統計摘要列。
+#[derive(Debug, serde::Serialize, sqlx::FromRow, PartialEq, Eq)]
 pub struct SummaryRow {
     pub source_app: String,
     pub event_type: String,

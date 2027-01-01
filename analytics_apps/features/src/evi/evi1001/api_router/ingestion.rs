@@ -1,8 +1,4 @@
-#[cfg(test)]
-use crate::evi::evi1001::sql_service::storage::EventSummary;
-#[cfg(test)]
-use crate::evi::evi1001::sql_service::storage::summary_for_source;
-use crate::evi::evi1001::sql_service::storage::summary_for_source_and_type;
+use crate::config::state::AppState;
 use axum::Json;
 use axum::extract::State;
 use axum::http::HeaderMap;
@@ -14,49 +10,12 @@ use uuid::Uuid;
 
 pub use crate::evi::evi1001::api_service::IngestTokens;
 use crate::evi::evi1001::sql_mapper::PersistOutcome;
+#[cfg(test)]
 use sqlx::PgPool;
+#[cfg(test)]
 use std::sync::Arc;
 
 pub use crate::evi::evi1001::api_dto::EventInput;
-pub use crate::evi::evi1001::api_service::input::valid_event;
-pub use crate::evi::evi1001::api_service::input::valid_event_type;
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct EventIdentity {
-    source_app: String,
-    event_id: String,
-}
-
-impl EventIdentity {
-    pub fn new(source_app: impl Into<String>, event_id: impl Into<String>) -> Self {
-        Self {
-            source_app: source_app.into(),
-            event_id: event_id.into(),
-        }
-    }
-}
-
-#[derive(Default)]
-pub struct InMemoryDeduplicator {
-    seen: std::collections::HashSet<EventIdentity>,
-}
-
-impl InMemoryDeduplicator {
-    pub fn accept_once(&mut self, identity: EventIdentity) -> bool {
-        self.seen.insert(identity)
-    }
-    /// 無效事件不占用去重鍵；回傳 Some(false) 表示本程序已接收相同事件。
-    /// 僅用於記憶體契約學習，不是資料庫提交收據。
-    pub fn accept_valid_event(&mut self, event: &EventInput) -> Option<bool> {
-        if !valid_event(event) {
-            return None;
-        }
-        Some(self.accept_once(EventIdentity::new(
-            event.source_app.clone(),
-            event.event_id.to_string(),
-        )))
-    }
-}
 
 pub(crate) fn single_authorization(headers: &HeaderMap) -> Option<&str> {
     let mut values = headers.get_all(AUTHORIZATION).iter();
@@ -67,12 +26,6 @@ pub(crate) fn single_authorization(headers: &HeaderMap) -> Option<&str> {
     Some(first)
 }
 
-#[derive(Clone)]
-pub struct IngestState {
-    pub pool: PgPool,
-    pub tokens: Arc<IngestTokens>,
-}
-
 pub(crate) fn outcome_status(value: PersistOutcome) -> StatusCode {
     match value {
         PersistOutcome::Stored => StatusCode::CREATED,
@@ -81,12 +34,8 @@ pub(crate) fn outcome_status(value: PersistOutcome) -> StatusCode {
     }
 }
 
-pub(crate) async fn health() -> StatusCode {
-    StatusCode::OK
-}
-
 pub async fn ingest(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     headers: HeaderMap,
     Json(event): Json<EventInput>,
 ) -> StatusCode {
@@ -109,56 +58,9 @@ pub async fn ingest(
 }
 
 #[cfg(test)]
-pub(crate) async fn source_summary(
-    State(state): State<IngestState>,
-    axum::extract::Path(source): axum::extract::Path<String>,
-    headers: HeaderMap,
-) -> Result<Json<Vec<EventSummary>>, StatusCode> {
-    if !matches!(source.as_str(), "web_chat" | "desktop_pet") {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    let authorization = headers
-        .get(AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("");
-    // 網址來源必須與服務憑證相符，不能挪用另一來源的憑證。
-    if !state.tokens.authorized(&source, authorization) {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    let rows = summary_for_source(&state.pool, &source)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(Json(rows))
-}
-
-pub(crate) async fn source_kind_summary(
-    State(state): State<IngestState>,
-    axum::extract::Path((source, event_type)): axum::extract::Path<(String, String)>,
-    headers: HeaderMap,
-) -> Result<axum::response::Response, StatusCode> {
-    // 先驗人員 Session，再驗來源／事件類型，最後才碰統計資料。
-    let (raw, seconds) =
-        crate::sso::sso1001::api_router::login::require_source_session(&state, &headers, &source)
-            .await?;
-    if !matches!(source.as_str(), "web_chat" | "desktop_pet") {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    if !valid_event_type(&event_type) || event_type.contains('\0') {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    let rows = summary_for_source_and_type(&state.pool, &source, &event_type)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(crate::sso::sso1001::api_router::login::renewed(
-        Json(rows),
-        &raw,
-        seconds,
-    ))
-}
-
-#[cfg(test)]
 mod tests {
     use crate::evi::evi1001::api_router::ingestion::*;
+    use crate::evi::evi1001::api_service::input::valid_event;
     use PersistOutcome::*;
 
     #[test]
@@ -199,16 +101,6 @@ mod tests {
     }
 
     #[test]
-    fn event_type_rejects_noncanonical_boundaries() {
-        assert!(valid_event_type("chat.message.persisted"));
-        assert!(!valid_event_type(" chat.message.persisted"));
-        assert!(!valid_event_type("chat.message.persisted "));
-        assert!(!valid_event_type("\n"));
-        assert!(!valid_event_type(""));
-        assert!(!valid_event_type(&"x".repeat(129)));
-    }
-
-    #[test]
     fn existing_event_validation_rejects_whitespace() {
         let event = EventInput {
             occurred_at: None,
@@ -218,43 +110,6 @@ mod tests {
             event_type: " chat.message.persisted".into(),
         };
         assert!(!valid_event(&event));
-    }
-
-    #[test]
-    fn valid_event_is_accepted_once_per_source_and_id() {
-        let id = Uuid::new_v4();
-        let event = EventInput {
-            occurred_at: None,
-            schema_version: 1,
-            event_id: id,
-            source_app: "web_chat".into(),
-            event_type: "chat.message.persisted".into(),
-        };
-        let mut dedup = InMemoryDeduplicator::default();
-        assert_eq!(dedup.accept_valid_event(&event), Some(true));
-        assert_eq!(dedup.accept_valid_event(&event), Some(false));
-        let other_source = EventInput {
-            source_app: "desktop_pet".into(),
-            event_type: "pet.cleanup.succeeded".into(),
-            ..event
-        };
-        assert_eq!(dedup.accept_valid_event(&other_source), Some(true));
-    }
-
-    #[test]
-    fn invalid_event_does_not_reserve_dedup_key() {
-        let id = Uuid::new_v4();
-        let mut event = EventInput {
-            occurred_at: None,
-            schema_version: 2,
-            event_id: id,
-            source_app: "web_chat".into(),
-            event_type: "chat.message.persisted".into(),
-        };
-        let mut dedup = InMemoryDeduplicator::default();
-        assert_eq!(dedup.accept_valid_event(&event), None);
-        event.schema_version = 1;
-        assert_eq!(dedup.accept_valid_event(&event), Some(true));
     }
 
     #[test]
@@ -275,346 +130,6 @@ mod tests {
         assert_eq!(outcome_status(Stored), StatusCode::CREATED);
         assert_eq!(outcome_status(AlreadyExists), StatusCode::OK);
         assert_eq!(outcome_status(IdentityConflict), StatusCode::CONFLICT);
-    }
-}
-
-#[cfg(test)]
-mod source_summary_tests {
-    use crate::evi::evi1001::api_router::ingestion::*;
-    use axum::extract::Path;
-
-    fn fixture_tokens() -> Arc<IngestTokens> {
-        Arc::new(IngestTokens {
-            chat: "fixture-chat-only".into(),
-            pet: "fixture-pet-only".into(),
-        })
-    }
-    fn headers(token: &str) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        headers.insert(AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
-        headers
-    }
-
-    #[tokio::test]
-    async fn summary_rejects_cross_source_before_database_access() {
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .connect_lazy("postgres://fixture:fixture@127.0.0.1:1/unused")
-            .unwrap();
-        pool.close().await;
-        let state = IngestState {
-            pool,
-            tokens: fixture_tokens(),
-        };
-        for (source, headers, expected) in [
-            (
-                "desktop_pet",
-                headers("fixture-chat-only"),
-                StatusCode::UNAUTHORIZED,
-            ),
-            ("web_chat", HeaderMap::new(), StatusCode::UNAUTHORIZED),
-            (
-                "unknown",
-                headers("fixture-chat-only"),
-                StatusCode::BAD_REQUEST,
-            ),
-            (
-                "web_chat",
-                headers("fixture-chat-only"),
-                StatusCode::SERVICE_UNAVAILABLE,
-            ),
-        ] {
-            let result = source_summary(State(state.clone()), Path(source.into()), headers).await;
-            assert_eq!(result.err().unwrap(), expected);
-        }
-    }
-
-    #[cfg(feature = "postgres-integration")]
-    #[sqlx::test(migrations = "./migrations")]
-    async fn summary_counts_committed_rows_per_source_and_kind(pool: PgPool) {
-        let id = Uuid::new_v4();
-        for (source, event_id, kind) in [
-            ("web_chat", id, "chat.message.persisted"),
-            ("web_chat", Uuid::new_v4(), "chat.message.persisted"),
-            ("web_chat", Uuid::new_v4(), "chat.room.created"),
-            ("desktop_pet", id, "pet.cleanup.succeeded"),
-        ] {
-            let event = EventInput {
-                occurred_at: None,
-                schema_version: 1,
-                event_id,
-                source_app: source.into(),
-                event_type: kind.into(),
-            };
-            assert_eq!(
-                crate::evi::evi1001::sql_service::events::persist_event(&pool, &event)
-                    .await
-                    .unwrap(),
-                PersistOutcome::Stored
-            );
-            assert_eq!(
-                crate::evi::evi1001::sql_service::events::persist_event(&pool, &event)
-                    .await
-                    .unwrap(),
-                PersistOutcome::AlreadyExists
-            );
-        }
-        let state = IngestState {
-            pool: pool.clone(),
-            tokens: fixture_tokens(),
-        };
-        let Json(chat) = source_summary(
-            State(state.clone()),
-            Path("web_chat".into()),
-            headers("fixture-chat-only"),
-        )
-        .await
-        .unwrap();
-        assert_eq!(chat.len(), 2);
-        assert_eq!(chat[0].event_type, "chat.message.persisted");
-        assert_eq!(chat[0].total, 2);
-        assert_eq!(chat[1].event_type, "chat.room.created");
-        assert_eq!(chat[1].total, 1);
-        assert!(chat.iter().all(|v| v.source_app == "web_chat"));
-        let Json(pet) = source_summary(
-            State(state),
-            Path("desktop_pet".into()),
-            headers("fixture-pet-only"),
-        )
-        .await
-        .unwrap();
-        assert_eq!(pet.len(), 1);
-        assert_eq!(pet[0].source_app, "desktop_pet");
-        assert_eq!(pet[0].total, 1);
-
-        // 查詢不依賴 event_id 的資料庫型別，既有遷移內容保持不變。
-        sqlx::query(
-            "ALTER TABLE product_events ALTER COLUMN event_id TYPE UUID USING event_id::uuid",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        assert_eq!(summary_for_source(&pool, "web_chat").await.unwrap(), chat);
-    }
-
-    #[cfg(feature = "postgres-integration")]
-    #[sqlx::test(migrations = "./migrations")]
-    async fn empty_and_rolled_back_events_are_not_counted(pool: PgPool) {
-        assert!(
-            summary_for_source(&pool, "web_chat")
-                .await
-                .unwrap()
-                .is_empty()
-        );
-        let mut tx = pool.begin().await.unwrap();
-        sqlx::query(
-            "INSERT INTO product_events(source_app,event_id,schema_version,event_type)
-             VALUES ('web_chat',$1,1,'chat.message.persisted')",
-        )
-        .bind(Uuid::new_v4().to_string())
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        tx.rollback().await.unwrap();
-        assert!(
-            summary_for_source(&pool, "web_chat")
-                .await
-                .unwrap()
-                .is_empty()
-        );
-    }
-}
-
-#[cfg(test)]
-mod source_kind_summary_tests {
-    use crate::evi::evi1001::api_router::ingestion::*;
-    use axum::extract::Path;
-
-    fn state(pool: PgPool) -> IngestState {
-        IngestState {
-            pool,
-            tokens: Arc::new(IngestTokens {
-                chat: "fixture-chat-only".into(),
-                pet: "fixture-pet-only".into(),
-            }),
-        }
-    }
-
-    fn headers(token: &str) -> HeaderMap {
-        let mut value = HeaderMap::new();
-        value.insert(AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
-        value
-    }
-
-    #[tokio::test]
-    async fn source_token_alone_cannot_read_even_before_database_access() {
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .connect_lazy("postgres://fixture:fixture@127.0.0.1:1/unused")
-            .unwrap();
-        pool.close().await;
-        let state = state(pool);
-        for (source, kind) in [
-            ("web_chat", "chat.message.persisted"),
-            ("desktop_pet", "chat.message.persisted"),
-            ("unknown", "chat.message.persisted"),
-            ("web_chat", " "),
-        ] {
-            let result = source_kind_summary(
-                State(state.clone()),
-                Path((source.into(), kind.into())),
-                headers("fixture-chat-only"),
-            )
-            .await;
-            assert_eq!(result.unwrap_err(), StatusCode::UNAUTHORIZED);
-        }
-    }
-
-    #[cfg(feature = "postgres-integration")]
-    #[sqlx::test(migrations = "./migrations")]
-    async fn filters_committed_deduplicated_rows_by_source_and_kind(pool: PgPool) {
-        let shared_id = Uuid::new_v4();
-        for (source, id, kind) in [
-            ("web_chat", shared_id, "chat.message.persisted"),
-            ("web_chat", Uuid::new_v4(), "chat.message.persisted"),
-            ("web_chat", Uuid::new_v4(), "chat.room.created"),
-            ("desktop_pet", shared_id, "chat.message.persisted"),
-        ] {
-            let event = EventInput {
-                occurred_at: None,
-                schema_version: 1,
-                event_id: id,
-                source_app: source.into(),
-                event_type: kind.into(),
-            };
-            assert_eq!(
-                crate::evi::evi1001::sql_service::events::persist_event(&pool, &event)
-                    .await
-                    .unwrap(),
-                PersistOutcome::Stored
-            );
-            assert_eq!(
-                crate::evi::evi1001::sql_service::events::persist_event(&pool, &event)
-                    .await
-                    .unwrap(),
-                PersistOutcome::AlreadyExists
-            );
-        }
-        let rows = crate::evi::evi1001::sql_service::storage::summary_for_source_and_type(
-            &pool,
-            "web_chat",
-            "chat.message.persisted",
-        )
-        .await
-        .unwrap();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].source_app, "web_chat");
-        assert_eq!(rows[0].event_type, "chat.message.persisted");
-        assert_eq!(rows[0].total, 2);
-        // SQL 字元視為資料，不變成跨來源的查詢條件。
-        assert!(
-            crate::evi::evi1001::sql_service::storage::summary_for_source_and_type(
-                &pool,
-                "web_chat",
-                "' OR TRUE --"
-            )
-            .await
-            .unwrap()
-            .is_empty()
-        );
-        assert!(
-            crate::evi::evi1001::sql_service::storage::summary_for_source_and_type(
-                &pool,
-                "web_chat",
-                "not.recorded"
-            )
-            .await
-            .unwrap()
-            .is_empty()
-        );
-        // 未指定篩選條件時仍可查詢全部事件。
-        assert_eq!(
-            summary_for_source(&pool, "web_chat").await.unwrap().len(),
-            2
-        );
-
-        let mut tx = pool.begin().await.unwrap();
-        sqlx::query(
-            "INSERT INTO product_events(source_app,event_id,schema_version,event_type)
-             VALUES ('web_chat',$1,1,'chat.message.persisted')",
-        )
-        .bind(Uuid::new_v4().to_string())
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        tx.rollback().await.unwrap();
-        assert_eq!(
-            crate::evi::evi1001::sql_service::storage::summary_for_source_and_type(
-                &pool,
-                "web_chat",
-                "chat.message.persisted"
-            )
-            .await
-            .unwrap()[0]
-                .total,
-            2
-        );
-
-        sqlx::query(
-            "ALTER TABLE product_events ALTER COLUMN event_id TYPE UUID USING event_id::uuid",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        assert_eq!(
-            crate::evi::evi1001::sql_service::storage::summary_for_source_and_type(
-                &pool,
-                "web_chat",
-                "chat.message.persisted"
-            )
-            .await
-            .unwrap(),
-            rows
-        );
-    }
-}
-
-#[cfg(test)]
-mod total_tests {
-
-    use crate::evi::evi1001::sql_service::storage::EventSummary;
-
-    #[test]
-    fn total_uses_actual_committed_summary_counts() {
-        let rows = [
-            EventSummary {
-                source_app: "web_chat".to_owned(),
-                event_type: "chat.message.persisted".to_owned(),
-                total: 2,
-            },
-            EventSummary {
-                source_app: "web_chat".to_owned(),
-                event_type: "chat.room.created".to_owned(),
-                total: 3,
-            },
-        ];
-        assert_eq!(
-            crate::rpt::rpt1001::api_service::implementation::checked_count_total(
-                rows.iter().map(|row| row.total)
-            ),
-            Some(5)
-        );
-    }
-
-    #[cfg(test)]
-    mod dashboard_leptos_tests {
-        #[test]
-        fn leptos_dashboard_renders_source_and_options() {
-            let html = crate::rpt::rpt1001::web_ui::dashboard::render_dashboard("Pet", 2);
-            assert!(html.contains("全部事件類型：2 筆已提交事件"));
-            assert!(html.contains("value=\"web_chat\""));
-            assert!(html.contains("value=\"desktop_pet\""));
-            assert!(html.contains("修改密碼"));
-            assert!(!html.contains("test-pet"));
-        }
     }
 }
 
@@ -676,13 +191,20 @@ pub(crate) async fn live_router_requires_person_session_not_source_token(pool: P
             .unwrap(),
         PersistOutcome::Stored
     );
-    let app = crate::routes(IngestState {
-        pool: pool.clone(),
-        tokens: Arc::new(IngestTokens {
-            chat: "fixture-chat-only".into(),
-            pet: "fixture-pet-only".into(),
-        }),
-    });
+
+    let app = crate::routes(
+        AppState::new(
+            pool.clone(),
+            Arc::new(IngestTokens {
+                chat: "fixture-chat-only".into(),
+                pet: "fixture-pet-only".into(),
+            }),
+        ),
+        &leptos_config::LeptosOptions::builder()
+            .output_name("rust_ai_analytics")
+            .build(),
+    );
+
     let path = "/rpt/rpt1001/rat/read-event-summary/web_chat/chat.message.persisted";
     for token in ["fixture-chat-only", "fixture-pet-only"] {
         let denied = app
@@ -747,22 +269,24 @@ pub(crate) async fn live_router_requires_person_session_not_source_token(pool: P
         .unwrap();
     assert_eq!(revoked.status(), StatusCode::UNAUTHORIZED);
 }
+
 #[cfg(all(test, feature = "postgres-integration"))]
 mod daily_ingest_tests {
     use crate::evi::evi1001::api_router::ingestion::*;
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
     #[sqlx::test(migrations = "./migrations")]
     async fn dated_machine_event_is_accepted_without_using_receive_date(pool: PgPool) {
-        let state = IngestState {
+        let state = AppState::new(
             pool,
-            tokens: Arc::new(IngestTokens {
+            Arc::new(IngestTokens {
                 chat: "fixture-chat".into(),
                 pet: "fixture-pet".into(),
             }),
-        };
-        let response=crate::routes(state).oneshot(Request::post("/evi/evi1001/rat/create-event").header("content-type","application/json").header("authorization","Bearer fixture-chat")
+        );
+        let response=crate::routes(state, &leptos_config::LeptosOptions::builder().output_name("rust_ai_analytics").build()).oneshot(Request::post("/evi/evi1001/rat/create-event").header("content-type","application/json").header("authorization","Bearer fixture-chat")
            .body(Body::from(format!(r#"{{"schema_version":1,"event_id":"{}","source_app":"web_chat","event_type":"message.persisted","occurred_at":"2026-11-08T23:59:59Z"}}"#,Uuid::new_v4()))).unwrap()).await.unwrap();
         assert_eq!(response.status(), StatusCode::CREATED);
     }
@@ -774,16 +298,22 @@ mod timestamp_identity_tests {
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
     #[sqlx::test(migrations = "./migrations")]
     async fn timestamp_is_validated_and_part_of_persistent_identity(pool: PgPool) {
-        let state = IngestState {
-            pool: pool.clone(),
-            tokens: Arc::new(IngestTokens {
+        let state = AppState::new(
+            pool.clone(),
+            Arc::new(IngestTokens {
                 chat: "fixture-chat".into(),
                 pet: "fixture-pet".into(),
             }),
-        };
-        let app = crate::routes(state);
+        );
+        let app = crate::routes(
+            state,
+            &leptos_config::LeptosOptions::builder()
+                .output_name("rust_ai_analytics")
+                .build(),
+        );
         let id = Uuid::new_v4();
         for (time, expected) in [
             (Some("2026-11-08T23:59:59Z"), 201),

@@ -1,7 +1,7 @@
-use crate::acl::acl1001::api_router::acl::{self, Crud};
+use crate::common::access::Crud;
+use crate::common::access::{renewed, session};
 use crate::config::authentication::auth::ORIGIN;
-use crate::evi::evi1001::api_router::ingestion::IngestState;
-use crate::sso::sso1001::api_router::login::{digest, renewed, session};
+use crate::config::state::AppState;
 use axum::http::header;
 use axum::{
     Form,
@@ -10,6 +10,7 @@ use axum::{
     response::{Html, IntoResponse, Response},
 };
 use serde::Deserialize;
+use shared::auth::token_digest as digest;
 
 #[derive(Deserialize)]
 pub(crate) struct CreateForm {
@@ -25,7 +26,7 @@ pub(crate) struct RenameForm {
 }
 
 pub(crate) async fn rename(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     headers: HeaderMap,
     Form(form): Form<RenameForm>,
 ) -> Response {
@@ -63,7 +64,7 @@ pub(crate) async fn rename(
 }
 
 pub(crate) async fn create(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     headers: HeaderMap,
     Form(form): Form<CreateForm>,
 ) -> Response {
@@ -107,7 +108,11 @@ pub(crate) async fn list(State(state): State<IngestState>, headers: HeaderMap) -
     if restricted {
         return StatusCode::FORBIDDEN.into_response();
     }
-    match acl::allowed(&state, &raw, "/acl/acl1001/roles", Crud::Read).await {
+    match state
+        .permissions
+        .allowed(&raw, "/acl/acl1001/roles", Crud::Read)
+        .await
+    {
         Ok(true) => {}
         Ok(false) => return StatusCode::FORBIDDEN.into_response(),
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
@@ -121,24 +126,36 @@ pub(crate) async fn list(State(state): State<IngestState>, headers: HeaderMap) -
         Ok(rows) => rows,
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
-    let pages = match acl::pages(&state, &raw).await {
+    let pages = match state.permissions.pages(&raw).await {
         Ok(pages) => pages,
         Err(status) => return status.into_response(),
     };
-    let can_create = match acl::allowed(&state, &raw, "/acl/acl1001/roles", Crud::Create).await {
+    let can_create = match state
+        .permissions
+        .allowed(&raw, "/acl/acl1001/roles", Crud::Create)
+        .await
+    {
         Ok(value) => value,
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
-    let can_update = match acl::allowed(&state, &raw, "/acl/acl1001/roles", Crud::Update).await {
+    let can_update = match state
+        .permissions
+        .allowed(&raw, "/acl/acl1001/roles", Crud::Update)
+        .await
+    {
         Ok(value) => value,
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
-    let can_read_permissions =
-        match acl::allowed(&state, &raw, "/acl/acl1001/permissions", Crud::Read).await {
-            Ok(value) => value,
-            Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
-        };
+    let can_read_permissions = match state
+        .permissions
+        .allowed(&raw, "/acl/acl1001/permissions", Crud::Read)
+        .await
+    {
+        Ok(value) => value,
+        Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    };
     renewed(
+        &state,
         Html(super::super::web_ui::roles(
             rows,
             pages,
