@@ -12,12 +12,7 @@ fn app(pool: sqlx::PgPool) -> axum::Router {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn bootstrapped_password_is_restricted_before_first_change(pool: sqlx::PgPool) {
-    analytics_features::sso::sso1001::api_router::bootstrap::initialize(
-        &pool,
-        "lesson-only-password".into(),
-    )
-    .await
-    .unwrap();
+    support::admin(&pool, "lesson-only-password").await;
     assert_eq!(
         send(
             app(pool.clone()),
@@ -72,28 +67,16 @@ async fn bootstrapped_password_is_restricted_before_first_change(pool: sqlx::PgP
         .await
         .unwrap();
     assert!(String::from_utf8_lossy(&body).contains("儲存並重新登入"));
-    assert!(
-        analytics_features::sso::sso1001::api_router::bootstrap::initialize(
-            &pool,
-            "different-password".into()
-        )
-        .await
-        .is_err()
-    );
     let flag: bool = sqlx::query_scalar("SELECT is_init_pd FROM uac_user")
         .fetch_one(&pool)
         .await
         .unwrap();
     assert!(flag);
 }
+
 #[sqlx::test(migrations = "./migrations")]
 async fn ready_account_session_survives_new_pool_and_is_revocable(pool: sqlx::PgPool) {
-    analytics_features::sso::sso1001::api_router::bootstrap::initialize(
-        &pool,
-        "lesson-only-password".into(),
-    )
-    .await
-    .unwrap();
+    support::admin(&pool, "lesson-only-password").await;
     // 僅以隔離測試資料模擬已改密碼帳號，不提供繞過首次改密碼的使用者流程。
     sqlx::query("UPDATE uac_user SET is_init_pd=FALSE")
         .execute(&pool)

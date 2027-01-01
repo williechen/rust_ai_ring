@@ -1,29 +1,18 @@
 #![cfg(feature = "postgres-integration")]
 mod support;
-use analytics_features::evi::evi1001::api_router::ingestion::IngestState;
-use analytics_features::evi::evi1001::api_router::ingestion::IngestTokens;
 use analytics_features::sso::sso1001::api_router::bootstrap;
 use axum::http::StatusCode;
 use axum::http::header;
 use sha2::Digest;
 use sha2::Sha256;
-use std::sync::Arc;
 use support::http::body_text;
 use support::http::response_cookie;
 use support::http::send;
 
 async fn fixture(pool: &sqlx::PgPool) -> (axum::Router, String, String) {
-    let id = bootstrap::initialize(pool, "final-password".into())
-        .await
-        .unwrap();
+    let id = support::admin(pool, "final-password").await;
     sqlx::query("INSERT INTO uac_user_role(user_id,role_id,created_at) VALUES($1,'analytics-admin',now()) ON CONFLICT DO NOTHING").bind(&id).execute(pool).await.unwrap();
-    let app = analytics_features::routes(IngestState {
-        pool: pool.clone(),
-        tokens: Arc::new(IngestTokens {
-            chat: "chat-fixture".into(),
-            pet: "pet-fixture".into(),
-        }),
-    });
+    let app = support::app(pool.clone(), "chat-fixture", "pet-fixture");
     let response = send(
         app.clone(),
         "/sso/sso1001/rat/create-session",

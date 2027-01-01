@@ -1,7 +1,6 @@
 #![cfg(feature = "postgres-integration")]
 mod support;
 
-use analytics_features::sso::sso1001::api_router::bootstrap;
 use axum::http::StatusCode;
 use axum::http::header;
 use support::http::body_text;
@@ -11,9 +10,7 @@ use support::http::response_cookie;
 
 #[sqlx::test(migrations = "./migrations")]
 async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool) {
-    bootstrap::initialize(&pool, "first-password-39".into())
-        .await
-        .unwrap();
+    support::admin(&pool, "first-password-39").await;
     for (source, kind) in [
         ("web_chat", "chat.message.persisted"),
         ("web_chat", "chat.room.created"),

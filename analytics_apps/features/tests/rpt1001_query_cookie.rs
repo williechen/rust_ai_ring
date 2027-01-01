@@ -1,7 +1,6 @@
 #![cfg(feature = "postgres-integration")]
 mod support;
 
-use analytics_features::sso::sso1001::api_router::bootstrap;
 use axum::Router;
 use axum::body::Body;
 use axum::http::Request;
@@ -32,9 +31,7 @@ async fn query(
 
 #[sqlx::test(migrations = "./migrations")]
 async fn real_query_routes_reject_ambiguous_session_cookies(pool: sqlx::PgPool) {
-    bootstrap::initialize(&pool, "day37-first-password".into())
-        .await
-        .unwrap();
+    support::admin(&pool, "day37-first-password").await;
     // 測試資料模擬已完成首次改密碼；直接寫入 SQL 不代表已驗收畫面流程。
     sqlx::query("UPDATE uac_user SET is_init_pd=false WHERE lower(user_acnt)='admin'")
         .execute(&pool)

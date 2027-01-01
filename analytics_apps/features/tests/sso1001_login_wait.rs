@@ -9,12 +9,7 @@ fn app(pool: sqlx::PgPool) -> axum::Router {
 }
 #[sqlx::test(migrations = "./migrations")]
 async fn persistent_account_wait_blocks_even_correct_password(pool: sqlx::PgPool) {
-    analytics_features::sso::sso1001::api_router::bootstrap::initialize(
-        &pool,
-        "lesson-only-password".into(),
-    )
-    .await
-    .unwrap();
+    support::admin(&pool, "lesson-only-password").await;
     let bad = send(
         app(pool.clone()),
         "/sso/sso1001/rat/create-session",
@@ -51,12 +46,7 @@ async fn state(pool: &sqlx::PgPool) -> (String, String, String) {
 #[sqlx::test(migrations = "./migrations")]
 async fn reopen_no_extension_double_reset_and_rollback(pool: sqlx::PgPool) {
     use support::http::body_text;
-    analytics_features::sso::sso1001::api_router::bootstrap::initialize(
-        &pool,
-        "lesson-only-password".into(),
-    )
-    .await
-    .unwrap();
+    support::admin(&pool, "lesson-only-password").await;
     let bad = send(
         app(pool.clone()),
         "/sso/sso1001/rat/create-session",
@@ -151,12 +141,7 @@ async fn reopen_no_extension_double_reset_and_rollback(pool: sqlx::PgPool) {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn concurrent_failures_are_one_failure_plus_one_pending(pool: sqlx::PgPool) {
-    analytics_features::sso::sso1001::api_router::bootstrap::initialize(
-        &pool,
-        "lesson-only-password".into(),
-    )
-    .await
-    .unwrap();
+    support::admin(&pool, "lesson-only-password").await;
     let a = send(
         app(pool.clone()),
         "/sso/sso1001/rat/create-session",
@@ -174,19 +159,54 @@ async fn concurrent_failures_are_one_failure_plus_one_pending(pool: sqlx::PgPool
     statuses.sort();
     assert_eq!(statuses, vec![401, 429]);
     assert_eq!(state(&pool).await.0, "1");
-    // 帳號列鎖在不同連線間生效，不依賴程序內狀態。
-    let mut held =
-        analytics_features::sso::sso1001::sql_service::attempt::LoginAttempt::begin(&pool, "admin")
-            .await
-            .unwrap()
-            .unwrap();
-    let other =
-        analytics_features::sso::sso1001::sql_service::attempt::LoginAttempt::begin(&pool, "ADMIN");
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(100), other)
-            .await
-            .is_err()
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn waiting_state_changed_after_read_rejects_the_stale_attempt(pool: sqlx::PgPool) {
+    use analytics_features::sso::sso1001::sql_service::attempt::LoginAttempt;
+    support::admin(&pool, "lesson-only-password").await;
+    let first = LoginAttempt::read(&pool, "admin").await.unwrap().unwrap();
+    let stale = LoginAttempt::read(&pool, "ADMIN").await.unwrap().unwrap();
+    assert_eq!(first.reject().await.unwrap().as_deref(), Some("15"));
+    assert_eq!(stale.reject().await.unwrap(), None);
+    // 先前讀到可登入的正確密碼，不能越過已生效的等待。
+    assert_eq!(
+        stale.accept(&"a".repeat(64), "fixture").await.unwrap(),
+        None
     );
-    let _ = held.now().await.unwrap();
-    held.commit().await.unwrap();
+    assert_eq!(state(&pool).await.0, "1");
+    let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM uac_login_session")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(sessions, 0);
+
+    expire(&pool).await;
+    let changed = LoginAttempt::read(&pool, "admin").await.unwrap().unwrap();
+    sqlx::query("UPDATE uac_user SET user_pd='changed'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        changed.accept(&"b".repeat(64), "fixture").await.unwrap(),
+        None
+    );
+    assert_eq!(state(&pool).await.0, "1");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn concurrent_correct_logins_all_succeed(pool: sqlx::PgPool) {
+    support::admin(&pool, "lesson-only-password").await;
+    let login = || {
+        send(
+            app(pool.clone()),
+            "/sso/sso1001/rat/create-session",
+            Some("username=admin&password=lesson-only-password"),
+            None,
+        )
+    };
+    let (a, b, c) = tokio::join!(login(), login(), login());
+    for response in [a, b, c] {
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    }
 }

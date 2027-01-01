@@ -17,12 +17,7 @@ fn csrf(cookie: &str) -> String {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn idle_setting_is_shared_by_login_refresh_and_cookie(pool: sqlx::PgPool) {
-    analytics_features::sso::sso1001::api_router::bootstrap::initialize(
-        &pool,
-        "lesson-only-password".into(),
-    )
-    .await
-    .unwrap();
+    support::admin(&pool, "lesson-only-password").await;
     // 僅在隔離測試資料模擬已完成首次改密碼的管理員。
     sqlx::query("UPDATE uac_user SET is_init_pd=FALSE")
         .execute(&pool)

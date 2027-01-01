@@ -9,12 +9,7 @@ use support::http::send;
 const RAW: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 async fn fixture(pool: &PgPool) -> (String, String, i64) {
-    let user = analytics_features::sso::sso1001::api_router::bootstrap::initialize(
-        pool,
-        "phase33-test-password".into(),
-    )
-    .await
-    .unwrap();
+    let user = support::admin(pool, "phase33-test-password").await;
     sqlx::query("UPDATE uac_user SET is_init_pd=FALSE")
         .execute(pool)
         .await

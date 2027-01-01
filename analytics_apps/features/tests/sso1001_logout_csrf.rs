@@ -1,14 +1,10 @@
 #![cfg(feature = "postgres-integration")]
 mod support;
 
-use analytics_features::evi::evi1001::api_router::ingestion::IngestState;
-use analytics_features::evi::evi1001::api_router::ingestion::IngestTokens;
-use analytics_features::sso::sso1001::api_router::bootstrap;
 use axum::body::Body;
 use axum::http::Request;
 use axum::http::StatusCode;
 use axum::http::header;
-use std::sync::Arc;
 use support::http::body_text;
 use support::http::response_cookie;
 use support::http::send;
@@ -16,16 +12,8 @@ use tower::ServiceExt;
 
 #[sqlx::test(migrations = "./migrations")]
 async fn real_pg_logout_requires_session_bound_form_token(pool: sqlx::PgPool) {
-    bootstrap::initialize(&pool, "lesson-test-password".into())
-        .await
-        .unwrap();
-    let app = analytics_features::routes(IngestState {
-        pool: pool.clone(),
-        tokens: Arc::new(IngestTokens {
-            chat: "chat-fixture".into(),
-            pet: "pet-fixture".into(),
-        }),
-    });
+    support::admin(&pool, "lesson-test-password").await;
+    let app = support::app(pool.clone(), "chat-fixture", "pet-fixture");
     let login = send(
         app.clone(),
         "/sso/sso1001/rat/create-session",

@@ -1,22 +1,15 @@
 #![cfg(feature = "postgres-integration")]
 
-use analytics_features::evi::evi1001::api_router::ingestion::IngestState;
-use analytics_features::evi::evi1001::api_router::ingestion::IngestTokens;
+mod support;
+
 use axum::body::Body;
 use axum::http::Request;
 use axum::http::StatusCode;
 use axum::http::header;
-use std::sync::Arc;
 use tower::ServiceExt;
 
 fn app(pool: sqlx::PgPool) -> axum::Router {
-    analytics_features::routes(IngestState {
-        pool,
-        tokens: Arc::new(IngestTokens {
-            chat: "fixture-chat".into(),
-            pet: "fixture-pet".into(),
-        }),
-    })
+    support::app(pool, "fixture-chat", "fixture-pet")
 }
 
 async fn send(
@@ -55,12 +48,7 @@ fn cookie(r: &axum::response::Response) -> String {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn password_change_is_atomic_revokes_all_sessions_and_requires_relogin(pool: sqlx::PgPool) {
-    analytics_features::sso::sso1001::api_router::bootstrap::initialize(
-        &pool,
-        "lesson-only-password".into(),
-    )
-    .await
-    .unwrap();
+    support::admin(&pool, "lesson-only-password").await;
     let login = send(
         app(pool.clone()),
         "/sso/sso1001/rat/create-session",
@@ -279,12 +267,7 @@ async fn password_change_is_atomic_revokes_all_sessions_and_requires_relogin(poo
 
 #[sqlx::test(migrations = "./migrations")]
 async fn duplicate_migration_stops_and_revocation_failure_rolls_back(pool: sqlx::PgPool) {
-    analytics_features::sso::sso1001::api_router::bootstrap::initialize(
-        &pool,
-        "lesson-only-password".into(),
-    )
-    .await
-    .unwrap();
+    support::admin(&pool, "lesson-only-password").await;
     sqlx::query("DROP INDEX uq_uac_user_email")
         .execute(&pool)
         .await
@@ -431,12 +414,7 @@ async fn duplicate_migration_stops_and_revocation_failure_rolls_back(pool: sqlx:
 
     #[sqlx::test(migrations = "./migrations")]
     async fn change_page_has_connected_labels_and_existing_csrf(pool: sqlx::PgPool) {
-        analytics_features::sso::sso1001::api_router::bootstrap::initialize(
-            &pool,
-            "lesson-only-password".into(),
-        )
-        .await
-        .unwrap();
+        support::admin(&pool, "lesson-only-password").await;
         let login = send(
             app(pool.clone()),
             "/sso/sso1001/rat/create-session",
@@ -479,12 +457,7 @@ async fn duplicate_migration_stops_and_revocation_failure_rolls_back(pool: sqlx:
 async fn sso1001_integration_011_expired_password_form_allows_fresh_login_without_a_session(
     pool: sqlx::PgPool,
 ) {
-    analytics_features::sso::sso1001::api_router::bootstrap::initialize(
-        &pool,
-        "lesson-only-password".into(),
-    )
-    .await
-    .unwrap();
+    support::admin(&pool, "lesson-only-password").await;
     let login = send(
         app(pool.clone()),
         "/sso/sso1001/rat/create-session",

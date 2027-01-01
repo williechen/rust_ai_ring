@@ -4,7 +4,6 @@
 mod support;
 use support::http::{body_text, form_csrf, response_cookie, send};
 
-use analytics_features::sso::sso1001::api_router::bootstrap;
 use axum::{
     Router,
     body::Body,
@@ -30,7 +29,7 @@ async fn login(app: &Router, actor: &str) -> String {
 }
 
 async fn setup(pool: &PgPool, app: &Router) -> (String, String) {
-    let admin = bootstrap::initialize(pool, PASSWORD.into()).await.unwrap();
+    let admin = support::admin(pool, PASSWORD).await;
     sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")
         .bind(&admin)
         .execute(pool)

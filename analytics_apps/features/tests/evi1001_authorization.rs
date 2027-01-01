@@ -1,13 +1,12 @@
 #![cfg(feature = "postgres-integration")]
 
-use analytics_features::evi::evi1001::api_router::ingestion::IngestState;
-use analytics_features::evi::evi1001::api_router::ingestion::IngestTokens;
+mod support;
+
 use axum::Router;
 use axum::body::Body;
 use axum::http::Request;
 use axum::http::StatusCode;
 use axum::http::header;
-use std::sync::Arc;
 use tower::ServiceExt;
 
 async fn post_event(app: &Router, source: &str, auth: &[&str]) -> StatusCode {
@@ -31,14 +30,7 @@ async fn post_event(app: &Router, source: &str, auth: &[&str]) -> StatusCode {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn ambiguous_machine_authorization_is_rejected_before_db_write(pool: sqlx::PgPool) {
-    let app = analytics_features::routes(IngestState {
-        pool: pool.clone(),
-        tokens: Arc::new(IngestTokens {
-            chat: "fixture-chat".into(),
-            pet: "fixture-pet".into(),
-        }),
-    });
-
+    let app = support::app(pool.clone(), "fixture-chat", "fixture-pet");
     assert_eq!(
         post_event(&app, "web_chat", &["Bearer fixture-chat"]).await,
         StatusCode::CREATED

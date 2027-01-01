@@ -1,7 +1,6 @@
 #![cfg(feature = "postgres-integration")]
 mod support;
 
-use analytics_features::sso::sso1001::api_router::bootstrap;
 use axum::http::StatusCode;
 use axum::http::header;
 use support::http::body_text;
@@ -17,9 +16,7 @@ fn app(pool: sqlx::PgPool) -> axum::Router {
 async fn rpt1001_integration_001_authorized_source_queries_preserve_access_boundaries(
     pool: sqlx::PgPool,
 ) {
-    bootstrap::initialize(&pool, "first-password-rpt1001".into())
-        .await
-        .unwrap();
+    support::admin(&pool, "first-password-rpt1001").await;
     for (source, event_type) in [
         ("web_chat", "chat.message.persisted"),
         ("desktop_pet", "pet.cleanup.succeeded"),

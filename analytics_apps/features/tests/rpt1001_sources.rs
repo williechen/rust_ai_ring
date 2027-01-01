@@ -1,13 +1,7 @@
 #![cfg(feature = "postgres-integration")]
 mod support;
 
-use analytics_features::evi::evi1001::api_router::ingestion::IngestState;
-use analytics_features::evi::evi1001::api_router::ingestion::IngestTokens;
-use analytics_features::sso::sso1001::api_router::bootstrap;
-
 use axum::http::StatusCode;
-
-use std::sync::Arc;
 
 use support::http::body_text;
 use support::http::form_csrf;
@@ -16,21 +10,13 @@ use support::http::send;
 
 #[sqlx::test(migrations = "./migrations")]
 async fn source_edits_take_effect_for_existing_session_and_respect_update_deny(pool: sqlx::PgPool) {
-    let admin = bootstrap::initialize(&pool, "lesson-password".into())
-        .await
-        .unwrap();
+    let admin = support::admin(&pool, "lesson-password").await;
     sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")
         .bind(&admin)
         .execute(&pool)
         .await
         .unwrap();
-    let app = analytics_features::routes(IngestState {
-        pool: pool.clone(),
-        tokens: Arc::new(IngestTokens {
-            chat: "chat-fixture".into(),
-            pet: "pet-fixture".into(),
-        }),
-    });
+    let app = support::app(pool.clone(), "chat-fixture", "pet-fixture");
     let login = send(
         app.clone(),
         "/sso/sso1001/rat/create-session",

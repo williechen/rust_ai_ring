@@ -1,23 +1,16 @@
 #![cfg(feature = "postgres-integration")]
 
-use analytics_features::evi::evi1001::api_router::ingestion::IngestState;
-use analytics_features::evi::evi1001::api_router::ingestion::IngestTokens;
+mod support;
+
 use axum::body::Body;
 use axum::body::to_bytes;
 use axum::http::Request;
 use axum::http::StatusCode;
 use axum::http::header;
-use std::sync::Arc;
 use tower::ServiceExt;
 
 fn app(pool: sqlx::PgPool) -> axum::Router {
-    analytics_features::routes(IngestState {
-        pool,
-        tokens: Arc::new(IngestTokens {
-            chat: "fixture-chat".into(),
-            pet: "fixture-pet".into(),
-        }),
-    })
+    support::app(pool, "fixture-chat", "fixture-pet")
 }
 async fn request(
     app: axum::Router,
@@ -72,12 +65,7 @@ async fn csrf(response: axum::response::Response) -> String {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn admin_can_change_password_again_after_initialization(pool: sqlx::PgPool) {
-    analytics_features::sso::sso1001::api_router::bootstrap::initialize(
-        &pool,
-        "lesson-first-password".into(),
-    )
-    .await
-    .unwrap();
+    support::admin(&pool, "lesson-first-password").await;
     let first = request(
         app(pool.clone()),
         "POST",

@@ -3,7 +3,7 @@
 use analytics_features::evi::evi1001::api_dto::EventInput;
 use analytics_features::evi::evi1001::sql_service::events::PersistOutcome;
 use analytics_features::evi::evi1001::sql_service::events::persist_event;
-use analytics_features::evi::evi1001::sql_service::storage::summary_for_source_and_type;
+use analytics_features::rpt::rpt1001::sql_service::event_summary::summary_for_source_and_type;
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
 use uuid::Uuid;

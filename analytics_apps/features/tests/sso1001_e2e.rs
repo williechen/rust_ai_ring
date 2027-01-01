@@ -44,10 +44,10 @@ async fn sso1001_e2e_001_expired_report_login_restores_query_and_rejects_externa
     };
     b.go("http://127.0.0.1:3100/sso/sso1001/index");
     b.until("登入頁載入", "return document.readyState==='complete';");
-    b.click("#analytics-password-visibility");
+    // 水合前的點擊不會生效；只在密碼仍隱藏時點擊，避免重複切換。
     b.until(
         "水合後顯示密碼",
-        "return document.querySelector('#analytics-password')?.type==='text'&&document.querySelector('#analytics-password-visibility')?.textContent.includes('隱藏密碼');",
+        "if(document.querySelector('#analytics-password')?.type==='password')document.querySelector('#analytics-password-visibility')?.click();return document.querySelector('#analytics-password')?.type==='text'&&document.querySelector('#analytics-password-visibility')?.textContent.includes('隱藏密碼');",
     );
     b.click("#analytics-password-visibility");
     b.until(

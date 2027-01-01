@@ -1,11 +1,8 @@
 #![cfg(feature = "postgres-integration")]
 mod support;
-use analytics_features::evi::evi1001::api_router::ingestion::IngestState;
-use analytics_features::evi::evi1001::api_router::ingestion::IngestTokens;
-use analytics_features::sso::sso1001::api_router::bootstrap;
+
 use axum::http::StatusCode;
 use axum::http::header;
-use std::sync::Arc;
 use support::http::body_text;
 use support::http::response_cookie;
 use support::http::send;
@@ -27,21 +24,13 @@ fn token(html: &str, action: &str) -> String {
 async fn usr1001_integration_002_account_search_filters_active_viewers_literally(
     pool: sqlx::PgPool,
 ) {
-    let admin = bootstrap::initialize(&pool, "lesson-password".into())
-        .await
-        .unwrap();
+    let admin = support::admin(&pool, "lesson-password").await;
     sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")
         .bind(&admin)
         .execute(&pool)
         .await
         .unwrap();
-    let app = analytics_features::routes(IngestState {
-        pool: pool.clone(),
-        tokens: Arc::new(IngestTokens {
-            chat: "chat-fixture".into(),
-            pet: "pet-fixture".into(),
-        }),
-    });
+    let app = support::app(pool.clone(), "chat-fixture", "pet-fixture");
     let login = send(
         app.clone(),
         "/sso/sso1001/rat/create-session",
@@ -90,21 +79,13 @@ async fn usr1001_integration_002_account_search_filters_active_viewers_literally
 async fn usr1001_integration_001_report_access_follows_viewer_acl_in_one_snapshot(
     pool: sqlx::PgPool,
 ) {
-    let admin = bootstrap::initialize(&pool, "lesson-password".into())
-        .await
-        .unwrap();
+    let admin = support::admin(&pool, "lesson-password").await;
     sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")
         .bind(&admin)
         .execute(&pool)
         .await
         .unwrap();
-    let app = analytics_features::routes(IngestState {
-        pool: pool.clone(),
-        tokens: Arc::new(IngestTokens {
-            chat: "chat-fixture".into(),
-            pet: "pet-fixture".into(),
-        }),
-    });
+    let app = support::app(pool.clone(), "chat-fixture", "pet-fixture");
     let login = send(
         app.clone(),
         "/sso/sso1001/rat/create-session",
@@ -179,21 +160,13 @@ async fn usr1001_integration_001_report_access_follows_viewer_acl_in_one_snapsho
 async fn admin_creates_viewer_first_change_and_source_revoke_affects_same_session(
     pool: sqlx::PgPool,
 ) {
-    let admin = bootstrap::initialize(&pool, "lesson-password".into())
-        .await
-        .unwrap();
+    let admin = support::admin(&pool, "lesson-password").await;
     sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")
         .bind(&admin)
         .execute(&pool)
         .await
         .unwrap();
-    let app = analytics_features::routes(IngestState {
-        pool: pool.clone(),
-        tokens: Arc::new(IngestTokens {
-            chat: "chat-fixture".into(),
-            pet: "pet-fixture".into(),
-        }),
-    });
+    let app = support::app(pool.clone(), "chat-fixture", "pet-fixture");
     let login = send(
         app.clone(),
         "/sso/sso1001/rat/create-session",

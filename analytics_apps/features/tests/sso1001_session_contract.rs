@@ -1,26 +1,16 @@
 #![cfg(feature = "postgres-integration")]
-use analytics_features::evi::evi1001::api_router::ingestion::IngestState;
-use analytics_features::evi::evi1001::api_router::ingestion::IngestTokens;
-use analytics_features::sso::sso1001::api_router::bootstrap;
+mod support;
+
 use axum::body::Body;
 use axum::http::Request;
 use axum::http::StatusCode;
 use axum::http::header;
-use std::sync::Arc;
 use tower::ServiceExt;
 
 #[sqlx::test(migrations = "./migrations")]
 async fn first_admin_login_has_persistent_restricted_session(pool: sqlx::PgPool) {
-    bootstrap::initialize(&pool, "lesson-test-password".into())
-        .await
-        .unwrap();
-    let app = analytics_features::routes(IngestState {
-        pool: pool.clone(),
-        tokens: Arc::new(IngestTokens {
-            chat: "test-chat".into(),
-            pet: "test-pet".into(),
-        }),
-    });
+    support::admin(&pool, "lesson-test-password").await;
+    let app = support::app(pool.clone(), "test-chat", "test-pet");
     let login = app
         .clone()
         .oneshot(
