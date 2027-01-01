@@ -1,5 +1,4 @@
 use crate::pcm::common::name::normalize_new_pet_name;
-use crate::pml::pml2001::api_router::implementation as idle;
 use crate::pml::pml2001::api_service::implementation::StartupRestoreFailure;
 
 use crate::common::domain::PetCommand;
@@ -15,7 +14,6 @@ use tauri::Manager;
 use tauri::State;
 
 use crate::pcm::pcm2003::api_router::chat::AiState;
-use crate::pml::pml2001::api_service::implementation::roam::roam_enabled_value;
 use crate::scm::scm2001::api_service::menu_scope::control_menu_pet_id;
 
 // 派發寵物指令並更新狀態
@@ -44,11 +42,6 @@ pub(crate) fn authorized_root()
         std::env::var("PET_AUTHORIZED_ROOT").map_err(|_| "尚未設定授權掃描目錄".to_string())?;
     crate::fil::fil2001::api_router::organizer::AuthorizedRoot::new(path)
         .map_err(|e| format!("無法使用授權掃描目錄：{e}"))
-}
-
-pub(crate) fn roam_enabled() -> bool {
-    let value = std::env::var("PET_ENABLE_ROAM").ok();
-    roam_enabled_value(value.as_deref())
 }
 
 // 取得寵物狀態
@@ -678,21 +671,6 @@ pub fn application(db: sqlx::SqlitePool) {
         .invoke_handler(crate::invoke_handler())
         .run(tauri::generate_context!())
         .expect("failed to run Rust AI Desktop Pet");
-}
-
-#[cfg(test)]
-mod roam_setting_tests {
-    use crate::pml::pml2001::api_service::implementation::roam::roam_enabled_value;
-
-    #[test]
-    fn roam_requires_explicit_opt_in() {
-        assert!(!roam_enabled_value(None));
-        assert!(!roam_enabled_value(Some("")));
-        assert!(!roam_enabled_value(Some("false")));
-        assert!(!roam_enabled_value(Some("TRUE")));
-        assert!(roam_enabled_value(Some("true")));
-        assert!(roam_enabled_value(Some("1")));
-    }
 }
 
 #[cfg(test)]

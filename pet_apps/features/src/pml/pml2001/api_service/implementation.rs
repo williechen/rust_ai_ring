@@ -32,6 +32,7 @@ impl Schedule {
         *self = Self::new(now);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn reconcile_choice(&mut self, choice: &str) -> bool {
         match self.action {
             IdleAction::Walk if choice != "walk" => self.action = IdleAction::Idle,
@@ -776,10 +777,6 @@ pub(crate) mod roam {
     pub(crate) fn no_roaming_space(dx: i32, dy: i32) -> bool {
         dx == 0 && dy == 0
     }
-    /// 由寵物漫遊模組判斷是否允許啟動原生位移。
-    pub(crate) fn roam_enabled_value(value: Option<&str>) -> bool {
-        matches!(value, Some("true" | "1"))
-    }
 
     /// 執行每隻寵物的漫遊工作。工作重開或視窗關閉時取消舊工作。
     pub(crate) async fn run(
@@ -846,19 +843,6 @@ pub(crate) mod roam {
         Ok(())
     }
 
-    #[cfg(test)]
-    mod roam_policy_refactor_tests {
-        use super::roam_enabled_value;
-        #[test]
-        fn explicit_opt_in_and_fail_closed_inputs_remain_stable() {
-            for value in [None, Some(""), Some("false"), Some("TRUE"), Some("0")] {
-                assert!(!roam_enabled_value(value));
-            }
-            for value in [Some("true"), Some("1")] {
-                assert!(roam_enabled_value(value));
-            }
-        }
-    }
     #[cfg(test)]
     mod task_tests {
         use super::*;

@@ -1,4 +1,3 @@
-use crate::common::web::bridge;
 use crate::common::web::bridge::ComparisonRow;
 use crate::common::web::bridge::DirectoryComparison;
 use crate::fil::fil2001::web_service::generation::accept_scan_result;

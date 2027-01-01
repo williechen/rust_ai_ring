@@ -1,4 +1,3 @@
-use crate::common::web::bridge;
 use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 

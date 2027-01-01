@@ -1,9 +1,3 @@
-#[cfg(test)]
-use crate::fil::fil2001::web_ui::duplicate as duplicate_preview;
-
-#[cfg(test)]
-use crate::fil::fil2001::web_ui::scan as file_scan_view;
-
 use crate::pwb::pwb2001::web_ui::component::*;
 
 use crate::common::domain::PetSnapshot;
@@ -376,8 +370,6 @@ fn App() -> impl IntoView {
                 <For each=move || {crate::pml::pml2001::web_service::target::activity_target(&saved_pets.get(),management_pet_id.get().as_deref()).into_iter().collect::<Vec<_>>()}
                     key=String::clone
                     children=move |id| view! {{
-                        let display_id = id.clone();
-                        let pet = Signal::derive(move || saved_pets.with(|pets| pets.iter().find(|row| row.id == display_id).cloned()));
                         view! { <crate::pml::pml2001::web_ui::implementation::ActivityWorkspace id busy=pets_busy set_busy=set_pets_busy page /> }
                     }} />
                 <Show when=move || management_pet_id.with(Option::is_none)>

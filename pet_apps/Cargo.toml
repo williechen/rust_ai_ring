@@ -7,11 +7,6 @@ version = "0.3.9"
 edition = "2024"
 
 [workspace.dependencies]
-any_spawner = { version = "0.3", features = ["tokio"] }
-argon2 = "0.6"
-async-trait = "0.1"
-axum = { version = "0.8", features = ["ws"] }
-
 base64 = "0.23"
 
 dotenv = "0.15"
@@ -22,10 +17,6 @@ image = { version = "0.25.9", default-features = false, features = [
     "webp",
 ] }
 
-leptos = "0.8"
-leptos_axum = "0.8"
-leptos_config = "0.8"
-leptos_router = "0.8"
 
 libc = "0.2"
 
@@ -38,6 +29,5 @@ sqlx = { version = "0.9", features = ["runtime-tokio", "macros", "sqlite"] }
 
 thiserror = "2.0"
 tokio = { version = "1.55", features = ["full"] }
-tracing = "0.1"
 
 uuid = { version = "1.30", features = ["serde", "v4", "js"] }

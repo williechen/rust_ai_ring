@@ -1,6 +1,7 @@
 use crate::common::domain::PetSnapshot;
 #[cfg(test)]
 use crate::common::domain::PetState;
+#[cfg(target_arch = "wasm32")]
 use crate::common::web::bridge;
 use gloo_timers::callback::Interval;
 use gloo_timers::callback::Timeout;

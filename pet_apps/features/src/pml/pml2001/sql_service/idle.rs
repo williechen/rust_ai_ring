@@ -1,4 +1,3 @@
-use crate::pml::pml2001::sql_service::implementation as sql;
 pub async fn configure(pool: &sqlx::SqlitePool, id: &str, choice: &str) -> Result<(), String> {
     if !matches!(choice, "none" | "walk" | "sit") {
         return Err("閒置資格選項不合法".into());
