@@ -1,4 +1,4 @@
-use crate::acl::acl1001::api_service::{PermissionReadPort, ReportRead};
+use crate::common::access::{PermissionReadPort, ReportRead};
 use crate::usr::usr1001::api_dto::{InspectionError, ViewerAuditRow, ViewerDetail};
 use crate::usr::usr1001::sql_mapper::{ViewerInspectionDao, ViewerInspectionTransaction};
 use sqlx::PgPool;

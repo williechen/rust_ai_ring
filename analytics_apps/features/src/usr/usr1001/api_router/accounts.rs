@@ -1,8 +1,8 @@
+use crate::common::access::renewed;
+use crate::common::access::session;
 use crate::common::web::management::ManagementShell;
-use crate::evi::evi1001::api_router::ingestion::IngestState;
-use crate::sso::sso1001::api_router::login::digest;
-use crate::sso::sso1001::api_router::login::renewed;
-use crate::sso::sso1001::api_router::login::session;
+use crate::config::state::AppState;
+
 use argon2::Argon2;
 use argon2::PasswordHasher;
 use axum::Form;
@@ -16,9 +16,10 @@ use axum::response::Html;
 use axum::response::Redirect;
 use axum::response::Response;
 use leptos::prelude::*;
+use shared::auth::token_digest as digest;
 
 async fn account_manager(
-    state: &IngestState,
+    state: &AppState,
     headers: &HeaderMap,
 ) -> Result<(String, String, i64), StatusCode> {
     let (restricted, raw, seconds) = session(state, headers).await?;
@@ -43,7 +44,7 @@ pub(crate) struct Notice {
 }
 
 pub(crate) async fn page(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<Notice>,
 ) -> Result<Response, StatusCode> {
@@ -63,32 +64,35 @@ pub(crate) async fn page(
         ""
     };
 
-    let can_delete = crate::acl::acl1001::api_router::acl::allowed(
-        &state,
-        &raw,
-        "/usr/usr1001/index",
-        crate::acl::acl1001::api_router::acl::Crud::Delete,
-    )
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let can_delete = state
+        .permissions
+        .allowed(
+            &raw,
+            "/usr/usr1001/index",
+            crate::common::access::Crud::Delete,
+        )
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
 
-    let can_update = crate::acl::acl1001::api_router::acl::allowed(
-        &state,
-        &raw,
-        "/usr/usr1001/index",
-        crate::acl::acl1001::api_router::acl::Crud::Update,
-    )
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let can_update = state
+        .permissions
+        .allowed(
+            &raw,
+            "/usr/usr1001/index",
+            crate::common::access::Crud::Update,
+        )
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
 
-    let can_read = crate::acl::acl1001::api_router::acl::allowed(
-        &state,
-        &raw,
-        "/usr/usr1001/index",
-        crate::acl::acl1001::api_router::acl::Crud::Read,
-    )
-    .await
-    .map_err(db_error)?;
+    let can_read = state
+        .permissions
+        .allowed(
+            &raw,
+            "/usr/usr1001/index",
+            crate::common::access::Crud::Read,
+        )
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
 
     let viewers: Vec<(String, String, String, String)> = if can_delete || can_update || can_read {
         crate::usr::usr1001::sql_service::directory::active_viewers(&state.pool, &search)
@@ -162,15 +166,16 @@ pub(crate) async fn page(
         })
         .collect_view();
 
-    let can_create = crate::acl::acl1001::api_router::acl::allowed(
-        &state,
-        &raw,
-        "/usr/usr1001/index",
-        crate::acl::acl1001::api_router::acl::Crud::Create,
-    )
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let pages = crate::acl::acl1001::api_router::acl::pages(&state, &raw).await?;
+    let can_create = state
+        .permissions
+        .allowed(
+            &raw,
+            "/usr/usr1001/index",
+            crate::common::access::Crud::Create,
+        )
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let pages = state.permissions.pages(&raw).await?;
     let logout_csrf = digest(&format!("logout:{raw}"));
     let html = view! {
         <html lang="zh-Hant">
@@ -244,7 +249,7 @@ pub(crate) async fn page(
     }
     .to_html();
 
-    Ok(renewed(Html(html), &raw, seconds))
+    Ok(renewed(&state, Html(html), &raw, seconds))
 }
 
 #[derive(serde::Deserialize)]
@@ -254,7 +259,7 @@ pub(crate) struct DisableViewer {
 
 /// 在同一個 PostgreSQL 交易停用帳號並撤銷工作階段；操作前重驗刪除權限。
 pub(crate) async fn disable(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<DisableViewer>,
@@ -279,8 +284,7 @@ pub(crate) async fn disable(
             AND s.expires_at>floor(extract(epoch from now()))::bigint
             AND s.restricted=FALSE 
             AND u.user_status='active' 
-            AND u.is_init_pd=FALSE 
-        FOR SHARE OF u,s"#,
+            AND u.is_init_pd=FALSE"#,
     )
     .bind(&actor)
     .bind(digest(&raw))
@@ -291,14 +295,16 @@ pub(crate) async fn disable(
     if digest(&credential) != fingerprint {
         return Err(StatusCode::UNAUTHORIZED);
     }
-    let allowed: bool =
-        sqlx::query_scalar(crate::acl::acl1001::sql_service::permissions::PERMISSION_SQL)
-            .bind(digest(&raw))
-            .bind("/usr/usr1001/index")
-            .bind("delete")
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db_error)?;
+    let allowed: bool = state
+        .permissions
+        .allowed_in(
+            &mut tx,
+            &digest(&raw),
+            "/usr/usr1001/index",
+            crate::common::access::Crud::Delete,
+        )
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     if !allowed {
         return Err(StatusCode::FORBIDDEN);
     }
@@ -309,8 +315,11 @@ pub(crate) async fn disable(
             ON ur.user_id=u.id
         WHERE u.id=$1 
             AND ur.role_id='analytics-viewer' 
-            AND NOT EXISTS(SELECT 1 FROM uac_user_role ar WHERE ar.user_id=u.id AND ar.role_id='analytics-admin') 
-        FOR UPDATE OF u"#,
+            AND NOT EXISTS(
+                SELECT 1 
+                FROM uac_user_role ar 
+                WHERE ar.user_id=u.id 
+                    AND ar.role_id='analytics-admin')"#,
     )
     .bind(&id)
     .fetch_optional(&mut *tx)
@@ -321,21 +330,28 @@ pub(crate) async fn disable(
         Some("active") => (),
         _ => return Err(StatusCode::CONFLICT),
     }
-    sqlx::query("UPDATE uac_user SET user_status='disabled',updated_at=now() WHERE id=$1")
-        .bind(&id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+    // 條件寫入確保同時停用只有一次生效，不需先鎖定帳號列。
+    let disabled = sqlx::query(
+        "UPDATE uac_user SET user_status='disabled',updated_at=now() WHERE id=$1 AND user_status='active'",
+    )
+    .bind(&id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    if disabled.rows_affected() == 0 {
+        return Err(StatusCode::CONFLICT);
+    }
     sqlx::query("DELETE FROM uac_login_session WHERE user_id=$1")
         .bind(&id)
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
-    sqlx::query("INSERT INTO analytics_account_audit(id,actor_id,target_id,action,result) VALUES($1,$2,$3,'disable_viewer','disabled')")
-        .bind(uuid::Uuid::new_v4().to_string()).bind(&actor).bind(&id)
-        .execute(&mut *tx).await.map_err(db_error)?;
+    crate::common::audit::record(&mut *tx, &actor, &id, "disable_viewer", "disabled")
+        .await
+        .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
     Ok(renewed(
+        &state,
         Redirect::to("/usr/usr1001/index?disabled=1"),
         &raw,
         seconds,
@@ -362,7 +378,7 @@ fn db_error(e: sqlx::Error) -> StatusCode {
 }
 
 pub(crate) async fn create(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     headers: HeaderMap,
     Form(form): Form<NewViewer>,
 ) -> Result<Response, StatusCode> {
@@ -374,15 +390,21 @@ pub(crate) async fn create(
     }
     let result = create_inner(&state, &actor, &raw, seconds, form).await;
     if let Err(status) = &result {
-        sqlx::query("INSERT INTO analytics_account_audit(id,actor_id,target_id,action,result) VALUES($1,$2,'uncreated','create_viewer_rejected',$3)")
-            .bind(uuid::Uuid::new_v4().to_string()).bind(&actor).bind(status.as_str())
-            .execute(&state.pool).await.map_err(db_error)?;
+        crate::common::audit::record(
+            &state.pool,
+            &actor,
+            "uncreated",
+            "create_viewer_rejected",
+            status.as_str(),
+        )
+        .await
+        .map_err(db_error)?;
     }
     result
 }
 
 async fn create_inner(
-    state: &IngestState,
+    state: &AppState,
     actor: &str,
     raw: &str,
     seconds: i64,
@@ -419,24 +441,26 @@ async fn create_inner(
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let id = uuid::Uuid::new_v4().to_string();
     let mut tx = state.pool.begin().await.map_err(db_error)?;
-    // 先鎖定身分與憑證資料，再於本交易重新核對頁面與新增操作權限。
+    // 寫入前在本交易重新核對身分、憑證及新增操作權限。
     let authorized:Option<(String,String)>=sqlx::query_as(
         "SELECT u.user_pd,s.credential_fingerprint FROM uac_user u JOIN uac_login_session s ON s.user_id=u.id
          WHERE u.id=$1 AND s.token_hash=$2 AND s.expires_at>floor(extract(epoch from now()))::bigint
-          AND s.restricted=FALSE AND u.user_status='active' AND u.is_init_pd=FALSE FOR SHARE OF u,s")
+          AND s.restricted=FALSE AND u.user_status='active' AND u.is_init_pd=FALSE")
         .bind(actor).bind(digest(raw)).fetch_optional(&mut *tx).await.map_err(db_error)?;
     let (credential, fingerprint) = authorized.ok_or(StatusCode::FORBIDDEN)?;
     if digest(&credential) != fingerprint {
         return Err(StatusCode::UNAUTHORIZED);
     }
-    let permitted: bool =
-        sqlx::query_scalar(crate::acl::acl1001::sql_service::permissions::PERMISSION_SQL)
-            .bind(digest(raw))
-            .bind("/usr/usr1001/index")
-            .bind("create")
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db_error)?;
+    let permitted: bool = state
+        .permissions
+        .allowed_in(
+            &mut tx,
+            &digest(raw),
+            "/usr/usr1001/index",
+            crate::common::access::Crud::Create,
+        )
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     if !permitted {
         return Err(StatusCode::FORBIDDEN);
     }
@@ -461,10 +485,12 @@ async fn create_inner(
             sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) VALUES($1,$2,'allow',now())").bind(&id).bind(acl).execute(&mut *tx).await.map_err(db_error)?;
         }
     }
-    sqlx::query("INSERT INTO analytics_account_audit(id,actor_id,target_id,action,result) VALUES($1,$2,$3,'create_viewer','created')")
-        .bind(uuid::Uuid::new_v4().to_string()).bind(actor).bind(&id).execute(&mut *tx).await.map_err(db_error)?;
+    crate::common::audit::record(&mut *tx, actor, &id, "create_viewer", "created")
+        .await
+        .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
     Ok(renewed(
+        &state,
         Redirect::to("/usr/usr1001/index?created=1"),
         &raw,
         seconds,
@@ -479,7 +505,7 @@ pub(crate) struct SourceForm {
 }
 
 pub(crate) async fn update_sources(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<SourceForm>,
@@ -499,7 +525,10 @@ pub(crate) async fn update_sources(
         chat: SourceChoice::parse(&form.chat).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?,
         pet: SourceChoice::parse(&form.pet).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?,
     };
-    let adapter = crate::usr::usr1001::sql_service::access::PgViewerAccess(state.pool.clone());
+    let adapter = crate::usr::usr1001::sql_service::access::PgViewerAccess {
+        pool: state.pool.clone(),
+        permissions: state.permissions.clone(),
+    };
     crate::usr::usr1001::api_service::implementation::update_sources(
         &adapter,
         &Actor {
@@ -517,6 +546,7 @@ pub(crate) async fn update_sources(
         AccessError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     })?;
     Ok(renewed(
+        &state,
         Redirect::to("/usr/usr1001/index?updated=1"),
         &raw,
         seconds,
@@ -538,7 +568,7 @@ fn inspection_status(error: crate::usr::usr1001::api_dto::InspectionError) -> St
 }
 
 pub(crate) async fn viewer_detail(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     headers: HeaderMap,
     Query(target): Query<ViewerId>,
 ) -> Result<Response, StatusCode> {
@@ -550,8 +580,9 @@ pub(crate) async fn viewer_detail(
     )
     .await
     .map_err(inspection_status)?;
-    let pages = crate::acl::acl1001::api_router::acl::pages(&state, &raw).await?;
+    let pages = state.permissions.pages(&raw).await?;
     Ok(renewed(
+        &state,
         Html(crate::usr::usr1001::web_ui::detail(
             viewer,
             pages,
@@ -563,7 +594,7 @@ pub(crate) async fn viewer_detail(
 }
 
 pub(crate) async fn viewer_audit(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     headers: HeaderMap,
     Query(target): Query<ViewerId>,
 ) -> Result<Response, StatusCode> {
@@ -575,8 +606,9 @@ pub(crate) async fn viewer_audit(
     )
     .await
     .map_err(inspection_status)?;
-    let pages = crate::acl::acl1001::api_router::acl::pages(&state, &raw).await?;
+    let pages = state.permissions.pages(&raw).await?;
     Ok(renewed(
+        &state,
         Html(crate::usr::usr1001::web_ui::audit(
             viewer,
             rows,
@@ -589,7 +621,7 @@ pub(crate) async fn viewer_audit(
 }
 
 pub(crate) async fn viewer_report_access(
-    State(state): State<IngestState>,
+    State(state): State<AppState>,
     headers: HeaderMap,
     Query(target): Query<ViewerId>,
 ) -> Result<Response, StatusCode> {
@@ -601,8 +633,9 @@ pub(crate) async fn viewer_report_access(
     )
     .await
     .map_err(inspection_status)?;
-    let pages = crate::acl::acl1001::api_router::acl::pages(&state, &raw).await?;
+    let pages = state.permissions.pages(&raw).await?;
     Ok(renewed(
+        &state,
         Html(crate::usr::usr1001::web_ui::report_access(
             viewer,
             rows,
@@ -629,7 +662,12 @@ mod inspection_tests {
             .unwrap();
         let tokens =
             Arc::new(IngestTokens::new("fixture-chat".into(), "fixture-pet".into()).unwrap());
-        let app = crate::routes(IngestState { pool, tokens });
+        let app = crate::routes(
+            AppState::new(pool, tokens),
+            &leptos_config::LeptosOptions::builder()
+                .output_name("rust_ai_analytics")
+                .build(),
+        );
         let request = Request::get("/usr/usr1001/viewer-detail?id=fixture")
             .header(header::AUTHORIZATION, "Bearer fixture-chat")
             .body(Body::empty())
@@ -655,7 +693,12 @@ mod audit_entry_tests {
             .unwrap();
         let tokens =
             Arc::new(IngestTokens::new("fixture-chat".into(), "fixture-pet".into()).unwrap());
-        let app = crate::routes(IngestState { pool, tokens });
+        let app = crate::routes(
+            AppState::new(pool, tokens),
+            &leptos_config::LeptosOptions::builder()
+                .output_name("rust_ai_analytics")
+                .build(),
+        );
         let request = Request::get("/usr/usr1001/viewer-audit?id=fixture")
             .header(header::AUTHORIZATION, "Bearer fixture-chat")
             .body(Body::empty())
@@ -681,7 +724,12 @@ mod viewer_report_access_tests {
             .unwrap();
         let tokens =
             Arc::new(IngestTokens::new("fixture-chat".into(), "fixture-pet".into()).unwrap());
-        let app = crate::routes(IngestState { pool, tokens });
+        let app = crate::routes(
+            AppState::new(pool, tokens),
+            &leptos_config::LeptosOptions::builder()
+                .output_name("rust_ai_analytics")
+                .build(),
+        );
         let request = Request::get("/usr/usr1001/viewer-report-access?id=fixture")
             .header(header::AUTHORIZATION, "Bearer fixture-chat")
             .body(Body::empty())

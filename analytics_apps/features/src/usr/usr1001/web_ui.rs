@@ -1,5 +1,5 @@
 use crate::common::web::management::ManagementShell;
-use crate::sam::sam1001::web_ui::navigation::NavigationPage;
+use crate::common::web::navigation::NavigationPage;
 use crate::usr::usr1001::api_dto::{ViewerAuditRow, ViewerDetail};
 use leptos::prelude::*;
 

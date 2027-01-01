@@ -100,7 +100,7 @@ pub(crate) async fn create(
     }
 }
 
-pub(crate) async fn list(State(state): State<IngestState>, headers: HeaderMap) -> Response {
+pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let (restricted, raw, seconds) = match session(&state, &headers).await {
         Ok(value) => value,
         Err(status) => return status.into_response(),

@@ -22,14 +22,6 @@ fn LoginView(username: String, message: String, next: String) -> impl IntoView {
     }
 }
 
-pub fn render_login() -> String {
-    render_login_result("", "")
-}
-
-pub fn render_login_result(username: &str, message: &str) -> String {
-    render_login_with_next(username, message, "")
-}
-
 pub(crate) fn render_login_with_next(username: &str, message: &str, next: &str) -> String {
     let next = crate::common::application::return_target::checked(next).unwrap_or("");
     format!("<!doctype html>{}",view!{<LoginView username=username.to_owned() message=message.to_owned() next=next.to_owned()/>}.to_html())

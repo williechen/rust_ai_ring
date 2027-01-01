@@ -10,10 +10,10 @@ use axum::{
     routing::{get, post},
 };
 
-use crate::evi::evi1001::api_router::ingestion::IngestState;
+use crate::config::state::AppState;
 
 /// USR1001 僅定義功能碼內的頁面與 Action。
-pub(crate) fn routes() -> Router<IngestState> {
+pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/index", get(api_router::accounts::page))
         .route(
