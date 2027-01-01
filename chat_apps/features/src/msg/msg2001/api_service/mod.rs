@@ -1,5 +1,5 @@
 pub mod catalog;
 pub mod implementation;
-pub mod product_event;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod room_entry;
 pub mod rules;

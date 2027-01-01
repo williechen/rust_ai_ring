@@ -1,12 +1,8 @@
-use crate::common::domain::ChatMessage;
-use crate::common::domain::MessageAuthor;
 use crate::common::domain::Room;
-use crate::common::sql_mapper::room_message::MessageRepository;
 use crate::common::sql_mapper::room_message::RepositoryError;
 use crate::common::sql_mapper::room_message::RoomRepository;
-use uuid::Uuid;
-/// 表單與 JSON 建房共用；保留合法輸入原字串。
 
+/// 表單與 JSON 建房共用；保留合法輸入原字串。
 pub fn validate_room_name(name: &str) -> Result<(), &'static str> {
     if name.trim().is_empty() {
         return Err("聊天室名稱不得為空白");

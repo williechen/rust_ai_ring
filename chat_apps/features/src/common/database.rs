@@ -1,13 +1,14 @@
+#[cfg(test)]
 use crate::common::domain::Room;
-use crate::common::sql_mapper::room_message::MessageRepository;
-use crate::common::sql_mapper::room_message::RepositoryError;
+#[cfg(test)]
 use crate::common::sql_mapper::room_message::RoomRepository;
+#[cfg(test)]
 use crate::msg::msg2001::sql_service::messages::SqliteMessageRepository;
+#[cfg(test)]
 use crate::rom::rom2001::sql_service::rooms::SqliteRoomRepository;
-use crate::rom::rom2001::sql_service::row::RoomRow;
-use async_trait::async_trait;
-use sqlx::FromRow;
+#[cfg(test)]
 use sqlx::SqlitePool;
+
 pub async fn connect(database_url: &str) -> Result<sqlx::SqlitePool, sqlx::Error> {
     sqlx::sqlite::SqlitePoolOptions::new()
         .max_connections(5)

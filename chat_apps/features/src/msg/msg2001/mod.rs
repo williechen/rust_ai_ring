@@ -8,7 +8,7 @@ pub mod web_ui;
 pub(crate) fn routes(db: sqlx::SqlitePool, state: crate::config::state::AppState) -> axum::Router {
     use axum::routing::{any, get};
     let guarded_room = axum::Router::new()
-        .route("/page/{room_id}", get(crate::common::web::ssr::app_handler))
+        .route("/room/{room_id}", get(crate::common::web::ssr::app_handler))
         .route_layer(axum::middleware::from_fn_with_state(
             crate::config::state::RoomAdmissionState {
                 db: db.clone(),
@@ -19,7 +19,7 @@ pub(crate) fn routes(db: sqlx::SqlitePool, state: crate::config::state::AppState
         ));
     let guarded_ws = axum::Router::new()
         .route(
-            "/create-message/{room_id}",
+            "/rat/connect-room/{room_id}",
             any(api_router::socket::ws_handler),
         )
         .layer(axum::Extension(db.clone()))
@@ -32,15 +32,15 @@ pub(crate) fn routes(db: sqlx::SqlitePool, state: crate::config::state::AppState
         ));
     let member_access = crate::config::state::MemberAccessState::new(db.clone());
     axum::Router::new()
-        .route("/read-room/{id}", get(api_router::room_http::get_room))
+        .route("/rat/read-room/{id}", get(api_router::room_http::get_room))
         .route(
-            "/list-message/{id}",
+            "/rat/list-message/{id}",
             get(api_router::room_http::room_history)
                 .layer::<_, std::convert::Infallible>(axum::Extension(db.clone()))
                 .layer::<_, std::convert::Infallible>(axum::Extension(member_access.clone())),
         )
         .route(
-            "/list-member/{id}",
+            "/rat/list-member/{id}",
             get(api_router::room_http::room_members)
                 .layer::<_, std::convert::Infallible>(axum::Extension(db))
                 .layer::<_, std::convert::Infallible>(axum::Extension(member_access)),

@@ -7,7 +7,7 @@ pub(crate) fn render(rows: Vec<(String, String)>, query: &str) -> String {
         <h1>"我管理的房間"</h1><a href="/mbr/mbr2002/index">"返回個人管理"</a>
         <form method="get" action="/rom/rom2001/owned-rooms">
             <label for="owner-room-query">"搜尋房名"</label>
-            <input id="owner-room-query" name="q" value=query.clone()/>
+            <input id="owner-room-query" name="q" value=query/>
             <button type="submit">"搜尋"</button>
              <a href="/rom/rom2001/owned-rooms">"清除查詢"</a>
         </form>

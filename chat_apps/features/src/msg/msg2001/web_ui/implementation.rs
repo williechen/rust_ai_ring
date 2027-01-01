@@ -144,7 +144,12 @@ pub(crate) fn ChatPage(room_id: String) -> impl IntoView {
     Effect::new(move |_| load_name.run(()));
 
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = (set_room_title, set_messages, set_history_status);
+    let _ = (
+        set_connection,
+        set_room_title,
+        set_messages,
+        set_history_status,
+    );
 
     let reconnect_failed = RwSignal::new(false);
     let reconnect_busy = RwSignal::new(false);

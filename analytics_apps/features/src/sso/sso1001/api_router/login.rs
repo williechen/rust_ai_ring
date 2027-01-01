@@ -1,8 +1,5 @@
 use crate::evi::evi1001::api_router::ingestion::IngestState;
-use crate::evi::evi1001::sql_service::storage::summary_for_source;
-use crate::evi::evi1001::sql_service::storage::summary_for_source_and_type;
 use crate::sso::sso1001::api_router::cookie::raw_cookie;
-use crate::sso::sso1001::api_service::implementation as attempts;
 
 use argon2::Argon2;
 use argon2::PasswordHash;
@@ -168,7 +165,7 @@ pub(crate) async fn change_page(
     let can_update = crate::acl::acl1001::api_router::acl::allowed(
         &state,
         &raw,
-        "/sso/sso1002/page",
+        "/sso/sso1002/index",
         crate::acl::acl1001::api_router::acl::Crud::Update,
     )
     .await
@@ -727,7 +724,7 @@ pub(crate) async fn update_session_settings(
     let grant: bool =
         sqlx::query_scalar(crate::acl::acl1001::sql_service::permissions::PERMISSION_SQL)
             .bind(digest(&raw))
-            .bind("/sam/sam1001/page")
+            .bind("/sam/sam1001/index")
             .bind("update")
             .fetch_one(&mut *tx)
             .await
@@ -752,5 +749,5 @@ pub(crate) async fn update_session_settings(
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     // 讀回同一政策並再次續期，使回應 Cookie 與資料庫的有效期限一致。
     let (_, raw, seconds) = session(&state, &headers).await?;
-    Ok(renewed(Redirect::to("/sam/sam1001/page"), &raw, seconds))
+    Ok(renewed(Redirect::to("/sam/sam1001/index"), &raw, seconds))
 }

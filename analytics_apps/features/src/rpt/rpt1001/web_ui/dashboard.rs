@@ -75,10 +75,6 @@ fn DashboardView(
             _ => {}
         }
     }
-    let selected_source = sources
-        .get(&source)
-        .cloned()
-        .unwrap_or_else(|| source_label.to_owned());
     let source_options = [
         ("web_chat", "Chat", allow_chat),
         ("desktop_pet", "Pet", allow_pet),
@@ -698,7 +694,7 @@ fn SessionSettingsView(
                     <h1 id="session-settings-title">"管理工作階段閒置秒數"</h1>
                     <p>"範圍 60 至 86400 秒；有效登入與續期套用目前設定。"</p>
                     {if can_update {
-                        view! { <form method="post" action="/sam/sam1001/update-session-settings">
+                        view! { <form method="post" action="/sam/sam1001/rat/update-session-settings">
                             <input type="hidden" name="csrf" value=csrf/>
                             <label for="session-seconds">"閒置秒數"</label>
                             <input id="session-seconds" type="number" name="idle_seconds"

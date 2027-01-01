@@ -1,6 +1,5 @@
 use super::super::sql_dto::SummaryRow;
 use super::super::sql_mapper::SummaryStore;
-use std::future::Future;
 
 /// 組織報表頁面的應用用例，不依賴 HTTP、HTML 或具體資料庫。
 #[derive(Debug, PartialEq, Eq)]

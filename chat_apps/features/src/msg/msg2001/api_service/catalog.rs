@@ -1,5 +1,5 @@
 use crate::common::domain::ChatMessage;
-use crate::common::domain::MessageAuthor;
+#[cfg(test)]
 use crate::common::domain::Room;
 use crate::common::sql_mapper::room_message::MessageRepository;
 use crate::common::sql_mapper::room_message::RepositoryError;
@@ -39,7 +39,6 @@ impl ChatService {
 }
 
 /// 只有資料庫建立成功後才通知訂閱者，寫入失敗時不執行通知閉包。
-
 pub async fn persist_then_publish(
     repository: &dyn MessageRepository,
     message: ChatMessage,
@@ -51,7 +50,6 @@ pub async fn persist_then_publish(
 }
 
 /// 確認查到的房間 ID 與訊息目標一致，才進行寫入及通知。
-
 pub async fn persist_in_existing_room(
     rooms: &dyn RoomRepository,
     messages: &dyn MessageRepository,

@@ -1,8 +1,4 @@
 use crate::acl::acl1001::api_service::{PermissionReadPort, ReportRead};
-use crate::{
-    acl::acl1001::api_dto::{Crud, digest},
-    evi::evi1001::api_dto::event_type::IngestState,
-};
 
 // 共用頁面與動作判斷，正式 Session 及管理查詢只替換受查人的來源。
 macro_rules! permission_sql {
@@ -125,20 +121,6 @@ impl PermissionReadPort for sqlx::Transaction<'_, sqlx::Postgres> {
             .await
             .map_err(|_| ())
     }
-}
-
-pub(crate) async fn allowed(
-    state: &IngestState,
-    raw: &str,
-    path: &str,
-    operation: Crud,
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(PERMISSION_SQL)
-        .bind(digest(raw))
-        .bind(path)
-        .bind(operation.key())
-        .fetch_one(&state.pool)
-        .await
 }
 
 pub(crate) struct PgPermissionCatalog(pub(crate) sqlx::PgPool);

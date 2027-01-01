@@ -21,7 +21,7 @@ pub(super) async fn list(
     Query(query): Query<Search>,
 ) -> Response {
     let Some(raw) = admin_web::token(&headers) else {
-        return admin_web::redirect("/sso/sso1001/page");
+        return admin_web::redirect("/sso/sso1001/index");
     };
     let keyword = query.q.unwrap_or_default();
     match api_service::list_members(&SqliteMemberList(pool), &raw, &keyword, policy.idle_seconds)

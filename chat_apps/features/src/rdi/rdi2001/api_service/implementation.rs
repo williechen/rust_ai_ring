@@ -8,7 +8,7 @@ pub enum DirectoryError {
     Store(RepositoryError),
 }
 
-//// 集中公開目錄的輸入驗證與儲存介面選擇。
+/// 集中公開目錄的輸入驗證與儲存介面選擇。
 pub async fn list(
     repository: &dyn RoomRepository,
     query: &str,

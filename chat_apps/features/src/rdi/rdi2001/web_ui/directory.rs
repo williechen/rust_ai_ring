@@ -361,9 +361,7 @@ pub(crate) fn RoomDirectory() -> impl IntoView {
                     let visible = filtered.get();
                     if !visible.is_empty() {
                         view! { <RoomCards rooms=visible active_room=String::new() /> }.into_any()
-                    } else if loading.get() || error.with(Option::is_some) {
-                        ().into_any()
-                    } else if !has_snapshot.get(){
+                    } else if loading.get() || error.with(Option::is_some) || !has_snapshot.get() {
                         ().into_any()
                     } else if rooms.with(Vec::is_empty) && submitted.with(String::is_empty) && category.with(Option::is_none) {
                         view! { <p class="directory-empty">"目前沒有公開聊天室。"</p> }.into_any()

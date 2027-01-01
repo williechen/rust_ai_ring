@@ -15,7 +15,6 @@ pub(crate) fn pattern(input: &str) -> String {
 #[cfg(all(test, feature = "postgres-integration"))]
 mod tests {
     use crate::evi::evi1001::sql_service::storage::summary_for_source_and_type;
-    use crate::rpt::rpt1001::sql_service::daily as daily_report;
 
     async fn event(pool: &sqlx::PgPool, source: &str, kind: &str, time: Option<&str>) {
         sqlx::query("INSERT INTO product_events(source_app,event_id,schema_version,event_type,occurred_at) VALUES($1,$2,1,$3,$4::timestamptz)").bind(source).bind(uuid::Uuid::new_v4().to_string()).bind(kind).bind(time).execute(pool).await.unwrap();

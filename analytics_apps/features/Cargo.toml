@@ -32,8 +32,6 @@ dotenv.workspace = true
 leptos_axum.workspace = true
 leptos_config.workspace = true
 
-rpassword = "8.0"
-
 sqlx.workspace = true
 
 telemetry = { path = "../../crates/telemetry" }

@@ -1,5 +1,4 @@
 use crate::common::contract::ClientEvent;
-use crate::common::contract::ServerEvent;
 use crate::common::domain::ChatMessage;
 use crate::msg::msg2001::web_service::socket::ChatSocket;
 use leptos::prelude::*;
@@ -44,7 +43,7 @@ impl RoomConnection {
             "ws"
         };
         let url = format!(
-            "{protocol}://{}/msg/msg2001/create-message/{room}",
+            "{protocol}://{}/msg/msg2001/rat/connect-room/{room}",
             location.host().unwrap()
         );
         let received = Rc::downgrade(self);

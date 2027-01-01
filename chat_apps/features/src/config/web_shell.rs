@@ -1,17 +1,9 @@
 use crate::msg::msg2001::web_ui::implementation::{ChatPage, MemberList};
-#[cfg(target_arch = "wasm32")]
-use crate::rdi::rdi2001::web_service::http as room_api;
-#[cfg(any(target_arch = "wasm32", test))]
-use crate::rdi::rdi2001::web_service::list_state::RoomListItem;
-use crate::rdi::rdi2001::web_service::list_state::clear_room_search;
-use crate::rdi::rdi2001::web_service::list_state::filter_rooms;
-use crate::rdi::rdi2001::web_service::list_state::room_status_text;
 
 #[cfg(all(test, feature = "ssr"))]
-use crate::sso::sso2001::web_ui::signin_contract;
+use crate::rdi::rdi2001::web_service::list_state::RoomListItem;
 
 #[cfg(target_arch = "wasm32")]
-use crate::common::ui::request as directory_request;
 use std::rc::Rc;
 
 #[cfg(all(test, feature = "ssr"))]
@@ -27,32 +19,6 @@ use leptos_router::path;
 
 use crate::sso::sso2001::web_service::session_entry::SessionEntry;
 use crate::sso::sso2001::web_service::session_entry::session_entry_display;
-
-#[cfg(any(target_arch = "wasm32", test))]
-use crate::rdi::rdi2001::web_service::list_state::refresh_result_view;
-
-#[cfg(target_arch = "wasm32")]
-use crate::rdi::rdi2001::web_service::list_state::should_auto_load;
-
-#[cfg(any(target_arch = "wasm32", test))]
-fn apply_room_search(
-    previous: Vec<RoomListItem>,
-    submitted: String,
-    result: Result<Vec<RoomListItem>, String>,
-    set_rows: WriteSignal<Vec<RoomListItem>>,
-    set_has_snapshot: WriteSignal<bool>,
-    set_status: WriteSignal<String>,
-    set_loading: WriteSignal<bool>,
-) {
-    let succeeded = result.is_ok();
-    let (next_rows, _retry_query, next_status) = refresh_result_view(previous, submitted, result);
-    if succeeded {
-        set_has_snapshot.set(true);
-    }
-    set_rows.set(next_rows);
-    set_status.set(next_status);
-    set_loading.set(false);
-}
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
     view! {
@@ -209,7 +175,7 @@ fn RoomPage() -> impl IntoView {
                             type="button"
                             aria-expanded=move || sidebar_open.get().to_string()
                             aria-controls="popular-room-panel"
-                            on:click=move |_| sidebar_open.update(|open|*open=!*open)>
+                            on:click=move |_| sidebar_open.update(|open| *open = !*open)>
                                 "熱門聊天室"
                         </button>
                         <div class="sidebar-content"
@@ -224,7 +190,7 @@ fn RoomPage() -> impl IntoView {
                             type="button"
                             aria-expanded=move || members_open.get().to_string()
                             aria-controls="room-member-panel"
-                            on:click=move |_| members_open.update(|open|*open=!*open)>
+                            on:click=move |_| members_open.update(|open| *open = !*open)>
                                 "在線人員"
                         </button>
                         <div class="member-content"
@@ -381,109 +347,6 @@ mod history_disclosure_tests {
         assert!(!html.contains("目前尚無訊息"));
         assert!(!html.contains("已載入最近一百則歷史訊息"));
         assert!(html.contains("aria-live=\"polite\""));
-    }
-}
-
-#[cfg(test)]
-mod search_tests {
-    use crate::rdi::rdi2001::web_service::list_state::test_room;
-
-    use crate::config::web_shell::*;
-
-    #[test]
-    fn real_search_completion_updates_the_signals_used_by_the_view() {
-        let owner = Owner::new();
-        owner.with(|| {
-            for result in [
-                Ok(vec![test_room("new", "貓房")]),
-                Ok(vec![]),
-                Err("離線".to_owned()),
-            ] {
-                let old = vec![test_room("old", "原房間")];
-                let (rows, set_rows) = signal(old.clone());
-                let (snapshot, set_snapshot) = signal(true);
-                let (status, set_status) = signal("查詢中…".to_owned());
-                let (loading, set_loading) = signal(true);
-                let expected = result.clone();
-                apply_room_search(
-                    old.clone(),
-                    "貓".to_owned(),
-                    result,
-                    set_rows,
-                    set_snapshot,
-                    set_status,
-                    set_loading,
-                );
-                assert!(!loading.get_untracked());
-                assert!(snapshot.get_untracked());
-                match expected {
-                    Ok(value) => {
-                        assert_eq!(rows.get_untracked(), value);
-                        assert_eq!(
-                            status.get_untracked(),
-                            if value.is_empty() {
-                                "尚無房間"
-                            } else {
-                                "請選擇房間"
-                            }
-                        );
-                    }
-                    Err(_) => {
-                        assert_eq!(rows.get_untracked(), old);
-                        assert_eq!(status.get_untracked(), "離線，請重試");
-                    }
-                }
-            }
-            let (rows, set_rows) = signal(Vec::new());
-            let (snapshot, set_snapshot) = signal(false);
-            let (_status, set_status) = signal("查詢中…".to_owned());
-            let (loading, set_loading) = signal(true);
-            apply_room_search(
-                Vec::new(),
-                String::new(),
-                Err("離線".into()),
-                set_rows,
-                set_snapshot,
-                set_status,
-                set_loading,
-            );
-            assert!(rows.get_untracked().is_empty());
-            assert!(!snapshot.get_untracked());
-            assert!(!loading.get_untracked());
-        });
-    }
-}
-
-#[cfg(test)]
-mod room_status_tests {
-    use crate::rdi::rdi2001::web_service::list_state::room_status_text;
-
-    #[test]
-    fn request_progress_and_failure_override_stale_room_feedback() {
-        assert_eq!(room_status_text("查詢中…", true, 2, 1), "查詢中…");
-        assert_eq!(room_status_text("載入中…", true, 2, 1), "載入中…");
-        assert_eq!(
-            room_status_text("伺服器：500，請重試", true, 2, 1),
-            "伺服器：500，請重試"
-        );
-        assert_eq!(
-            room_status_text("離線，請重試", false, 0, 0),
-            "離線，請重試"
-        );
-    }
-
-    #[test]
-    fn success_and_local_filter_show_one_consistent_status() {
-        assert_eq!(
-            room_status_text("請選擇房間", false, 0, 0),
-            "請先讀取房間列表"
-        );
-        assert_eq!(room_status_text("請選擇房間", true, 0, 0), "尚無房間");
-        assert_eq!(
-            room_status_text("請選擇房間", true, 2, 0),
-            "沒有符合條件的房間"
-        );
-        assert_eq!(room_status_text("請選擇房間", true, 2, 1), "請選擇房間");
     }
 }
 

@@ -4,7 +4,6 @@ use crate::sso::sso1001::api_dto::implementation::Login;
 use crate::sso::sso1001::api_dto::implementation::LoginReturn;
 use crate::sso::sso1001::api_router::login::digest;
 use crate::sso::sso1001::api_router::login::renewed;
-use crate::sso::sso1001::api_service::implementation as attempts;
 
 use argon2::Argon2;
 use argon2::PasswordHash;
@@ -45,10 +44,10 @@ fn login_feedback(status: StatusCode, name: &str, wait: &str, next: &str) -> Res
         ),
     )
         .into_response();
-    if wait != "0" {
-        if let Ok(value) = wait.parse() {
-            res.headers_mut().insert(header::RETRY_AFTER, value);
-        }
+    if wait != "0"
+        && let Ok(value) = wait.parse()
+    {
+        res.headers_mut().insert(header::RETRY_AFTER, value);
     }
     res
 }
@@ -63,7 +62,7 @@ pub(crate) async fn login(
     }
 
     let return_to = crate::common::application::return_target::checked(&form.next)
-        .unwrap_or("/rpt/rpt1001/page")
+        .unwrap_or("/rpt/rpt1001/index")
         .to_owned();
     let username = form.username.trim().to_owned();
     if !crate::sso::sso1001::api_service::input::valid(&form.username, "admin") {
@@ -159,7 +158,7 @@ pub(crate) async fn login(
 
     Ok(renewed(
         Redirect::to(if restricted {
-            "/sso/sso1002/page"
+            "/sso/sso1002/index"
         } else {
             &return_to
         }),

@@ -218,7 +218,6 @@ pub(crate) async fn pages(
 mod hierarchy_tests {
     use crate::acl::acl1001::api_router::acl::*;
     use crate::evi::evi1001::api_router::ingestion::IngestTokens;
-    use crate::sso::sso1001::api_router::bootstrap;
     use std::sync::Arc;
     #[sqlx::test(migrations = "./migrations")]
     async fn three_levels_and_each_crud_grant_are_checked_independently(pool: sqlx::PgPool) {

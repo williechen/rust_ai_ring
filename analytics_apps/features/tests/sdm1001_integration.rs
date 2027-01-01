@@ -43,7 +43,7 @@ async fn setup(pool: &PgPool, app: &Router) -> (String, String) {
 async fn second_user(pool: &PgPool, app: &Router, cookie: &str) -> (String, String) {
     let page = body_text(send(app.clone(), "/usr/usr1001/index", None, Some(cookie)).await).await;
     let csrf = form_csrf(&page, "/usr/usr1001/rat/create-account");
-    let r = send(app.clone(), "/usr/usr1001/rat/create-account", Some(&format!("username=secondary&password={PASSWORD}&email=secondary%40example.test&chat=on&csrf={csrf}")), Some(cookie)).await;
+    send(app.clone(), "/usr/usr1001/rat/create-account", Some(&format!("username=secondary&password={PASSWORD}&email=secondary%40example.test&chat=on&csrf={csrf}")), Some(cookie)).await;
     let secondary: String = sqlx::query_scalar(
         "UPDATE uac_user SET is_init_pd=FALSE WHERE user_acnt='secondary' RETURNING id",
     )

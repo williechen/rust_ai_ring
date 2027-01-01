@@ -3,26 +3,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
 /// 公開房間清單與搜尋共用既有的查詢端點。
-pub async fn list_rooms() -> Result<Vec<RoomListItem>, String> {
-    search_rooms("").await
-}
-
-pub async fn search_rooms(query: &str) -> Result<Vec<RoomListItem>, String> {
-    search_rooms_in_category(query, "").await
-}
-
-pub async fn search_rooms_in_category(
-    query: &str,
-    category: &str,
-) -> Result<Vec<RoomListItem>, String> {
-    search_rooms_cancellable(
-        query,
-        category,
-        &crate::common::ui::request::Cancellation::default(),
-    )
-    .await
-}
-pub async fn search_rooms_cancellable(
+pub(crate) async fn search_rooms_cancellable(
     query: &str,
     category: &str,
     cancellation: &crate::common::ui::request::Cancellation,
@@ -70,12 +51,7 @@ impl DirectoryRequests {
     }
 }
 
-pub async fn room_categories()
--> Result<Vec<crate::rdi::rdi2001::web_service::list_state::CategoryItem>, String> {
-    room_categories_cancellable(&crate::common::ui::request::Cancellation::default()).await
-}
-
-pub async fn room_categories_cancellable(
+pub(crate) async fn room_categories_cancellable(
     cancellation: &crate::common::ui::request::Cancellation,
 ) -> Result<Vec<crate::rdi::rdi2001::web_service::list_state::CategoryItem>, String> {
     let text = crate::common::ui::request::text_cancellable(
@@ -94,7 +70,7 @@ pub async fn room_categories_cancellable(
         .collect()
 }
 
-pub async fn popular_rooms()
+pub(crate) async fn popular_rooms()
 -> Result<Vec<crate::rdi::rdi2001::web_service::list_state::PopularRoomItem>, String> {
     let window = web_sys::window().ok_or("無法取得瀏覽器")?;
     let options = web_sys::RequestInit::new();

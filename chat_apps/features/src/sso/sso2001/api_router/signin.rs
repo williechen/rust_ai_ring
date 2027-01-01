@@ -498,7 +498,7 @@ mod session_entry_tests {
         .execute(&pool)
         .await
         .unwrap();
-        let app = routes(pool.clone());
+        let app = test_routes(pool.clone());
         let anonymous = app
             .clone()
             .oneshot(
@@ -563,7 +563,7 @@ mod session_entry_tests {
             .unwrap();
         let expired = app
             .oneshot(
-                Request::get("/sso/sso2001/read-session")
+                Request::get("/sso/sso2001/rat/read-session")
                     .header("cookie", format!("chat_session={raw}"))
                     .body(Body::empty())
                     .unwrap(),

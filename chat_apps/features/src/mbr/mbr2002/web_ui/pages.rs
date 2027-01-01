@@ -24,6 +24,7 @@ pub fn render_signup(complete: bool) -> String {
     render_signup_page(complete, String::new(), String::new(), String::new(), None)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn render_signup_conflict(
     username: String,
     email: String,

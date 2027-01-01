@@ -2,8 +2,6 @@ use crate::evi::evi1001::sql_service::storage::EventSummary;
 #[cfg(test)]
 use crate::evi::evi1001::sql_service::storage::summary_for_source;
 use crate::evi::evi1001::sql_service::storage::summary_for_source_and_type;
-use crate::rpt::rpt1001::web_service as dashboard_url;
-use crate::usr::usr1001::api_service::rules as account_rules;
 use axum::Json;
 use axum::extract::State;
 use axum::http::HeaderMap;
@@ -585,7 +583,7 @@ mod total_tests {
 
     #[test]
     fn total_uses_actual_committed_summary_counts() {
-        let rows = vec![
+        let rows = [
             EventSummary {
                 source_app: "web_chat".to_owned(),
                 event_type: "chat.message.persisted".to_owned(),

@@ -1,15 +1,7 @@
-use crate::common::domain::Room;
 use crate::common::sql_mapper::room_message::MessageRepository;
 use crate::common::sql_mapper::room_message::RepositoryError;
-use crate::common::sql_mapper::room_message::RoomRepository;
-
-use crate::rom::rom2001::sql_service::rooms::SqliteRoomRepository;
-use crate::rom::rom2001::sql_service::row::RoomRow;
 
 use async_trait::async_trait;
-
-use sqlx::FromRow;
-use sqlx::SqlitePool;
 
 #[derive(Clone)]
 pub struct SqliteMessageRepository {

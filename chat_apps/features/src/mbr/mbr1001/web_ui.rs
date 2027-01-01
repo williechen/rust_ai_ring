@@ -29,7 +29,7 @@ pub(super) fn members(raw: &str, keyword: String, rows: Vec<MemberRow>) -> Respo
                 <tbody>{rows.into_iter().map(|row| view!{
                     <tr>
                         <td>{row.account}
-                            <form action="/mbr/mbr1001/page/detail" method="get">
+                              <form action="/mbr/mbr1001/detail" method="get">
                                 <input type="hidden" name="id" value=row.id/>
                                 <button type="submit">"會員詳情"</button>
                             </form>

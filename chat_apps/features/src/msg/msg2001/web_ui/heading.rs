@@ -1,4 +1,5 @@
 // 房名讀取成功與失敗時使用同一顯示契約，供 SSR 與瀏覽器共用。
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn room_heading(id: &str, result: Result<String, String>) -> String {
     match result {
         Ok(name) => format!("房間 {name}"),

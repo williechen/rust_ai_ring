@@ -1,8 +1,10 @@
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum SessionEntry {
     Checking,
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     SignedOut,
     SignedIn,
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Unavailable,
 }
 
