@@ -7,7 +7,6 @@ pub mod mbr;
 pub mod msg;
 pub mod rdi;
 pub mod rom;
-pub mod sam;
 pub mod sso;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -25,6 +24,7 @@ pub async fn routes(
     db: sqlx::SqlitePool,
     leptos_options: leptos_config::LeptosOptions,
 ) -> Result<Router, Box<dyn std::error::Error>> {
+    use crate::config::composition;
     let pkg_path = site_pkg_dir_service_route_path(&leptos_options);
     let pkg_service = site_pkg_dir_service(&leptos_options);
     #[cfg(feature = "ssr")]
@@ -45,6 +45,7 @@ pub async fn routes(
     );
     let state =
         crate::config::state::AppState::new(leptos_options, room_repository, message_repository);
+    let access = composition::member_access(db.clone());
     let app = Router::new()
         .route_service(&pkg_path, pkg_service)
         .route(
@@ -53,13 +54,25 @@ pub async fn routes(
         )
         .with_state(state.clone())
         .nest("/rdi", crate::rdi::routes(state.clone()))
-        .nest("/msg", crate::msg::routes(db.clone(), state.clone()))
-        .nest("/rom", crate::rom::routes(db.clone()))
+        .nest(
+            "/msg",
+            crate::msg::routes(db.clone(), state.clone(), access.clone()),
+        )
+        .nest(
+            "/rom",
+            crate::rom::routes(
+                db.clone(),
+                composition::room_create_http_state(db.clone()),
+                access.clone(),
+            ),
+        )
         .nest(
             "/sso",
             crate::sso::routes(
                 db.clone(),
                 state,
+                access.identity.clone(),
+                composition::member_checks(),
                 #[cfg(feature = "ssr")]
                 admin_policy.clone(),
             ),
@@ -68,6 +81,8 @@ pub async fn routes(
             "/mbr",
             crate::mbr::routes(
                 db.clone(),
+                access.identity,
+                composition::member_profile_store(db.clone()),
                 #[cfg(feature = "ssr")]
                 admin_policy.clone(),
             ),

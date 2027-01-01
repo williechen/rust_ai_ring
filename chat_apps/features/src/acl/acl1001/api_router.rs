@@ -1,3 +1,5 @@
+pub(super) mod roles;
+
 use super::sql_mapper::{PermissionCatalog, ReadCatalog, ReadRoleGrants};
 use crate::common::admin_web::{self, AdminPolicy};
 use axum::{

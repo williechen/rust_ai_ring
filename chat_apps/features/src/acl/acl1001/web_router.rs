@@ -1,3 +1,5 @@
+pub(super) mod roles;
+
 use super::api_router::{CatalogState, list, role_grants, role_members};
 use axum::{Router, routing::get};
 

@@ -19,7 +19,7 @@ pub(crate) fn routes(
         sql_service::SqlitePermissionCatalog(db.clone()),
         policy.clone(),
     )
-    .merge(crate::sam::sam1001::api_router::routes(db, policy))
+    .merge(api_router::roles::routes(db, policy))
     .layer(axum::extract::DefaultBodyLimit::max(8192))
     .layer(axum::middleware::from_fn(
         crate::common::admin_web::private_response,

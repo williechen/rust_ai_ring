@@ -10,11 +10,11 @@ pub mod web_service;
 pub mod web_ui;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn routes(db: sqlx::SqlitePool) -> axum::Router {
-    crate::sso::sso2001::api_router::signin::account_routes(db.clone()).merge(
-        api_router::profile::routes(
-            db.clone(),
-            crate::config::composition::member_profile_store(db),
-        ),
-    )
+pub(crate) fn routes(
+    db: sqlx::SqlitePool,
+    identity: std::sync::Arc<dyn crate::common::web::member_identity::MemberIdentity>,
+    profiles: std::sync::Arc<dyn sql_mapper::ProfileStore>,
+) -> axum::Router {
+    api_router::account::routes(db.clone(), identity.clone())
+        .merge(api_router::profile::routes(db, profiles, identity))
 }

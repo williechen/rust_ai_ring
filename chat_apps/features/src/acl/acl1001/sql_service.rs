@@ -1,3 +1,5 @@
+pub(super) mod roles;
+
 use super::sql_mapper::{
     PermissionCatalog, PermissionDefinition, ReadCatalog, ReadRoleGrants, ReadRoleMembers,
 };
@@ -7,7 +9,7 @@ use async_trait::async_trait;
 pub(crate) struct SqlitePermissionCatalog(pub(crate) sqlx::SqlitePool);
 impl SqlitePermissionCatalog {
     async fn authorized_list(&self, digest: &str, idle: i64) -> Result<ReadCatalog, sqlx::Error> {
-        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.0.begin().await?;
         let Some(identity) = admin_access::identity(&mut tx, digest).await? else {
             return Ok(ReadCatalog::SignedOut);
         };
@@ -20,8 +22,8 @@ impl SqlitePermissionCatalog {
         let rows=sqlx::query_as::<_,(String,String,String)>(
             "SELECT acl_name,acl_category,acl_path FROM uac_acl WHERE acl_status='active' ORDER BY acl_category,acl_path,id"
         ).fetch_all(&mut *tx).await?.into_iter().map(|(name,kind,path)|PermissionDefinition{name,kind,path}).collect();
-        let idle = admin_access::renew(&mut tx, digest, idle).await?;
         tx.commit().await?;
+        let idle = admin_access::renew(&self.0, digest, idle).await?;
         Ok(ReadCatalog::Visible { rows, idle })
     }
 
@@ -31,7 +33,7 @@ impl SqlitePermissionCatalog {
         role_id: &str,
         idle: i64,
     ) -> Result<ReadRoleMembers, sqlx::Error> {
-        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.0.begin().await?;
         let Some(identity) = admin_access::identity(&mut tx, digest).await? else {
             return Ok(ReadRoleMembers::SignedOut);
         };
@@ -59,8 +61,8 @@ impl SqlitePermissionCatalog {
         .bind(role_id)
         .fetch_all(&mut *tx)
         .await?;
-        let idle = admin_access::renew(&mut tx, digest, idle).await?;
         tx.commit().await?;
+        let idle = admin_access::renew(&self.0, digest, idle).await?;
         Ok(ReadRoleMembers::Visible {
             role,
             members,
@@ -74,7 +76,7 @@ impl SqlitePermissionCatalog {
         role: &str,
         idle: i64,
     ) -> Result<ReadRoleGrants, sqlx::Error> {
-        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.0.begin().await?;
         let Some(identity) = admin_access::identity(&mut tx, digest).await? else {
             return Ok(ReadRoleGrants::SignedOut);
         };
@@ -99,8 +101,8 @@ impl SqlitePermissionCatalog {
             "SELECT a.acl_name,a.acl_category,a.acl_path FROM uac_role_acl g JOIN uac_acl a ON a.id=g.acl_id WHERE g.role_id=? AND a.acl_status='active' ORDER BY a.acl_category,a.acl_path,a.id",
         ).bind(id).fetch_all(&mut *tx).await?.into_iter()
             .map(|(name,kind,path)| PermissionDefinition{name,kind,path}).collect();
-        let idle = admin_access::renew(&mut tx, digest, idle).await?;
         tx.commit().await?;
+        let idle = admin_access::renew(&self.0, digest, idle).await?;
         Ok(ReadRoleGrants::Visible { role, rows, idle })
     }
 }

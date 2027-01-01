@@ -1,7 +1,7 @@
-use super::api_router::{RoleState, create, list, rename};
+use crate::acl::acl1001::api_router::roles::{RoleState, create, list, rename};
 use axum::{Router, routing::get};
 
-pub(super) fn routes() -> Router<RoleState> {
+pub(in crate::acl::acl1001) fn routes() -> Router<RoleState> {
     Router::new()
         .route("/roles", get(list))
         .route("/rat/create-role", axum::routing::post(create))

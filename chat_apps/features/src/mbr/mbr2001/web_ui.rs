@@ -1,29 +1,13 @@
+//! MBR2001 會員註冊頁面。
+use crate::common::ui::member_document::MemberDocument;
 use leptos::prelude::*;
 
-#[component]
-fn MemberDocument(title: &'static str, children: Children) -> impl IntoView {
-    view! {
-        <html lang="zh-Hant">
-            <head>
-                <meta charset="utf-8"/>
-                <meta name="viewport" content="width=device-width, initial-scale=1"/>
-                <title>{title}</title>
-                <style data-project-style="chat">{include_str!("../../../../assets/ui/css/chat.css")}</style>
-            </head>
-            <body>
-                <main class="account-workspace">
-                    <h1>{title}</h1>
-                    {children()}
-                </main>
-            </body>
-        </html>
-    }
-}
-
+/// 呈現空白註冊表單或註冊完成頁。
 pub fn render_signup(complete: bool) -> String {
     render_signup_page(complete, String::new(), String::new(), String::new(), None)
 }
 
+/// 帳號或 Email 重複時保留輸入並顯示原因；不回填密碼。
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn render_signup_conflict(
     username: String,
@@ -99,47 +83,6 @@ fn render_signup_page(
             }.into_any()
         }}
         </MemberDocument>}
-        .to_html()
-    )
-}
-
-pub fn render_password(csrf: String, initial: bool) -> String {
-    let title = if initial {
-        "首次登入須修改本人密碼"
-    } else {
-        "修改本人密碼"
-    };
-    format!(
-        "<!doctype html>{}",
-        view! { <MemberDocument title>
-            <form class="account-form" method="post" action="/sso/sso2002/rat/update-password">
-                <input type="hidden" name="csrf" value=csrf/>
-                <label for="self-current-password">"目前密碼"</label>
-                <input id="self-current-password"
-                    type="password"
-                    name="current_password"
-                    autocomplete="current-password"
-                    required
-                    maxlength="128"/>
-                <label for="self-new-password">"新密碼"</label>
-                <input id="self-new-password"
-                    type="password"
-                    name="new_password"
-                    autocomplete="new-password"
-                    required
-                    minlength="8"
-                    maxlength="128"/>
-                <label for="self-confirm-password">"確認新密碼"</label>
-                <input id="self-confirm-password"
-                    type="password"
-                    name="confirm_password"
-                    autocomplete="new-password"
-                    required
-                    minlength="8"
-                    maxlength="128"/>
-                <button type="submit">"修改本人密碼"</button>
-            </form><a href="/mbr/mbr2002/index">"個人管理"</a>
-        </MemberDocument> }
         .to_html()
     )
 }

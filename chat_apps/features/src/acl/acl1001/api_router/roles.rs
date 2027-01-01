@@ -9,25 +9,25 @@ use axum::{
 use serde::Deserialize;
 
 #[derive(Deserialize)]
-pub(super) struct CreateForm {
+pub(in crate::acl::acl1001) struct CreateForm {
     name: String,
     csrf: String,
 }
 #[derive(Deserialize)]
-pub(super) struct RenameForm {
+pub(in crate::acl::acl1001) struct RenameForm {
     from: String,
     name: String,
     csrf: String,
 }
 
 #[derive(Clone)]
-pub(super) struct RoleState(AdminPolicy, sqlx::SqlitePool);
+pub(in crate::acl::acl1001) struct RoleState(AdminPolicy, sqlx::SqlitePool);
 
 pub(crate) fn routes(pool: sqlx::SqlitePool, policy: AdminPolicy) -> Router {
-    super::web_router::routes().with_state(RoleState(policy, pool))
+    crate::acl::acl1001::web_router::roles::routes().with_state(RoleState(policy, pool))
 }
 
-pub(super) async fn list(
+pub(in crate::acl::acl1001) async fn list(
     State(RoleState(policy, pool)): State<RoleState>,
     headers: HeaderMap,
 ) -> Response {
@@ -35,19 +35,23 @@ pub(super) async fn list(
         return admin_web::redirect("/sso/sso1001/index");
     };
     let digest = shared::auth::token_digest(&raw);
-    match super::api_service::list_roles(
-        &super::sql_service::SqliteRoles(pool),
+    match crate::acl::acl1001::api_service::roles::list_roles(
+        &crate::acl::acl1001::sql_service::roles::SqliteRoles(pool),
         &digest,
         policy.idle_seconds,
     )
     .await
     {
-        Ok(super::sql_mapper::Roles::SignedOut) => admin_web::redirect("/sso/sso1001/index"),
-        Ok(super::sql_mapper::Roles::PasswordRequired) => admin_web::redirect("/sso/sso1002/index"),
-        Ok(super::sql_mapper::Roles::Forbidden) => {
+        Ok(crate::acl::acl1001::sql_mapper::roles::Roles::SignedOut) => {
+            admin_web::redirect("/sso/sso1001/index")
+        }
+        Ok(crate::acl::acl1001::sql_mapper::roles::Roles::PasswordRequired) => {
+            admin_web::redirect("/sso/sso1002/index")
+        }
+        Ok(crate::acl::acl1001::sql_mapper::roles::Roles::Forbidden) => {
             admin_web::notice(StatusCode::FORBIDDEN, "無權讀取管理角色")
         }
-        Ok(super::sql_mapper::Roles::Visible(
+        Ok(crate::acl::acl1001::sql_mapper::roles::Roles::Visible(
             rows,
             seconds,
             can_create,
@@ -55,7 +59,7 @@ pub(super) async fn list(
             can_read_permissions,
             can_read_members,
         )) => {
-            let mut response = super::web_ui::roles(
+            let mut response = crate::acl::acl1001::web_ui::roles::roles(
                 &raw,
                 rows,
                 can_create,
@@ -70,7 +74,7 @@ pub(super) async fn list(
     }
 }
 
-pub(super) async fn rename(
+pub(in crate::acl::acl1001) async fn rename(
     State(RoleState(policy, pool)): State<RoleState>,
     headers: HeaderMap,
     Form(form): Form<RenameForm>,
@@ -85,36 +89,38 @@ pub(super) async fn rename(
         return admin_web::notice(StatusCode::FORBIDDEN, "無法確認改名要求");
     }
     let digest = shared::auth::token_digest(&raw);
-    match super::api_service::rename_role(
-        &super::sql_service::SqliteRoles(pool),
+    match crate::acl::acl1001::api_service::roles::rename_role(
+        &crate::acl::acl1001::sql_service::roles::SqliteRoles(pool),
         &digest,
         &form.from,
         &form.name,
     )
     .await
     {
-        Ok(super::sql_mapper::RenameRole::Renamed) => {
+        Ok(crate::acl::acl1001::sql_mapper::roles::RenameRole::Renamed) => {
             telemetry::business_event("chat", "admin_role_rename", "renamed");
             admin_web::redirect("/acl/acl1001/roles")
         }
-        Ok(super::sql_mapper::RenameRole::Duplicate) => {
+        Ok(crate::acl::acl1001::sql_mapper::roles::RenameRole::Duplicate) => {
             admin_web::notice(StatusCode::CONFLICT, "角色名稱已存在")
         }
-        Ok(super::sql_mapper::RenameRole::Invalid) => {
+        Ok(crate::acl::acl1001::sql_mapper::roles::RenameRole::Invalid) => {
             admin_web::notice(StatusCode::BAD_REQUEST, "角色名稱無效")
         }
-        Ok(super::sql_mapper::RenameRole::Missing) => {
+        Ok(crate::acl::acl1001::sql_mapper::roles::RenameRole::Missing) => {
             admin_web::notice(StatusCode::NOT_FOUND, "找不到角色")
         }
-        Ok(super::sql_mapper::RenameRole::SignedOut) => admin_web::redirect("/sso/sso1001/index"),
-        Ok(super::sql_mapper::RenameRole::Forbidden) => {
+        Ok(crate::acl::acl1001::sql_mapper::roles::RenameRole::SignedOut) => {
+            admin_web::redirect("/sso/sso1001/index")
+        }
+        Ok(crate::acl::acl1001::sql_mapper::roles::RenameRole::Forbidden) => {
             admin_web::notice(StatusCode::FORBIDDEN, "無權修改管理角色")
         }
         Err(_) => admin_web::notice(StatusCode::SERVICE_UNAVAILABLE, "未能修改管理角色"),
     }
 }
 
-pub(super) async fn create(
+pub(in crate::acl::acl1001) async fn create(
     State(RoleState(policy, pool)): State<RoleState>,
     headers: HeaderMap,
     Form(form): Form<CreateForm>,
@@ -129,25 +135,27 @@ pub(super) async fn create(
         return admin_web::notice(StatusCode::FORBIDDEN, "無法確認建立要求");
     }
     let digest = shared::auth::token_digest(&raw);
-    match super::api_service::create_role(
-        &super::sql_service::SqliteRoles(pool),
+    match crate::acl::acl1001::api_service::roles::create_role(
+        &crate::acl::acl1001::sql_service::roles::SqliteRoles(pool),
         &digest,
         &form.name,
     )
     .await
     {
-        Ok(super::sql_mapper::CreateRole::Created) => {
+        Ok(crate::acl::acl1001::sql_mapper::roles::CreateRole::Created) => {
             telemetry::business_event("chat", "admin_role_create", "created");
             admin_web::redirect("/acl/acl1001/roles")
         }
-        Ok(super::sql_mapper::CreateRole::Duplicate) => {
+        Ok(crate::acl::acl1001::sql_mapper::roles::CreateRole::Duplicate) => {
             admin_web::notice(StatusCode::CONFLICT, "角色名稱已存在")
         }
-        Ok(super::sql_mapper::CreateRole::Invalid) => {
+        Ok(crate::acl::acl1001::sql_mapper::roles::CreateRole::Invalid) => {
             admin_web::notice(StatusCode::BAD_REQUEST, "角色名稱無效")
         }
-        Ok(super::sql_mapper::CreateRole::SignedOut) => admin_web::redirect("/sso/sso1001/index"),
-        Ok(super::sql_mapper::CreateRole::Forbidden) => {
+        Ok(crate::acl::acl1001::sql_mapper::roles::CreateRole::SignedOut) => {
+            admin_web::redirect("/sso/sso1001/index")
+        }
+        Ok(crate::acl::acl1001::sql_mapper::roles::CreateRole::Forbidden) => {
             admin_web::notice(StatusCode::FORBIDDEN, "無權建立管理角色")
         }
         Err(_) => admin_web::notice(StatusCode::SERVICE_UNAVAILABLE, "未能建立管理角色"),

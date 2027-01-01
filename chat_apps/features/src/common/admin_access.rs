@@ -57,7 +57,7 @@ pub(crate) async fn allows(
 
 /// 只更新尚未過期的管理工作階段，回傳要同步到 Cookie 的剩餘秒數。
 pub(crate) async fn renew(
-    tx: &mut Transaction<'_, Sqlite>,
+    pool: &sqlx::SqlitePool,
     digest: &str,
     idle_seconds: i64,
 ) -> Result<i64, sqlx::Error> {
@@ -67,6 +67,6 @@ pub(crate) async fn renew(
     )
     .bind(idle_seconds)
     .bind(digest)
-    .fetch_one(&mut **tx)
+    .fetch_one(pool)
     .await
 }

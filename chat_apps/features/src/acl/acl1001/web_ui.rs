@@ -1,3 +1,5 @@
+pub(super) mod roles;
+
 use super::sql_mapper::PermissionDefinition;
 use crate::common::admin_web;
 use axum::{http::StatusCode, response::Response};

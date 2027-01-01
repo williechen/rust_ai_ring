@@ -45,8 +45,6 @@ pub trait RoomRepository: Send + Sync {
     }
     async fn find_by_id(&self, room_id: &str) -> Result<Option<Room>, RepositoryError>;
 
-    async fn create(&self, room: &Room) -> Result<(), RepositoryError>;
-
     async fn list(&self) -> Result<Vec<Room>, RepositoryError>;
 
     async fn search_by_name(&self, query: &str) -> Result<Vec<Room>, RepositoryError>;
@@ -55,7 +53,6 @@ pub trait RoomRepository: Send + Sync {
 #[async_trait]
 pub trait MessageRepository: Send + Sync {
     async fn list_by_room(&self, room_id: &str) -> Result<Vec<ChatMessage>, RepositoryError>;
-    async fn create(&self, message: &ChatMessage) -> Result<(), RepositoryError>;
 }
 
 /// 寫入前須在同一交易重驗目前的會員、房間及 Session。

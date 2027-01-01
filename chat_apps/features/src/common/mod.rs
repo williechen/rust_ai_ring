@@ -14,3 +14,7 @@ pub(crate) mod admin_access;
 pub(crate) mod admin_web;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod member_access;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod room_categories;
+pub mod room_presence;

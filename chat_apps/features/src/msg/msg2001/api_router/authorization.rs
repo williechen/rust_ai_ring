@@ -1,4 +1,5 @@
-use crate::common::member_access::AccessError;
+use crate::common::member_access::{AccessError, MemberAccessState};
+use crate::common::sql_mapper::room_message::RoomRepository;
 use crate::common::web::room_path::canonical_room_id;
 use axum::extract::Request;
 use axum::extract::State;
@@ -8,16 +9,23 @@ use axum::response::IntoResponse;
 use axum::response::Redirect;
 use axum::response::Response;
 
-fn status(error: AccessError) -> StatusCode {
-    match error {
-        AccessError::Unauthorized => StatusCode::UNAUTHORIZED,
-        AccessError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-    }
+/// 房間導覽使用的房間資料與已注入的會員身分介面。
+#[derive(Clone)]
+pub struct RoomAdmissionState {
+    pub db: sqlx::SqlitePool,
+    pub rooms: std::sync::Arc<dyn RoomRepository>,
+    pub access: MemberAccessState,
+}
+
+impl RoomAdmissionState {
+    /// 讀取該會員、該房間的排除狀態。
+    async fn excluded(&self, member: &str, room: &str) -> Result<bool, sqlx::Error> {
+        crate::msg::msg2001::sql_service::room_access::is_excluded(&self.db, member, room).await
 }
 
 /// 驗證目前會員工作階段，尚未完成首次密碼設定時拒絕受保護操作。
 pub async fn require_member(
-    State(access): State<crate::config::state::MemberAccessState>,
+    State(access): State<MemberAccessState>,
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
@@ -25,12 +33,12 @@ pub async fn require_member(
         .identity
         .active_member(request.headers())
         .await
-        .map_err(status)?;
+        .map_err(AccessError::http_status)?;
     if access
         .password
         .requires_change(&user)
         .await
-        .map_err(status)?
+        .map_err(AccessError::http_status)?
     {
         return Err(StatusCode::FORBIDDEN);
     }
@@ -39,7 +47,7 @@ pub async fn require_member(
 
 /// 只有瀏覽器房間導覽會重新導向；WebSocket 與寫入介面仍保留 401。
 pub async fn require_room_member(
-    State(state): State<crate::config::state::RoomAdmissionState>,
+     State(state): State<RoomAdmissionState>,
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
@@ -55,7 +63,7 @@ pub async fn require_room_member(
         .identity
         .active_member(request.headers())
         .await
-        .map_err(status)
+         .map_err(AccessError::http_status)
     {
         Ok(member) => {
             use crate::msg::msg2001::api_service::room_entry::{self, RoomEntryError};
@@ -92,6 +100,17 @@ pub async fn require_room_member(
 }
 
 #[cfg(test)]
+fn room_admission(db: sqlx::SqlitePool) -> RoomAdmissionState {
+    RoomAdmissionState {
+        access: crate::config::composition::member_access(db.clone()),
+        rooms: std::sync::Arc::new(
+            crate::rom::rom2001::sql_service::rooms::SqliteRoomRepository::new(db.clone()),
+        ),
+        db,
+    }
+}
+
+#[cfg(test)]
 mod tests {
 
     use crate::msg::msg2001::api_router::authorization::*;
@@ -120,7 +139,7 @@ mod tests {
         let app = Router::new()
             .route("/msg/msg2001/room/{room_id}", get(|| async { "ROOM" }))
             .route_layer(axum::middleware::from_fn_with_state(
-                crate::config::state::RoomAdmissionState::for_test(db.clone()),
+                 room_admission(db.clone()),
                 require_room_member,
             ))
             .route("/rdi/rdi2001/rat/list-room", get(|| async { "PUBLIC" }));
@@ -193,7 +212,7 @@ mod room_return_tests {
                 get(|| async { StatusCode::OK }),
             )
             .route_layer(axum::middleware::from_fn_with_state(
-                crate::config::state::RoomAdmissionState::for_test(pool),
+                room_admission(db.clone()),
                 require_room_member,
             ));
         let id = uuid::Uuid::new_v4();
@@ -269,7 +288,7 @@ mod room_page_requires_active_sqlite_session_cases {
                 get(|| async { StatusCode::OK }),
             )
             .route_layer(axum::middleware::from_fn_with_state(
-                crate::config::state::MemberAccessState::new(db.clone()),
+                crate::config::composition::member_access(db.clone()),
                 require_member,
             ));
         for (cookie, expected) in [
@@ -417,7 +436,7 @@ mod existing_room_gate_tests {
                 get(|| async { StatusCode::OK }),
             )
             .route_layer(axum::middleware::from_fn_with_state(
-                crate::config::state::RoomAdmissionState::for_test(db.clone()),
+                room_admission(db.clone()),
                 require_room_member,
             ));
         for (id, expected) in [

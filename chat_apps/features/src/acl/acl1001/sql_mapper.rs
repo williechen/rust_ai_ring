@@ -1,3 +1,5 @@
+pub(super) mod roles;
+
 use async_trait::async_trait;
 
 pub(crate) struct PermissionDefinition {

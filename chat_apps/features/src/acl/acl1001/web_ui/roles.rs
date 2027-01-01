@@ -2,7 +2,7 @@ use crate::common::admin_web;
 use axum::{http::StatusCode, response::Response};
 use leptos::prelude::*;
 
-pub(super) fn roles(
+pub(in crate::acl::acl1001) fn roles(
     raw: &str,
     rows: Vec<(String, String, i64, String)>,
     can_create: bool,

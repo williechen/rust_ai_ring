@@ -1,8 +1,8 @@
-use super::sql_mapper::{CreateRole, RenameRole, RoleCatalog, Roles};
+use crate::acl::acl1001::sql_mapper::roles::{CreateRole, RenameRole, RoleCatalog, Roles};
 use crate::common::admin_access;
 use async_trait::async_trait;
 
-pub(super) struct SqliteRoles(pub(super) sqlx::SqlitePool);
+pub(in crate::acl::acl1001) struct SqliteRoles(pub(in crate::acl::acl1001) sqlx::SqlitePool);
 
 #[async_trait]
 impl RoleCatalog for SqliteRoles {
@@ -22,12 +22,12 @@ impl RoleCatalog for SqliteRoles {
     }
 }
 
-pub(super) async fn list_roles(
+pub(in crate::acl::acl1001) async fn list_roles(
     pool: &sqlx::SqlitePool,
     digest: &str,
     idle: i64,
 ) -> Result<Roles, sqlx::Error> {
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = pool.begin().await?;
     let Some(identity) = admin_access::identity(&mut tx, digest).await? else {
         return Ok(Roles::SignedOut);
     };
@@ -44,12 +44,11 @@ pub(super) async fn list_roles(
         admin_access::allows(&mut tx, &identity.id, "/acl/acl1001/roles", "create").await?;
     let can_update =
         admin_access::allows(&mut tx, &identity.id, "/acl/acl1001/roles", "update").await?;
-    let seconds = admin_access::renew(&mut tx, digest, idle).await?;
     let can_read_permissions =
         admin_access::allows(&mut tx, &identity.id, "/acl/acl1001/index", "read").await?;
-    let can_read_members =
-        crate::acl::acl1001::sql_service::may_read_role_members(&mut tx, &identity.id).await?;
+    let can_read_members = super::may_read_role_members(&mut tx, &identity.id).await?;
     tx.commit().await?;
+    let seconds = admin_access::renew(pool, digest, idle).await?;
     Ok(Roles::Visible(
         rows,
         seconds,
@@ -60,7 +59,7 @@ pub(super) async fn list_roles(
     ))
 }
 
-pub(super) async fn rename_role(
+pub(in crate::acl::acl1001) async fn rename_role(
     pool: &sqlx::SqlitePool,
     digest: &str,
     from: &str,
@@ -112,7 +111,7 @@ pub(super) async fn rename_role(
     Ok(RenameRole::Renamed)
 }
 
-pub(super) async fn create_role(
+pub(in crate::acl::acl1001) async fn create_role(
     pool: &sqlx::SqlitePool,
     digest: &str,
     name: &str,

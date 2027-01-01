@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 
-pub(super) enum Roles {
+pub(in crate::acl::acl1001) enum Roles {
     SignedOut,
     PasswordRequired,
     Forbidden,
@@ -14,7 +14,7 @@ pub(super) enum Roles {
     ),
 }
 
-pub(super) enum CreateRole {
+pub(in crate::acl::acl1001) enum CreateRole {
     SignedOut,
     Forbidden,
     Invalid,
@@ -22,7 +22,7 @@ pub(super) enum CreateRole {
     Created,
 }
 
-pub(super) enum RenameRole {
+pub(in crate::acl::acl1001) enum RenameRole {
     SignedOut,
     Forbidden,
     Invalid,
@@ -32,7 +32,7 @@ pub(super) enum RenameRole {
 }
 
 #[async_trait]
-pub(super) trait RoleCatalog: Sync {
+pub(in crate::acl::acl1001) trait RoleCatalog: Sync {
     async fn authorized_list(&self, digest: &str, idle: i64) -> Result<Roles, sqlx::Error>;
     async fn authorized_create(&self, digest: &str, name: &str) -> Result<CreateRole, sqlx::Error>;
     async fn authorized_rename(

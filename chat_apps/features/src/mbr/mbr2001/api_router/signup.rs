@@ -1,3 +1,4 @@
+//! MBR2001 會員註冊的 HTTP 入口。
 use argon2::Argon2;
 use argon2::PasswordHasher;
 use axum::Form;
@@ -21,33 +22,38 @@ struct Signup {
     password: String,
 }
 
-pub fn routes(pool: SqlitePool) -> Router {
+/// 會員路由的連線池與注入的 SSO2001 會員身分介面。
+#[derive(Clone)]
+struct MemberState {
+    pool: SqlitePool,
+    identity: std::sync::Arc<dyn crate::common::web::member_identity::MemberIdentity>,
+}
+
+pub fn routes(
+    pool: SqlitePool,
+    identity: std::sync::Arc<dyn crate::common::web::member_identity::MemberIdentity>,
+) -> Router {
     Router::new()
         .route("/index", get(page))
         .route("/rat/create-member", axum::routing::post(signup))
         .route("/complete", get(complete))
         .layer(DefaultBodyLimit::max(4096))
-        .with_state(pool)
-}
-
-#[cfg(test)]
-fn test_routes(pool: SqlitePool) -> Router {
-    Router::new().nest("/mbr/mbr2001", routes(pool))
+        .with_state(MemberState { identity, pool })
 }
 
 async fn complete() -> impl IntoResponse {
     (
         [("cache-control", "no-store")],
-        Html(crate::mbr::mbr2002::web_ui::pages::render_signup(true)),
+        Html(crate::mbr::mbr2001::web_ui::render_signup(true)),
     )
 }
 
 async fn page() -> Html<String> {
-    Html(crate::mbr::mbr2002::web_ui::pages::render_signup(false))
+    Html(crate::mbr::mbr2001::web_ui::render_signup(false))
 }
 
 async fn signup(
-    State(pool): State<SqlitePool>,
+    State(MemberState { pool, identity }): State<MemberState>,
     headers: HeaderMap,
     Form(form): Form<Signup>,
 ) -> Result<Response, StatusCode> {
@@ -57,8 +63,9 @@ async fn signup(
     }
 
     // 註冊允許沒有 Cookie；歧義的舊身分不能決定要撤銷哪一個 Session。
-    let previous_token =
-        crate::sso::sso2001::api_router::session::optional_session_cookie(&headers)?;
+    let previous_session = identity
+        .optional_session_digest(&headers)
+        .map_err(crate::common::member_access::AccessError::http_status)?;
     let username = form.username.trim().to_owned();
     let email = form.email.trim().to_ascii_lowercase();
     let display = form.display_name.trim().to_owned();
@@ -126,8 +133,7 @@ async fn signup(
         tx.rollback()
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let html =
-            crate::mbr::mbr2002::web_ui::pages::render_signup_conflict(username, email, display);
+        let html = crate::mbr::mbr2001::web_ui::render_signup_conflict(username, email, display);
         return Ok((
             StatusCode::CONFLICT,
             [("cache-control", "no-store")],
@@ -139,13 +145,11 @@ async fn signup(
     sqlx::query("INSERT INTO mbr_user_role(user_id,role_id,created_at) VALUES(?1,'member-default',CURRENT_TIMESTAMP)")
         .bind(&member_id).execute(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     // 成功註冊不沿用目前瀏覽器的帳號或選房；資料與撤銷同交易提交。
-    if let Some(token) = previous_token {
-        crate::sso::sso2001::sql_service::member_session::revoke(
-            &mut *tx,
-            &shared::auth::token_digest(&token),
-        )
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if let Some(digest) = previous_session {
+        identity
+            .revoke_in(&mut tx, &digest)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     }
     tx.commit()
         .await
@@ -165,7 +169,7 @@ async fn signup(
 
 #[cfg(test)]
 mod tests {
-    use crate::sso::sso2002::api_router::signup::*;
+    use crate::mbr::mbr2001::api_router::signup::*;
     use argon2::PasswordHash;
     use argon2::PasswordVerifier;
     use axum::body::Body;
@@ -191,7 +195,13 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let app = test_routes(pool.clone());
+        let app = Router::new().nest(
+            "/mbr/mbr2001",
+            routes(
+                pool.clone(),
+                crate::config::composition::member_identity(pool.clone()),
+            ),
+        );
         let body = "username=learner&email=learner%40example.test&display_name=Learner&password=lesson-only-password";
         for (input, expected) in [
             (body.to_owned(), StatusCode::SEE_OTHER),
@@ -246,7 +256,7 @@ mod tests {
 
 #[cfg(test)]
 mod correction_tests {
-    use crate::sso::sso2002::api_router::signup::*;
+    use crate::mbr::mbr2001::api_router::signup::*;
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
@@ -270,7 +280,13 @@ mod correction_tests {
         .execute(&pool)
         .await
         .unwrap();
-        let app = test_routes(pool.clone());
+        let app = Router::new().nest(
+            "/mbr/mbr2001",
+            routes(
+                pool.clone(),
+                crate::config::composition::member_identity(pool.clone()),
+            ),
+        );
         let good =
             "username=learner&email=learner%40example.test&display_name=Learner&password=12345678";
         // 沒有既存帳號時仍須回傳 422，不能以電子郵件重複的 409 掩蓋驗證錯誤。

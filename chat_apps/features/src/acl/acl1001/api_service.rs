@@ -1,3 +1,5 @@
+pub(super) mod roles;
+
 use super::sql_mapper::{PermissionCatalog, ReadCatalog, ReadRoleGrants};
 
 /// 完成既有 Read 核權後，以名稱、類型及路徑的文字子字串篩選清單。

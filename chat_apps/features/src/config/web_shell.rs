@@ -318,12 +318,14 @@ mod layout_tests {
 mod account_tests {
     #[test]
     fn account_has_operable_creation_form_and_escaped_feedback() {
-        let html = crate::mbr::mbr2002::web_ui::implementation::render_account(
+        let html = crate::mbr::mbr2002::web_ui::implementation::render_account_categories(
             "logout-token".into(),
             "create-token".into(),
             "<失敗>".into(),
             "<房名>".into(),
             None,
+            vec![("default-category".into(), "一般聊天室".into())],
+            "default-category".into(),
         );
         assert!(html.contains("action=\"/rom/rom2001/rat/create-room\""));
         assert!(html.contains("name=\"name\""));
