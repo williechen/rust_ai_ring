@@ -1,3 +1,4 @@
+#[cfg(test)]
 use crate::evi::evi1001::sql_service::storage::EventSummary;
 #[cfg(test)]
 use crate::evi::evi1001::sql_service::storage::summary_for_source;
