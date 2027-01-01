@@ -1,111 +1,139 @@
-use crate::sso::sso2001::api_service::implementation::AttemptStore;
 use shared::login_wait::WaitState;
+use shared::login_wait::failed;
+use shared::login_wait::remaining;
+
 use sqlx::Sqlite;
 use sqlx::SqlitePool;
-use sqlx::Transaction;
 
+/// 一次登入讀到的帳號與等待狀態。驗證密碼期間不占用資料列或交易，
+/// 寫入時才核對狀態仍與讀取時相同；不同表示其他登入已先更新。
 pub struct LoginAttempt {
-    tx: Transaction<'static, Sqlite>,
-    pub user_id: String,
+    pool: SqlitePool,
+    user_id: String,
     pub password_hash: String,
     pub initial: bool,
+    pub waiting: WaitState,
 }
 
 impl LoginAttempt {
-    /// SQLite立即取得寫入交易，避免多個程序同時驗密碼後重複累加。
-    pub async fn begin(pool: &SqlitePool, name: &str) -> Result<Option<Self>, String> {
-        let mut tx = pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(|_| "無法開始登入交易")?;
-
-        let row: Option<(String, String, bool, bool)> = sqlx::query_as(
-            r#"SELECT id
-                ,user_pd
-                ,user_status='active'
-                ,is_init_pd 
-            FROM mbr_user 
-            WHERE lower(user_acnt)=lower(?1)"#,
+    /// 讀取唯一且啟用中的帳號；找不到時回傳 `None`。
+    pub async fn read(pool: &SqlitePool, name: &str) -> Result<Option<Self>, String> {
+        let rows: Vec<(String, String, bool, String, String, String, String)> = sqlx::query_as(
+            r#"SELECT u.id
+                ,u.user_pd
+                ,u.is_init_pd
+                ,u.user_status
+                ,COALESCE(a.failures,'0')
+                ,COALESCE(a.next_delay,'0')
+                ,COALESCE(a.blocked_until,'0')
+            FROM mbr_user u
+            LEFT JOIN mbr_login_attempt a
+                ON a.user_id=u.id
+            WHERE lower(u.user_acnt)=lower(?1)
+            ORDER BY u.id
+            LIMIT 2"#,
         )
         .bind(name)
-        .fetch_optional(&mut *tx)
+        .fetch_all(pool)
         .await
-        .map_err(|_| "無法讀取登入帳號")?;
-
-        let Some((user_id, password_hash, true, initial)) = row else {
-            tx.commit().await.map_err(|_| "無法結束登入交易")?;
+        .map_err(|_| "無法讀取帳號")?;
+        let mut rows = rows.into_iter();
+        let (Some((user_id, password_hash, initial, status, failures, delay, until)), None) =
+            (rows.next(), rows.next())
+        else {
             return Ok(None);
         };
-
-        sqlx::query("INSERT OR IGNORE INTO mbr_login_attempt(user_id) VALUES(?1)")
-            .bind(&user_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|_| "無法準備登入等待資料")?;
-
+        if status != "active" {
+            return Ok(None);
+        }
         Ok(Some(Self {
-            tx,
+            pool: pool.clone(),
             user_id,
             password_hash,
             initial,
+            waiting: WaitState {
+                failures,
+                delay,
+                until,
+            },
         }))
     }
 
-    pub async fn now(&mut self) -> Result<u64, String> {
+    async fn now(&self) -> Result<u64, String> {
         let now: i64 = sqlx::query_scalar("SELECT unixepoch()")
-            .fetch_one(&mut *self.tx)
+            .fetch_one(&self.pool)
             .await
-            .map_err(|_| "無法讀取登入時鐘")?;
-        u64::try_from(now).map_err(|_| "登入時鐘超出範圍".into())
+            .map_err(|_| "無法讀取時鐘")?;
+        u64::try_from(now).map_err(|_| "時鐘超出範圍".into())
     }
 
-    pub async fn commit(self) -> Result<(), String> {
-        self.tx
-            .commit()
-            .await
-            .map_err(|_| "無法提交登入等待資料".into())
+    /// 依資料庫時鐘計算尚須等待的秒數；`"0"` 表示可以驗證密碼。
+    pub async fn wait(&self) -> Result<String, String> {
+        remaining(&self.waiting, self.now().await?)
     }
 
-    pub async fn session(mut self, id: &str, digest: &str) -> Result<(), String> {
-        sqlx::query(r#"INSERT INTO mbr_session(id,mbr_user_id,token_hash,expires_at) VALUES(?1,?2,?3,unixepoch()+?4)"#)
+    /// 記錄一次失敗並回傳等待秒數；其他登入已先更新時回傳 `None`。
+    pub async fn reject(&self) -> Result<Option<String>, String> {
+        let now = self.now().await?;
+        let next = failed(&self.waiting, now)?;
+        let wait = remaining(&next, now)?;
+        Ok(self.replace(&self.pool, &next).await?.then_some(wait))
+    }
+
+    /// 清除等待並建立工作階段；等待狀態或密碼已變更時整筆回滾並回傳 `false`。
+    pub async fn accept(&self, id: &str, digest: &str) -> Result<bool, String> {
+        let mut tx = self.pool.begin().await.map_err(|_| "無法開始登入交易")?;
+        if !self.replace(&mut *tx, &WaitState::default()).await? {
+            return Ok(false);
+        }
+        let created = sqlx::query(
+            r#"INSERT INTO mbr_session(id,mbr_user_id,token_hash,expires_at)
+            SELECT ?1,u.id,?2,unixepoch()+?3 FROM mbr_user u
+            WHERE u.id=?4 AND u.user_pd=?5 AND u.user_status='active'"#,
+        )
         .bind(id)
-        .bind(&self.user_id)
         .bind(digest)
         .bind(crate::sso::sso2001::api_service::session_limits::MEMBER_SESSION_IDLE_SECONDS)
-        .execute(&mut *self.tx)
-        .await
-        .map_err(|_|"無法建立登入工作階段")?;
-        self.commit().await
-    }
-}
-
-impl AttemptStore for LoginAttempt {
-    async fn read(&mut self) -> Result<WaitState, String> {
-        let row: (String, String, String) = sqlx::query_as(
-            r#"SELECT failures,next_delay,blocked_until FROM mbr_login_attempt WHERE user_id=?1"#,
-        )
         .bind(&self.user_id)
-        .fetch_one(&mut *self.tx)
+        .bind(&self.password_hash)
+        .execute(&mut *tx)
         .await
-        .map_err(|_| "無法讀取登入等待資料")?;
-        Ok(WaitState {
-            failures: row.0,
-            delay: row.1,
-            until: row.2,
-        })
+        .map_err(|_| "無法建立登入工作階段")?
+        .rows_affected()
+            == 1;
+        if created {
+            tx.commit().await.map_err(|_| "無法提交登入")?;
+        }
+        Ok(created)
     }
 
-    async fn write(&mut self, s: &WaitState) -> Result<(), String> {
+    /// 只有目前狀態仍等於讀取值時才寫入；已被其他登入更新時不寫入。
+    async fn replace<'e>(
+        &self,
+        executor: impl sqlx::Executor<'e, Database = Sqlite>,
+        next: &WaitState,
+    ) -> Result<bool, String> {
         sqlx::query(
-            r#"UPDATE mbr_login_attempt SET failures=?1,next_delay=?2,blocked_until=?3 WHERE user_id=?4"#,
+            r#"INSERT INTO mbr_login_attempt(user_id,failures,next_delay,blocked_until)
+            VALUES(?1,?2,?3,?4)
+            ON CONFLICT(user_id) DO UPDATE
+            SET failures=excluded.failures
+                ,next_delay=excluded.next_delay
+                ,blocked_until=excluded.blocked_until
+            WHERE mbr_login_attempt.failures=?5
+                AND mbr_login_attempt.next_delay=?6
+                AND mbr_login_attempt.blocked_until=?7"#,
         )
-        .bind(&s.failures)
-        .bind(&s.delay)
-        .bind(&s.until)
         .bind(&self.user_id)
-        .execute(&mut *self.tx)
+        .bind(&next.failures)
+        .bind(&next.delay)
+        .bind(&next.until)
+        .bind(&self.waiting.failures)
+        .bind(&self.waiting.delay)
+        .bind(&self.waiting.until)
+        .execute(executor)
         .await
-        .map_err(|_| "無法儲存登入等待資料")?;
-        Ok(())
+        .map(|done| done.rows_affected() == 1)
+        .map_err(|_| "無法保存等待".into())
     }
 }

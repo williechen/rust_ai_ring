@@ -203,56 +203,31 @@ async fn login(
         uuid::Uuid::new_v4().simple(),
         uuid::Uuid::new_v4().simple()
     );
-    let hashed = token_digest(&token);
     let id = uuid::Uuid::new_v4().to_string();
-    attempt
-        .session(&id, &hashed)
+    if !attempt
+        .accept(&id, &token_digest(&token))
         .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        .map_err(unavailable)?
+    {
+        return Ok(None);
+    }
 
     let cookie = crate::sso::sso2001::api_router::session::member_cookie(&token);
 
-    let destination = if initial {
+    let destination = if attempt.initial {
         "/sso/sso2002/index"
     } else {
-        safe_room_return(&input.next).unwrap_or("/mbr/mbr2002/index")
+        safe_room_return(next).unwrap_or("/mbr/mbr2002/index")
     };
-
-    Ok((
-        StatusCode::SEE_OTHER,
-        [
-            (header::LOCATION, destination),
-            (header::SET_COOKIE, cookie.as_str()),
-        ],
-    )
-        .into_response())
-}
-
-async fn account(
-    State(pool): State<SqlitePool>,
-    headers: HeaderMap,
-) -> Result<Html<String>, StatusCode> {
-    let user = crate::sso::sso2001::api_router::session::active_member(&pool, &headers).await?;
-    let initial: bool = sqlx::query_scalar("SELECT is_init_pd FROM mbr_user WHERE id=?1")
-        .bind(user)
-        .fetch_one(&pool)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    if initial {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    let Html(html) = crate::rom::rom2001::web_service::account_html(
-        &pool,
-        crate::sso::sso2001::api_router::session::csrf_for_logout(&headers)?,
-        crate::sso::sso2001::api_router::session::csrf_for_create_room(&headers)?,
-        String::new(),
-        String::new(),
-        None,
-        "default-category".into(),
-    )
-    .await?;
-    Ok(Html(
-        crate::mbr::mbr2002::api_router::profile::account_markup(&pool, &headers, html).await?,
+    Ok(Some(
+        (
+            StatusCode::SEE_OTHER,
+            [
+                (header::LOCATION, destination),
+                (header::SET_COOKIE, cookie.as_str()),
+            ],
+        )
+            .into_response(),
     ))
 }
 
@@ -284,12 +259,12 @@ mod tests {
             "INSERT INTO mbr_user (id,user_acnt,user_pd,user_email,user_name,user_status,user_sexy,user_birthday,is_init_pd,created_at,updated_at) VALUES ('member-1','learner',?1,'learner@example.test','Learner','active',NULL,NULL,FALSE,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"
         ).bind(encoded).execute(&pool).await.unwrap();
 
-        let app = test_routes(pool.clone());
+        let app = Router::new().nest("/sso/sso2001", routes(pool.clone()));
 
         let denied = app
             .clone()
             .oneshot(
-                Request::get("/mbr/mbr2002/index")
+                Request::get("/sso/sso2001/rat/read-session")
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -339,14 +314,14 @@ mod tests {
         let allowed = app
             .clone()
             .oneshot(
-                Request::get("/mbr/mbr2002/index")
+                Request::get("/sso/sso2001/rat/read-session")
                     .header(axum::http::header::COOKIE, cookie)
                     .body(Body::empty())
                     .unwrap(),
             )
             .await
             .unwrap();
-        assert_eq!(allowed.status(), StatusCode::OK);
+        assert_eq!(allowed.status(), StatusCode::NO_CONTENT);
 
         let (count,): (i64,) = sqlx::query_as("SELECT count(*) FROM mbr_session")
             .fetch_one(&pool)
@@ -396,7 +371,11 @@ mod login_redirect_tests {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .connect_lazy("sqlite::memory:")
             .unwrap();
-        let response = crate::sso::sso2001::api_router::signin::test_routes(pool)
+        let response = axum::Router::new()
+            .nest(
+                "/sso/sso2001",
+                crate::sso::sso2001::api_router::signin::routes(pool),
+            )
             .oneshot(
                 Request::get("/sso/sso2001/login")
                     .body(Body::empty())
@@ -408,57 +387,6 @@ mod login_redirect_tests {
         assert_eq!(response.headers()["location"], "/sso/sso2001/index");
         let body = to_bytes(response.into_body(), 16384).await.unwrap();
         assert!(!std::str::from_utf8(&body).unwrap().contains("<form"));
-    }
-}
-
-#[cfg(test)]
-mod account_room_tests {
-    use crate::sso::sso2001::api_router::signin::*;
-    use axum::http::header;
-
-    #[tokio::test]
-    async fn logged_in_account_rejects_newline_without_room_write() {
-        let pool = sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect("sqlite::memory:")
-            .await
-            .unwrap();
-        crate::common::database::migrate(&pool).await.unwrap();
-        sqlx::query("INSERT INTO mbr_user (id,user_acnt,user_pd,user_email,user_name,user_status,is_init_pd,created_at,updated_at) VALUES ('day35','learner35','unused','day35@example.test','Learner','active',FALSE,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)")
-            .execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO mbr_user_role(user_id,role_id,created_at) VALUES('day35','member-default',CURRENT_TIMESTAMP)").execute(&pool).await.unwrap();
-        let raw = "b".repeat(64);
-        sqlx::query("INSERT INTO mbr_session(id,mbr_user_id,token_hash,expires_at) VALUES ('s35','day35',?1,unixepoch()+60)")
-            .bind(shared::auth::token_digest(&raw))
-            .execute(&pool).await.unwrap();
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            header::COOKIE,
-            format!("chat_session={raw}").parse().unwrap(),
-        );
-        headers.insert(header::ORIGIN, "http://127.0.0.1:3000".parse().unwrap());
-        let csrf =
-            crate::sso::sso2001::api_router::session::csrf_for_create_room(&headers).unwrap();
-        let response = crate::rom::rom2001::api_router::create::account_create_room(
-            State(crate::config::composition::room_create_http_state(
-                pool.clone(),
-            )),
-            headers,
-            Form(crate::rom::rom2001::api_router::create::AccountRoomForm {
-                name: "房\n間".into(),
-                csrf,
-                category: None,
-            }),
-        )
-        .await
-        .unwrap();
-        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM rooms")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(count, 0);
-        pool.close().await;
     }
 }
 
@@ -489,7 +417,7 @@ mod session_entry_tests {
         .execute(&pool)
         .await
         .unwrap();
-        let app = test_routes(pool.clone());
+        let app = Router::new().nest("/sso/sso2001", routes(pool.clone()));
         let anonymous = app
             .clone()
             .oneshot(
@@ -584,7 +512,10 @@ mod login_return_tests {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .connect_lazy("sqlite::memory:")
             .unwrap();
-        let app = crate::sso::sso2001::api_router::signin::test_routes(pool);
+        let app = axum::Router::new().nest(
+            "/sso/sso2001",
+            crate::sso::sso2001::api_router::signin::routes(pool),
+        );
         let id = "11111111-1111-4111-8111-111111111111";
         for (query, expected) in [
             (

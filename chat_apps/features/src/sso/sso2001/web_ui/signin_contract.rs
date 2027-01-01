@@ -39,7 +39,7 @@ fn room_sidebar_has_only_a_popular_list_without_search_controls() {
         view! {
             <Router>
                 <Routes fallback=|| ()>
-                      <Route path=path!("/rdi/rdi2001/index") view=|| view! { <crate::config::web_shell::RoomList /> } />
+                       <Route path=path!("/rdi/rdi2001/index") view=|| view! { <crate::config::web_shell::RoomList connected=RwSignal::new(false) /> } />
                 </Routes>
             </Router>
         }

@@ -8,7 +8,7 @@ pub struct SqliteTransactionalMemberSession;
 
 #[cfg(not(target_arch = "wasm32"))]
 #[async_trait::async_trait]
-impl crate::rom::rom2001::sql_mapper::CreateRoomSession for SqliteTransactionalMemberSession {
+impl crate::common::member_access::SessionCheck for SqliteTransactionalMemberSession {
     async fn active_member(
         &self,
         connection: &mut sqlx::SqliteConnection,
@@ -16,21 +16,6 @@ impl crate::rom::rom2001::sql_mapper::CreateRoomSession for SqliteTransactionalM
     ) -> Result<Option<String>, sqlx::Error> {
         sqlx::query_scalar("SELECT u.id FROM mbr_session s JOIN mbr_user u ON u.id=s.mbr_user_id WHERE s.token_hash=?1 AND s.expires_at>unixepoch() AND u.user_status='active'")
             .bind(digest).fetch_optional(connection).await
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait::async_trait]
-impl crate::mbr::mbr2002::sql_mapper::ProfileSession for SqliteTransactionalMemberSession {
-    async fn active_member(
-        &self,
-        connection: &mut sqlx::SqliteConnection,
-        digest: &str,
-    ) -> Result<Option<String>, sqlx::Error> {
-        <Self as crate::rom::rom2001::sql_mapper::CreateRoomSession>::active_member(
-            self, connection, digest,
-        )
-        .await
     }
 }
 
@@ -90,4 +75,20 @@ where
     .execute(executor)
     .await?;
     Ok(result.rows_affected() == 1)
+}
+
+/// 撤銷會員的所有工作階段與登入等待狀態；由改密交易呼叫。
+pub(crate) async fn revoke_all(
+    connection: &mut sqlx::SqliteConnection,
+    member: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM mbr_session WHERE mbr_user_id=?1")
+        .bind(member)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query("DELETE FROM mbr_login_attempt WHERE user_id=?1")
+        .bind(member)
+        .execute(&mut *connection)
+        .await?;
+    Ok(())
 }
