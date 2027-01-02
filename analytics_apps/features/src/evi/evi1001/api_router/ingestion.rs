@@ -5,17 +5,18 @@ use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::http::header::AUTHORIZATION;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "postgres-integration"))]
+use crate::evi::evi1001::api_service::IngestTokens;
+#[cfg(all(test, feature = "postgres-integration"))]
 use uuid::Uuid;
 
-pub use crate::evi::evi1001::api_service::IngestTokens;
 use crate::evi::evi1001::sql_mapper::PersistOutcome;
-#[cfg(test)]
+#[cfg(all(test, feature = "postgres-integration"))]
 use sqlx::PgPool;
-#[cfg(test)]
+#[cfg(all(test, feature = "postgres-integration"))]
 use std::sync::Arc;
 
-pub use crate::evi::evi1001::api_dto::EventInput;
+use crate::evi::evi1001::api_dto::EventInput;
 
 pub(crate) fn single_authorization(headers: &HeaderMap) -> Option<&str> {
     let mut values = headers.get_all(AUTHORIZATION).iter();
@@ -60,70 +61,7 @@ pub async fn ingest(
 #[cfg(test)]
 mod tests {
     use crate::evi::evi1001::api_router::ingestion::*;
-    use crate::evi::evi1001::api_service::input::valid_event;
     use PersistOutcome::*;
-
-    #[test]
-    fn nil_event_id_is_not_accepted() {
-        let invalid = EventInput {
-            occurred_at: None,
-            schema_version: 1,
-            event_id: Uuid::nil(),
-            source_app: "web_chat".into(),
-            event_type: "chat.message.persisted".into(),
-        };
-        assert!(!valid_event(&invalid));
-        let valid = EventInput {
-            event_id: Uuid::new_v4(),
-            ..invalid
-        };
-        assert!(valid_event(&valid));
-    }
-
-    #[test]
-    fn rejects_bad_source_version_and_event_type() {
-        let mut input = EventInput {
-            occurred_at: None,
-            schema_version: 1,
-            event_id: Uuid::new_v4(),
-            source_app: "web_chat".into(),
-            event_type: "chat.message.persisted".into(),
-        };
-        assert!(valid_event(&input));
-        input.source_app = "invalid_source".into();
-        assert!(!valid_event(&input));
-        input.source_app = "desktop_pet".into();
-        input.schema_version = 2;
-        assert!(!valid_event(&input));
-        input.schema_version = 1;
-        input.event_type = "   ".into();
-        assert!(!valid_event(&input));
-    }
-
-    #[test]
-    fn existing_event_validation_rejects_whitespace() {
-        let event = EventInput {
-            occurred_at: None,
-            schema_version: 1,
-            event_id: Uuid::new_v4(),
-            source_app: "web_chat".into(),
-            event_type: " chat.message.persisted".into(),
-        };
-        assert!(!valid_event(&event));
-    }
-
-    #[test]
-    fn token_must_match_the_claimed_source() {
-        let tokens = IngestTokens {
-            chat: "chat-secret".into(),
-            pet: "pet-secret".into(),
-        };
-        assert!(tokens.authorized("web_chat", "Bearer chat-secret"));
-        assert!(tokens.authorized("desktop_pet", "Bearer pet-secret"));
-        assert!(!tokens.authorized("desktop_pet", "Bearer chat-secret"));
-        assert!(!tokens.authorized("web_chat", "Bearer "));
-        assert!(!tokens.authorized("web_chat", "chat-secret"));
-    }
 
     #[test]
     fn persist_outcomes_have_distinct_http_codes() {
@@ -135,7 +73,7 @@ mod tests {
 
 #[cfg(feature = "postgres-integration")]
 #[sqlx::test(migrations = "./migrations")]
-pub(crate) async fn live_router_requires_person_session_not_source_token(pool: PgPool) {
+async fn live_router_requires_person_session_not_source_token(pool: PgPool) {
     use axum::body::Body;
     use axum::body::to_bytes;
     use axum::http::Request;

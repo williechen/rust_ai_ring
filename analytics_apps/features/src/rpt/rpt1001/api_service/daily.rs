@@ -1,17 +1,6 @@
 use super::super::sql_dto::DailyReport;
 use super::super::sql_mapper::DailyStore;
 
-/// 僅允許日期的固定形狀；閏日及範圍仍由資料來源的日期型別驗證。
-pub fn date_shape(value: &str) -> bool {
-    let b = value.as_bytes();
-    b.len() == 10
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && (0..10)
-            .filter(|i| ![4, 7].contains(i))
-            .all(|i| b[i].is_ascii_digit())
-}
-
 /// 依來源、事件類型與可選日期條件取得同一份每日報表讀模型。
 ///
 /// # 輸入與回傳

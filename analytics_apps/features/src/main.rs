@@ -1,5 +1,5 @@
 use analytics_features::config::state::AppState;
-use analytics_features::evi::evi1001::api_router::ingestion::IngestTokens;
+use analytics_features::evi::evi1001::api_service::IngestTokens;
 use std::sync::Arc;
 
 #[tokio::main]

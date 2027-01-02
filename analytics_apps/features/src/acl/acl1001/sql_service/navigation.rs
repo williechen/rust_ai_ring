@@ -1,4 +1,7 @@
-/// 查詢已授權頁面；動作欄位只承接既有資料契約，不決定一般導覽呈現。
+//! 工作階段可見導覽頁面的查詢。
+use crate::common::web::navigation::NavigationPage;
+
+/// 查詢已授權且父分類有效的頁面。
 const PAGE_SQL: &str = r#"
 WITH person AS (
     SELECT s.user_id
@@ -46,8 +49,6 @@ SELECT c.id
     ,p.id
     ,p.acl_name
     ,p.acl_path
-    ,a.id
-    ,a.acl_name
 FROM granted p
 JOIN uac_acl c
     ON c.id=p.acl_parent_id
@@ -55,17 +56,6 @@ JOIN uac_acl c
     AND c.acl_parent_id IS NULL
     AND c.acl_status='active'
 CROSS JOIN person who
-LEFT JOIN granted a 
-    ON a.acl_category='action' 
-    AND a.acl_parent_id=p.id
-    AND a.acl_path IN ('create','read','update','delete')
-    AND (
-        SELECT count(*)
-        FROM uac_acl other
-        WHERE other.acl_parent_id=p.id
-           AND other.acl_category='action'
-           AND other.acl_path=a.acl_path
-    )=1
 WHERE p.acl_category='page'
     AND (SELECT count(*)
          FROM uac_acl other
@@ -78,22 +68,28 @@ WHERE p.acl_category='page'
           AND x.acl_id=c.id
           AND x.acl_filter='deny'
     )
-ORDER BY c.id,p.id,a.id
+ORDER BY c.id,p.id
 "#;
 
-pub type TreeRow = (
-    String,
-    String,
-    String,
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-);
-
-pub async fn rows(pool: &sqlx::PgPool, token_hash: &str) -> Result<Vec<TreeRow>, sqlx::Error> {
-    sqlx::query_as(PAGE_SQL)
+/// 讀取工作階段可見的頁面；每個頁面一列。
+pub(super) async fn pages(
+    pool: &sqlx::PgPool,
+    token_hash: &str,
+) -> Result<Vec<NavigationPage>, sqlx::Error> {
+    let rows: Vec<(String, String, String, String, String)> = sqlx::query_as(PAGE_SQL)
         .bind(token_hash)
         .fetch_all(pool)
-        .await
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(category_id, category_name, page_id, page_name, path)| NavigationPage {
+                category_id,
+                category_name,
+                page_id,
+                page_name,
+                path,
+            },
+        )
+        .collect())
 }

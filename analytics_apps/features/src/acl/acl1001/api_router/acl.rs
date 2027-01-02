@@ -1,8 +1,5 @@
-use crate::acl::acl1001::sql_service::navigation::TreeRow;
 use crate::common::access::Crud;
 use crate::common::access::session;
-use crate::common::web::navigation::Navigation;
-use crate::common::web::navigation::NavigationPage;
 use crate::config::state::AppState;
 use axum::extract::MatchedPath;
 use axum::extract::Request;
@@ -13,9 +10,6 @@ use axum::middleware::Next;
 use axum::response::IntoResponse;
 use axum::response::Redirect;
 use axum::response::Response;
-use leptos::prelude::*;
-
-use shared::auth::token_digest as digest;
 
 // 由伺服器將實際協定操作對應至權限，呼叫者不能自行指定權限名稱。
 fn operation(route: &str, method: &Method) -> Option<Crud> {
@@ -99,13 +93,13 @@ pub(crate) async fn require(
     let permit = if request.method() == Method::GET
         && matches!(page, "/sso/sso1002/index" | "/usr/usr1001/index")
     {
-        page_allowed(&state, &raw, page).await.map_err(|_| ())
-    } else {
         state
             .permissions
-            .allowed(&raw, page, crud)
+            .pages(&raw)
             .await
-            .map_err(|_| ())
+            .map(|pages| pages.iter().any(|visible| visible.path == page))
+    } else {
+        state.permissions.allowed(&raw, page, crud).await
     };
     match permit {
         Ok(true) => {
@@ -119,44 +113,8 @@ pub(crate) async fn require(
             next.run(request).await
         }
         Ok(false) => (StatusCode::FORBIDDEN, "沒有此頁面或 CRUD action 的權限。").into_response(),
-        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        Err(error) => StatusCode::from(error).into_response(),
     }
-}
-
-async fn rows(state: &AppState, raw: &str) -> Result<Vec<TreeRow>, sqlx::Error> {
-    rows_in(&state.pool, raw).await
-}
-
-async fn rows_in(pool: &sqlx::PgPool, raw: &str) -> Result<Vec<TreeRow>, sqlx::Error> {
-    crate::acl::acl1001::sql_service::navigation::rows(pool, &digest(raw)).await
-}
-
-async fn page_allowed(state: &AppState, raw: &str, path: &str) -> Result<bool, sqlx::Error> {
-    Ok(rows(state, raw).await?.iter().any(|r| r.4 == path))
-}
-
-pub(crate) async fn tree(state: &AppState, raw: &str) -> Result<String, sqlx::Error> {
-    Ok(render_navigation(rows(state, raw).await?))
-}
-
-fn navigation_pages(items: Vec<TreeRow>) -> Vec<NavigationPage> {
-    items
-        .into_iter()
-        .map(
-            |(category_id, category_name, page_id, page_name, path, _, _)| NavigationPage {
-                category_id,
-                category_name,
-                page_id,
-                page_name,
-                path,
-            },
-        )
-        .collect()
-}
-
-fn render_navigation(items: Vec<TreeRow>) -> String {
-    let pages = navigation_pages(items);
-    view! { <Navigation pages=pages /> }.to_html()
 }
 
 pub(crate) async fn navigation(
@@ -164,33 +122,20 @@ pub(crate) async fn navigation(
     headers: axum::http::HeaderMap,
 ) -> Result<Response, StatusCode> {
     let (_, raw, seconds) = session(&state, &headers).await?;
+    let pages = state.permissions.pages(&raw).await?;
     Ok(crate::common::access::renewed(
         &state,
-        axum::response::Html(
-            tree(&state, &raw)
-                .await
-                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
-        ),
+        axum::response::Html(super::super::web_ui::navigation(pages)),
         &raw,
         seconds,
     ))
 }
 
-/// 在序列化前取得有效頁面；查詢失敗不輸出業務頁面。
-pub(crate) async fn pages_in(
-    pool: &sqlx::PgPool,
-    raw: &str,
-) -> Result<Vec<NavigationPage>, StatusCode> {
-    rows_in(pool, raw)
-        .await
-        .map(navigation_pages)
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
-}
-
 #[cfg(all(test, feature = "postgres-integration"))]
 mod hierarchy_tests {
     use crate::acl::acl1001::api_router::acl::*;
-    use crate::evi::evi1001::api_router::ingestion::IngestTokens;
+    use crate::evi::evi1001::api_service::IngestTokens;
+    use shared::auth::token_digest as digest;
     use std::sync::Arc;
 
     #[sqlx::test(migrations = "./migrations")]
@@ -350,38 +295,5 @@ mod hierarchy_tests {
         ));
         assert!(operation("/usr/usr1001/rat/create-account", &Method::DELETE).is_none());
         assert!(operation("/usr/usr1001/rat/create-account", &Method::PATCH).is_none());
-    }
-}
-
-#[cfg(test)]
-mod navigation_tests {
-    use crate::acl::acl1001::api_router::acl::*;
-    #[test]
-    fn normal_navigation_hides_actions_but_keeps_page_links_and_escaping() {
-        let page = |action: &str| {
-            (
-                "category".into(),
-                "<分類>".into(),
-                "page".into(),
-                "<頁面>".into(),
-                "/usr/usr1001/index".into(),
-                Some(action.into()),
-                Some("刪除".into()),
-            )
-        };
-        let html = render_navigation(vec![page("read"), page("delete")]);
-        assert!(!html.contains("data-acl-action"));
-        assert!(!html.contains("刪除"));
-        assert_eq!(html.matches("data-acl-category=").count(), 1);
-        assert_eq!(html.matches("data-acl-page=").count(), 1);
-        assert!(html.contains("href=\"/usr/usr1001/index\""));
-        assert!(html.contains("&lt;分類&gt;"));
-        assert!(html.contains("&lt;頁面&gt;"));
-    }
-    #[test]
-    fn empty_grants_never_create_a_category_or_page() {
-        let html = render_navigation(Vec::new());
-        assert!(!html.contains("data-acl-category"));
-        assert!(!html.contains("data-acl-page"));
     }
 }

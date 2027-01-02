@@ -1,5 +1,6 @@
 use crate::rpt::rpt1001::sql_dto::SummaryRow;
-use crate::rpt::rpt1001::sql_mapper::SummaryStore;
+use crate::rpt::rpt1001::sql_mapper::{EventDictionary, SummaryStore};
+use crate::rpt::rpt1001::sql_service::search::date_shape;
 
 pub struct PgSummary(pub sqlx::PgPool);
 impl SummaryStore for PgSummary {
@@ -7,6 +8,32 @@ impl SummaryStore for PgSummary {
 
     async fn read(&self, source: &str, kind: &str) -> Result<Vec<SummaryRow>, Self::Error> {
         super::event_summary::summary_for_source_and_type(&self.0, source, kind).await
+    }
+}
+
+impl EventDictionary for PgSummary {
+    type Error = sqlx::Error;
+
+    async fn names(
+        &self,
+        sources: &[String],
+        events: &[String],
+    ) -> Result<Vec<(String, String, String)>, Self::Error> {
+        sqlx::query_as(
+            "SELECT category
+                , COALESCE(wire_value, code)
+                , value
+            FROM codemap
+            WHERE (category = 'source_app'
+                AND code = ANY($1))
+                OR (category = 'event_type'
+                    AND wire_value = ANY($2)
+                )",
+        )
+        .bind(sources)
+        .bind(events)
+        .fetch_all(&self.0)
+        .await
     }
 }
 
@@ -25,9 +52,7 @@ impl SummaryStore for PgFilteredSummary {
             .map(str::trim)
             .filter(|v| !v.is_empty());
         let end = self.end.as_deref().map(str::trim).filter(|v| !v.is_empty());
-        if start.is_some_and(|v| !crate::rpt::rpt1001::api_service::daily::date_shape(v))
-            || end.is_some_and(|v| !crate::rpt::rpt1001::api_service::daily::date_shape(v))
-        {
+        if start.is_some_and(|v| !date_shape(v)) || end.is_some_and(|v| !date_shape(v)) {
             return Err(crate::rpt::rpt1001::sql_service::daily::DailyError::Invalid);
         }
         let valid: bool = sqlx::query_scalar("SELECT COALESCE($1::date <= $2::date,true)")

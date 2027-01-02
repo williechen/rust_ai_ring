@@ -27,3 +27,14 @@ pub trait SummaryStore {
         kind: &str,
     ) -> impl Future<Output = Result<Vec<SummaryRow>, Self::Error>> + Send;
 }
+
+/// 來源與事件類型代碼的顯示名稱。
+pub trait EventDictionary {
+    type Error;
+    /// 回傳（分類、代碼、名稱）；只查詢呼叫端指定的代碼。
+    fn names(
+        &self,
+        sources: &[String],
+        events: &[String],
+    ) -> impl Future<Output = Result<Vec<(String, String, String)>, Self::Error>> + Send;
+}

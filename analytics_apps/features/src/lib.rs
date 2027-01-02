@@ -25,9 +25,15 @@ use axum::http::StatusCode;
 #[cfg(not(target_arch = "wasm32"))]
 use axum::http::header;
 #[cfg(not(target_arch = "wasm32"))]
+use axum::response::Redirect;
+#[cfg(not(target_arch = "wasm32"))]
 use axum::response::Response;
 #[cfg(not(target_arch = "wasm32"))]
 use axum::routing::get;
+
+/// 產品主入口 `/index` 導向的報表首頁；未登入者由該頁轉往登入。
+#[cfg(not(target_arch = "wasm32"))]
+const HOME: &str = "/rpt/rpt1001/index";
 
 /// 回報服務已可接受請求。
 #[cfg(not(target_arch = "wasm32"))]
@@ -54,6 +60,7 @@ pub fn routes(
                 )
             }),
         )
+        .route("/index", get(|| async { Redirect::to(HOME) }))
         .nest("/usr", crate::usr::routes())
         .nest(
             "/sdm",
@@ -71,7 +78,7 @@ pub fn routes(
         ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            crate::sso::sso1001::api_router::login::renew_authorized_session,
+            crate::sso::sso1001::api_router::session::renew_authorized_session,
         ))
         .layer(DefaultBodyLimit::max(4096))
         .layer(axum::middleware::map_response(

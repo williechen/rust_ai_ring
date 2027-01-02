@@ -1,4 +1,6 @@
-use crate::common::access::Crud;
+use super::super::api_service;
+use super::super::sql_service::roles::PgRoles;
+use crate::common::access::{Crud, OperationError};
 use crate::common::access::{renewed, session};
 use crate::config::authentication::auth::ORIGIN;
 use crate::config::state::AppState;
@@ -41,25 +43,27 @@ pub(crate) async fn rename(
     {
         return StatusCode::FORBIDDEN.into_response();
     }
-    use super::super::sql_service::roles::RenameRole;
-    match super::super::sql_service::roles::rename(
-        &state.pool,
-        &digest(&raw),
-        &form.from,
-        &form.name,
+    let store = PgRoles(state.pool.clone());
+    role_change(
+        api_service::rename_role(&store, &digest(&raw), &form.from, &form.name).await,
+        "admin_role_rename",
+        "renamed",
     )
-    .await
-    {
-        Ok(RenameRole::Renamed) => {
-            telemetry::business_event("analytics", "admin_role_rename", "renamed");
+}
+
+/// 角色變更成功後回到清單；名稱不合規則維持 400。
+fn role_change(
+    result: Result<(), OperationError>,
+    event: &'static str,
+    outcome: &'static str,
+) -> Response {
+    match result {
+        Ok(()) => {
+            telemetry::business_event("analytics", event, outcome);
             axum::response::Redirect::to("/acl/acl1001/roles").into_response()
         }
-        Ok(RenameRole::Duplicate) => StatusCode::CONFLICT.into_response(),
-        Ok(RenameRole::Invalid) => StatusCode::BAD_REQUEST.into_response(),
-        Ok(RenameRole::Missing) => StatusCode::NOT_FOUND.into_response(),
-        Ok(RenameRole::Unauthorized) => StatusCode::UNAUTHORIZED.into_response(),
-        Ok(RenameRole::Denied) => StatusCode::FORBIDDEN.into_response(),
-        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        Err(OperationError::Invalid) => StatusCode::BAD_REQUEST.into_response(),
+        Err(error) => error.http_status().into_response(),
     }
 }
 
@@ -79,25 +83,12 @@ pub(crate) async fn create(
     {
         return StatusCode::FORBIDDEN.into_response();
     }
-    match super::super::sql_service::roles::create(&state.pool, &digest(&raw), &form.name).await {
-        Ok(super::super::sql_service::roles::CreateRole::Created) => {
-            telemetry::business_event("analytics", "admin_role_create", "created");
-            axum::response::Redirect::to("/acl/acl1001/roles").into_response()
-        }
-        Ok(super::super::sql_service::roles::CreateRole::Duplicate) => {
-            StatusCode::CONFLICT.into_response()
-        }
-        Ok(super::super::sql_service::roles::CreateRole::Invalid) => {
-            StatusCode::BAD_REQUEST.into_response()
-        }
-        Ok(super::super::sql_service::roles::CreateRole::Unauthorized) => {
-            StatusCode::UNAUTHORIZED.into_response()
-        }
-        Ok(super::super::sql_service::roles::CreateRole::Denied) => {
-            StatusCode::FORBIDDEN.into_response()
-        }
-        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
-    }
+    let store = PgRoles(state.pool.clone());
+    role_change(
+        api_service::create_role(&store, &digest(&raw), &form.name).await,
+        "admin_role_create",
+        "created",
+    )
 }
 
 pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -117,18 +108,13 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
         Ok(false) => return StatusCode::FORBIDDEN.into_response(),
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }
-    let rows = match super::super::api_service::list_roles(
-        &super::super::sql_service::roles::PgRoles(state.pool.clone()),
-        &digest(&raw),
-    )
-    .await
-    {
+    let rows = match api_service::list_roles(&PgRoles(state.pool.clone()), &digest(&raw)).await {
         Ok(rows) => rows,
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
     let pages = match state.permissions.pages(&raw).await {
         Ok(pages) => pages,
-        Err(status) => return status.into_response(),
+        Err(error) => return StatusCode::from(error).into_response(),
     };
     let can_create = match state
         .permissions

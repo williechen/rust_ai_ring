@@ -1,8 +1,7 @@
 use sqlx::PgPool;
 
 use crate::evi::evi1001::api_dto::EventInput;
-use crate::evi::evi1001::api_service::input::valid_event;
-pub use crate::evi::evi1001::sql_mapper::PersistOutcome;
+use crate::evi::evi1001::sql_mapper::{EventWriteError, EventWriter, PersistOutcome};
 
 #[derive(Debug)]
 pub enum PersistError {
@@ -40,13 +39,11 @@ async fn lookup_existing_event(
     .await
 }
 
+/// 寫入已由服務驗證的事件；重送回報既有結果，不重複計數。
 pub async fn persist_event(
     pool: &PgPool,
     event: &EventInput,
 ) -> Result<PersistOutcome, PersistError> {
-    if !valid_event(event) {
-        return Err(PersistError::Invalid);
-    }
     let event_id = event.event_id.to_string();
     let mut tx = pool.begin().await?;
     let inserted = sqlx::query(
@@ -61,7 +58,7 @@ pub async fn persist_event(
     )
     .bind(&event.source_app)
     .bind(&event_id)
-    .bind(i16::try_from(event.schema_version).expect("schema v1"))
+    .bind(i16::try_from(event.schema_version).map_err(|_| PersistError::Invalid)?)
     .bind(&event.event_type)
     .bind(event.occurred_at.as_deref())
     .execute(&mut *tx)
@@ -92,7 +89,9 @@ pub async fn persist_event(
             event.occurred_at.as_deref(),
         )
         .await?;
-        if previous.0 == event.schema_version as i16 && previous.1 == event.event_type && previous.2
+        if i32::from(previous.0) == i32::from(event.schema_version)
+            && previous.1 == event.event_type
+            && previous.2
         {
             PersistOutcome::AlreadyExists
         } else {
@@ -105,12 +104,8 @@ pub async fn persist_event(
 
 pub(crate) struct PgEventWriter<'a>(pub(crate) &'a sqlx::PgPool);
 
-impl crate::evi::evi1001::sql_mapper::EventWriter for PgEventWriter<'_> {
-    async fn write(
-        &self,
-        event: &crate::evi::evi1001::api_dto::EventInput,
-    ) -> Result<PersistOutcome, crate::evi::evi1001::sql_mapper::EventWriteError> {
-        use crate::evi::evi1001::sql_mapper::EventWriteError;
+impl EventWriter for PgEventWriter<'_> {
+    async fn write(&self, event: &EventInput) -> Result<PersistOutcome, EventWriteError> {
         persist_event(self.0, event)
             .await
             .map_err(|error| match error {

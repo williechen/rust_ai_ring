@@ -8,8 +8,7 @@ use leptos::prelude::*;
 use crate::rpt::rpt1001::sql_dto::SummaryRow;
 
 use crate::common::web::management::ManagementShell;
-use crate::rpt::rpt1001::api_service::implementation::PageWindow;
-use crate::rpt::rpt1001::web_service::dashboard_url;
+use crate::rpt::rpt1001::web_service::{PageWindow, dashboard_url};
 
 use crate::rpt::rpt1001::web_service::summary_count_label;
 
@@ -401,11 +400,7 @@ pub(crate) fn render_dashboard_with_daily(
         page_size,
         total_pages,
         offset,
-    } = crate::rpt::rpt1001::api_service::implementation::PageWindow::from_count(
-        total_kinds,
-        page,
-        page_size,
-    );
+    } = PageWindow::from_count(total_kinds, page, page_size);
     let rows: Vec<(String, i64)> = rows
         .iter()
         .skip(offset)

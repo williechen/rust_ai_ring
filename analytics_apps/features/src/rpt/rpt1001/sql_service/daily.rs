@@ -1,5 +1,5 @@
-use crate::rpt::rpt1001::api_service::daily::date_shape;
 use crate::rpt::rpt1001::sql_dto::DailyReport;
+use crate::rpt::rpt1001::sql_service::search::date_shape;
 
 #[derive(Debug)]
 pub enum DailyError {

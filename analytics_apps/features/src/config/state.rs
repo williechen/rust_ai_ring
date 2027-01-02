@@ -22,9 +22,9 @@ impl AppState {
             sessions: Arc::new(crate::sso::sso1001::api_router::access::SessionAccess {
                 pool: pool.clone(),
             }),
-            permissions: Arc::new(crate::acl::acl1001::api_router::access::PermissionAccess {
-                pool: pool.clone(),
-            }),
+            permissions: Arc::new(
+                crate::acl::acl1001::sql_service::permissions::PgPermissions { pool: pool.clone() },
+            ),
             pool,
             tokens,
         }

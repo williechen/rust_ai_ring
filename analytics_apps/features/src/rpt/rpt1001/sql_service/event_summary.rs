@@ -52,28 +52,6 @@ pub async fn summary_for_source_and_type(
     .await
 }
 
-pub async fn dashboard_dictionary(
-    pool: &sqlx::PgPool,
-    visible_sources: &[String],
-    visible_events: &[String],
-) -> Result<Vec<(String, String, String)>, sqlx::Error> {
-    sqlx::query_as(
-        "SELECT category
-            , COALESCE(wire_value, code)
-            , value
-        FROM codemap
-        WHERE (category = 'source_app' 
-            AND code = ANY($1))
-            OR (category = 'event_type' 
-                AND wire_value = ANY($2)
-            )",
-    )
-    .bind(visible_sources)
-    .bind(visible_events)
-    .fetch_all(pool)
-    .await
-}
-
 #[cfg(all(test, feature = "postgres-integration"))]
 mod exact_kind_adapter_tests {
     use crate::rpt::rpt1001::sql_dto::SummaryRow;

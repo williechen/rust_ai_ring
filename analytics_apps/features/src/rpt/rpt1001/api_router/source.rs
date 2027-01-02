@@ -26,8 +26,7 @@ pub(crate) async fn require_source_session(
     let allowed = state
         .permissions
         .allowed(&raw, path, crate::common::access::Crud::Read)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        .await?;
     if !allowed {
         return Err(StatusCode::FORBIDDEN);
     }

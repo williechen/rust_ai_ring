@@ -87,6 +87,12 @@ impl From<AccessUnavailable> for OperationError {
     }
 }
 
+impl From<AccessUnavailable> for StatusCode {
+    fn from(_: AccessUnavailable) -> Self {
+        Self::SERVICE_UNAVAILABLE
+    }
+}
+
 /// 已核實的管理端工作階段。
 pub struct AdminSession {
     /// 受限 Session 或尚待首次改密時為真，只能進入改密流程。
@@ -110,30 +116,6 @@ pub trait AdminSessions: Send + Sync {
 
     /// 未登入者開啟改密頁時的登入提示頁。
     fn password_login_page(&self) -> String;
-
-    /// 讀取目前閒置秒數；缺少設定時視為服務不可用。
-    fn idle_seconds(&self) -> AccessFuture<'_, Result<i64, AccessUnavailable>>;
-
-    /// 閒置秒數是否在允許範圍內。
-    fn valid_idle_seconds(&self, seconds: i64) -> bool;
-
-    /// 在呼叫端已核權的交易內更新閒置秒數。
-    fn set_idle_seconds_in<'a, 'c>(
-        &'a self,
-        tx: &'a mut Transaction<'c, Postgres>,
-        seconds: i64,
-    ) -> AccessFuture<'a, Result<(), AccessUnavailable>>
-    where
-        'c: 'a;
-
-    /// 在改密交易內撤銷該帳號的等待狀態與所有工作階段。
-    fn revoke_all_in<'a, 'c>(
-        &'a self,
-        tx: &'a mut Transaction<'c, Postgres>,
-        user_id: &'a str,
-    ) -> AccessFuture<'a, Result<(), AccessUnavailable>>
-    where
-        'c: 'a;
 }
 
 /// 由 ACL1001 實作的頁面／操作核權介面。
@@ -157,11 +139,11 @@ pub trait Permissions: Send + Sync {
     where
         'c: 'a;
 
-    /// 取得工作階段可見的導覽頁面；讀取失敗回 503。
+    /// 取得工作階段可見的導覽頁面。
     fn pages<'a>(
         &'a self,
         raw: &'a str,
-    ) -> AccessFuture<'a, Result<Vec<NavigationPage>, StatusCode>>;
+    ) -> AccessFuture<'a, Result<Vec<NavigationPage>, AccessUnavailable>>;
 }
 
 /// 由 ACL1001 判定檢視者報表的有效 Read；路徑不外露給呼叫功能。

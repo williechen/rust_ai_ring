@@ -1,173 +1,115 @@
+//! 角色清單與名稱維護的 PostgreSQL 交易。
 use super::permissions::allowed;
-use crate::common::access::Crud;
+use crate::acl::acl1001::sql_mapper::RoleStore;
+use crate::common::access::{Crud, OperationError};
+use sqlx::{Postgres, Transaction};
+
+const ROLE_PAGE: &str = "/acl/acl1001/roles";
 
 pub(crate) struct PgRoles(pub(crate) sqlx::PgPool);
 
-impl super::super::sql_mapper::RoleCatalog for PgRoles {
-    async fn list(&self, hash: &str) -> Result<Vec<(String, String, i64)>, sqlx::Error> {
-        list(&self.0, hash).await
-    }
-}
-
-pub(crate) async fn list(
-    pool: &sqlx::PgPool,
-    hash: &str,
-) -> Result<Vec<(String, String, i64)>, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        .execute(&mut *tx)
-        .await?;
-    if !allowed(&mut *tx, hash, "/acl/acl1001/roles", Crud::Read).await? {
-        return Ok(Vec::new());
-    }
-    let rows = sqlx::query_as::<_,(String,String,i64)>(
-        "SELECT r.role_name,r.role_status,COUNT(ur.user_id) FROM uac_role r LEFT JOIN uac_user_role ur ON ur.role_id=r.id GROUP BY r.id ORDER BY r.role_name,r.id"
-    ).fetch_all(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(rows)
-}
-
-pub(crate) enum CreateRole {
-    Created,
-    Duplicate,
-    Invalid,
-    Unauthorized,
-    Denied,
-}
-
-pub(crate) enum RenameRole {
-    Renamed,
-    Duplicate,
-    Invalid,
-    Missing,
-    Unauthorized,
-    Denied,
-}
-
-pub(crate) async fn rename(
-    pool: &sqlx::PgPool,
-    hash: &str,
-    from: &str,
-    name: &str,
-) -> Result<RenameRole, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let identity: Option<(String, String, String, bool)> = sqlx::query_as(
-        "SELECT u.id,u.user_pd,s.credential_fingerprint,s.restricted OR u.is_init_pd
-         FROM uac_login_session s JOIN uac_user u ON u.id=s.user_id
-         WHERE s.token_hash=$1 AND s.expires_at>floor(extract(epoch FROM now()))::bigint
-         AND u.user_status='active'",
-    )
-    .bind(hash)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some((actor, password, fingerprint, restricted)) = identity else {
-        return Ok(RenameRole::Unauthorized);
-    };
-    if shared::auth::token_digest(&password) != fingerprint {
-        return Ok(RenameRole::Unauthorized);
-    }
-    if restricted {
-        return Ok(RenameRole::Denied);
-    }
-    if !allowed(&mut *tx, hash, "/acl/acl1001/roles", Crud::Update).await? {
-        return Ok(RenameRole::Denied);
-    }
-    let name = name.trim();
-    if name.is_empty()
-        || name.chars().count() > 80
-        || name.chars().any(char::is_control)
-        || from.is_empty()
-    {
-        return Ok(RenameRole::Invalid);
-    }
-    let role: Option<String> = sqlx::query_scalar("SELECT id FROM uac_role WHERE role_name=$1")
-        .bind(from)
+impl PgRoles {
+    /// 開始寫入交易，重驗帳號、Session 與操作權限後回傳操作者。
+    async fn authorized(
+        &self,
+        hash: &str,
+        operation: Crud,
+    ) -> Result<(Transaction<'static, Postgres>, String), OperationError> {
+        let mut tx = self.0.begin().await?;
+        let identity: Option<(String, String, String, bool)> = sqlx::query_as(
+            "SELECT u.id,u.user_pd,s.credential_fingerprint,s.restricted OR u.is_init_pd
+             FROM uac_login_session s JOIN uac_user u ON u.id=s.user_id
+             WHERE s.token_hash=$1 AND s.expires_at>floor(extract(epoch FROM now()))::bigint
+             AND u.user_status='active'",
+        )
+        .bind(hash)
         .fetch_optional(&mut *tx)
         .await?;
-    let Some(role) = role else {
-        return Ok(RenameRole::Missing);
-    };
-    if role == "analytics-admin" {
-        return Ok(RenameRole::Denied);
-    }
-    let duplicate: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM uac_role WHERE lower(role_name)=lower($1) AND id<>$2)",
-    )
-    .bind(name)
-    .bind(&role)
-    .fetch_one(&mut *tx)
-    .await?;
-    if duplicate {
-        return Ok(RenameRole::Duplicate);
-    }
-    // 名稱仍是讀到的值才更新；同時改名或撞名由條件與唯一索引判定。
-    let renamed = sqlx::query(
-        "UPDATE uac_role SET role_name=$1,updated_at=now() WHERE id=$2 AND role_name=$3",
-    )
-    .bind(name)
-    .bind(&role)
-    .bind(from)
-    .execute(&mut *tx)
-    .await;
-    match renamed {
-        Ok(done) if done.rows_affected() == 0 => return Ok(RenameRole::Missing),
-        Ok(_) => (),
-        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
-            return Ok(RenameRole::Duplicate);
+        let (actor, password, fingerprint, restricted) =
+            identity.ok_or(OperationError::Unauthorized)?;
+        if shared::auth::token_digest(&password) != fingerprint {
+            return Err(OperationError::Unauthorized);
         }
-        Err(error) => return Err(error),
+        if restricted || !allowed(&mut *tx, hash, ROLE_PAGE, operation).await? {
+            return Err(OperationError::Denied);
+        }
+        Ok((tx, actor))
     }
-    crate::common::audit::record(&mut *tx, &actor, &role, "rename_role", "renamed").await?;
-    tx.commit().await?;
-    Ok(RenameRole::Renamed)
 }
 
-pub(crate) async fn create(
-    pool: &sqlx::PgPool,
-    hash: &str,
-    name: &str,
-) -> Result<CreateRole, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let identity: Option<(String, String, String, bool)> = sqlx::query_as(
-        "SELECT u.id,u.user_pd,s.credential_fingerprint,s.restricted OR u.is_init_pd
-         FROM uac_login_session s JOIN uac_user u ON u.id=s.user_id
-         WHERE s.token_hash=$1 AND s.expires_at>floor(extract(epoch FROM now()))::bigint
-         AND u.user_status='active'",
-    )
-    .bind(hash)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some((actor, password, fingerprint, restricted)) = identity else {
-        return Ok(CreateRole::Unauthorized);
-    };
-    if shared::auth::token_digest(&password) != fingerprint {
-        return Ok(CreateRole::Unauthorized);
+impl RoleStore for PgRoles {
+    async fn list(&self, hash: &str) -> Result<Vec<(String, String, i64)>, OperationError> {
+        let mut tx = self.0.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            .execute(&mut *tx)
+            .await?;
+        if !allowed(&mut *tx, hash, ROLE_PAGE, Crud::Read).await? {
+            return Ok(Vec::new());
+        }
+        let rows = sqlx::query_as(
+            "SELECT r.role_name,r.role_status,COUNT(ur.user_id) FROM uac_role r LEFT JOIN uac_user_role ur ON ur.role_id=r.id GROUP BY r.id ORDER BY r.role_name,r.id",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(rows)
     }
-    if restricted {
-        return Ok(CreateRole::Denied);
+
+    async fn create(&self, hash: &str, name: &str) -> Result<(), OperationError> {
+        let (mut tx, actor) = self.authorized(hash, Crud::Create).await?;
+        let role = uuid::Uuid::new_v4().to_string();
+        let created = sqlx::query(
+            "INSERT INTO uac_role(id,role_name,role_status,created_at,updated_at)
+             VALUES($1,$2,'active',now(),now()) ON CONFLICT DO NOTHING",
+        )
+        .bind(&role)
+        .bind(name)
+        .execute(&mut *tx)
+        .await?;
+        if created.rows_affected() == 0 {
+            return Err(OperationError::Conflict);
+        }
+        crate::common::audit::record(&mut *tx, &actor, &role, "create_role", "created").await?;
+        tx.commit().await?;
+        Ok(())
     }
-    if !allowed(&mut *tx, hash, "/acl/acl1001/roles", Crud::Create).await? {
-        return Ok(CreateRole::Denied);
+
+    async fn rename(&self, hash: &str, from: &str, name: &str) -> Result<(), OperationError> {
+        let (mut tx, actor) = self.authorized(hash, Crud::Update).await?;
+        let role: String = sqlx::query_scalar("SELECT id FROM uac_role WHERE role_name=$1")
+            .bind(from)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(OperationError::NotFound)?;
+        if role == "analytics-admin" {
+            return Err(OperationError::Denied);
+        }
+        let duplicate: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM uac_role WHERE lower(role_name)=lower($1) AND id<>$2)",
+        )
+        .bind(name)
+        .bind(&role)
+        .fetch_one(&mut *tx)
+        .await?;
+        if duplicate {
+            return Err(OperationError::Conflict);
+        }
+        // 名稱仍是讀到的值才更新；同時改名或撞名由條件與唯一索引判定。
+        let renamed = sqlx::query(
+            "UPDATE uac_role SET role_name=$1,updated_at=now() WHERE id=$2 AND role_name=$3",
+        )
+        .bind(name)
+        .bind(&role)
+        .bind(from)
+        .execute(&mut *tx)
+        .await?;
+        if renamed.rows_affected() == 0 {
+            return Err(OperationError::NotFound);
+        }
+        crate::common::audit::record(&mut *tx, &actor, &role, "rename_role", "renamed").await?;
+        tx.commit().await?;
+        Ok(())
     }
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
-        return Ok(CreateRole::Invalid);
-    }
-    let role_id = uuid::Uuid::new_v4().to_string();
-    let result = sqlx::query(
-        "INSERT INTO uac_role(id,role_name,role_status,created_at,updated_at)
-         VALUES($1,$2,'active',now(),now()) ON CONFLICT DO NOTHING",
-    )
-    .bind(&role_id)
-    .bind(name)
-    .execute(&mut *tx)
-    .await?;
-    if result.rows_affected() == 0 {
-        return Ok(CreateRole::Duplicate);
-    }
-    crate::common::audit::record(&mut *tx, &actor, &role_id, "create_role", "created").await?;
-    tx.commit().await?;
-    Ok(CreateRole::Created)
 }
 
 #[cfg(all(test, feature = "postgres-integration"))]
@@ -193,7 +135,7 @@ mod tests {
         let hash = digest(&raw);
         sqlx::query("INSERT INTO uac_login_session(token_hash,user_id,credential_fingerprint,restricted,expires_at) VALUES($1,$2,$3,FALSE,floor(extract(epoch from now()))::bigint+1800)")
             .bind(&hash).bind(&id).bind(digest(&password)).execute(&pool).await.unwrap();
-        let rows = list(&pool, &hash).await.unwrap();
+        let rows = PgRoles(pool.clone()).list(&hash).await.unwrap();
         assert!(
             rows.iter()
                 .any(|(name, status, count)| name == "system_admin"
@@ -202,6 +144,6 @@ mod tests {
         );
         sqlx::query("DELETE FROM uac_role_acl WHERE role_id='analytics-admin' AND acl_id='analytics-roles-read'")
             .execute(&pool).await.unwrap();
-        assert!(list(&pool, &hash).await.unwrap().is_empty());
+        assert!(PgRoles(pool.clone()).list(&hash).await.unwrap().is_empty());
     }
 }

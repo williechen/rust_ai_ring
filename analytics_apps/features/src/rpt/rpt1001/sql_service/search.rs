@@ -1,3 +1,4 @@
+//! 報表查詢條件的文字比對與日期形狀。
 /// 保留使用者輸入的字面文字，避免百分號、底線及反斜線擴大比對。
 pub(crate) fn pattern(input: &str) -> String {
     let text = input.trim();
@@ -10,6 +11,17 @@ pub(crate) fn pattern(input: &str) -> String {
             .replace('%', "\\%")
             .replace('_', "\\_")
     )
+}
+
+/// 僅允許日期的固定形狀；閏日及範圍仍由資料來源的日期型別驗證。
+pub(crate) fn date_shape(value: &str) -> bool {
+    let b = value.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && (0..10)
+            .filter(|i| ![4, 7].contains(i))
+            .all(|i| b[i].is_ascii_digit())
 }
 
 #[cfg(all(test, feature = "postgres-integration"))]

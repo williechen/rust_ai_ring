@@ -224,7 +224,7 @@ pub(crate) async fn dashboard(
     };
     let pages = match state.permissions.pages(&raw).await {
         Ok(pages) => pages,
-        Err(status) => return status.into_response(),
+        Err(error) => return StatusCode::from(error).into_response(),
     };
     let can_export = match state
         .permissions
@@ -244,10 +244,10 @@ pub(crate) async fn dashboard(
         .map(|(code, _)| code.to_owned())
         .collect();
     let visible_events: Vec<String> = rows.iter().map(|row| row.event_type.clone()).collect();
-    let dictionary = match crate::rpt::rpt1001::sql_service::event_summary::dashboard_dictionary(
-        &state.pool,
+    let dictionary = match crate::rpt::rpt1001::api_service::implementation::read_dictionary(
+        &crate::rpt::rpt1001::sql_service::summary::PgSummary(state.pool.clone()),
         &visible_sources,
-        &visible_events,
+        &rows,
     )
     .await
     {
@@ -309,8 +309,8 @@ pub(crate) async fn source_kind_summary(
     if !crate::common::event_type::valid_event_type(&event_type) || event_type.contains('\0') {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let rows = crate::rpt::rpt1001::sql_service::event_summary::summary_for_source_and_type(
-        &state.pool,
+    let rows = crate::rpt::rpt1001::api_service::implementation::read(
+        &crate::rpt::rpt1001::sql_service::summary::PgSummary(state.pool.clone()),
         &source,
         &event_type,
     )

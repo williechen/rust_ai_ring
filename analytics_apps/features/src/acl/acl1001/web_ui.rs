@@ -1,5 +1,11 @@
+use super::api_dto::{PermissionDefinition, RoleGrantRow};
 use crate::common::web::navigation::{Navigation, NavigationPage};
 use leptos::prelude::*;
+
+/// 已授權頁面的導覽片段。
+pub(super) fn navigation(pages: Vec<NavigationPage>) -> String {
+    view! { <Navigation pages=pages /> }.to_html()
+}
 
 pub(super) fn roles(
     rows: Vec<(String, String, i64)>,
@@ -71,10 +77,7 @@ pub(super) fn roles(
 }
 
 /// 呈現權限定義搜尋表單、目前關鍵字及結果。
-pub(super) fn permission_catalog(
-    rows: Vec<super::sql_mapper::PermissionDefinition>,
-    keyword: &str,
-) -> String {
+pub(super) fn permission_catalog(rows: Vec<PermissionDefinition>, keyword: &str) -> String {
     let empty = rows.is_empty();
     view! {
         <main>
@@ -96,7 +99,7 @@ pub(super) fn permission_catalog(
     }.to_html()
 }
 
-pub(super) fn role_grants(role: String, rows: Vec<super::sql_mapper::RoleGrantRow>) -> String {
+pub(super) fn role_grants(role: String, rows: Vec<RoleGrantRow>) -> String {
     view! {
         <main>
             <h1>"角色授權明細"</h1>
@@ -134,5 +137,35 @@ mod catalog_search_tests {
         assert!(!html.contains("角色管理</td>"));
         let empty = super::permission_catalog(Vec::new(), "查詢");
         assert!(empty.contains("沒有符合的權限定義"));
+    }
+}
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::*;
+
+    #[test]
+    fn navigation_groups_pages_once_and_escapes_names() {
+        let page = NavigationPage {
+            category_id: "category".into(),
+            category_name: "<分類>".into(),
+            page_id: "page".into(),
+            page_name: "<頁面>".into(),
+            path: "/usr/usr1001/index".into(),
+        };
+        let html = navigation(vec![page.clone(), page]);
+        assert!(!html.contains("data-acl-action"));
+        assert_eq!(html.matches("data-acl-category=").count(), 1);
+        assert_eq!(html.matches("data-acl-page=").count(), 1);
+        assert!(html.contains("href=\"/usr/usr1001/index\""));
+        assert!(html.contains("&lt;分類&gt;"));
+        assert!(html.contains("&lt;頁面&gt;"));
+    }
+
+    #[test]
+    fn empty_grants_never_create_a_category_or_page() {
+        let html = navigation(Vec::new());
+        assert!(!html.contains("data-acl-category"));
+        assert!(!html.contains("data-acl-page"));
     }
 }

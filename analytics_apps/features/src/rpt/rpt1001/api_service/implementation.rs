@@ -1,28 +1,5 @@
 use super::super::sql_dto::SummaryRow;
-use super::super::sql_mapper::SummaryStore;
-
-/// 組織報表頁面的應用用例，不依賴 HTTP、HTML 或具體資料庫。
-#[derive(Debug, PartialEq, Eq)]
-pub struct PageWindow {
-    pub page: usize,
-    pub page_size: usize,
-    pub total_pages: usize,
-    pub offset: usize,
-}
-
-impl PageWindow {
-    pub fn from_count(total: usize, requested_page: usize, requested_size: usize) -> Self {
-        let page_size = requested_size.max(1);
-        let total_pages = total.saturating_sub(1) / page_size + 1;
-        let page = requested_page.clamp(1, total_pages);
-        Self {
-            page,
-            page_size,
-            total_pages,
-            offset: (page - 1) * page_size,
-        }
-    }
-}
+use super::super::sql_mapper::{EventDictionary, SummaryStore};
 
 /// 統計經授權的報表筆數，將負數及加總溢位回報為無效資料。
 pub(crate) fn checked_count_total(totals: impl IntoIterator<Item = i64>) -> Option<i64> {
@@ -43,6 +20,16 @@ pub(crate) async fn read_dashboard_summary<S: SummaryStore>(
 ) -> Result<Option<(Vec<SummaryRow>, i64)>, S::Error> {
     let rows = read(store, source, kind).await?;
     Ok(checked_count_total(rows.iter().map(|row| row.total)).map(|total| (rows, total)))
+}
+
+/// 讀取目前可見來源與本頁事件類型的顯示名稱。
+pub(crate) async fn read_dictionary<D: EventDictionary>(
+    store: &D,
+    visible_sources: &[String],
+    rows: &[SummaryRow],
+) -> Result<Vec<(String, String, String)>, D::Error> {
+    let events: Vec<String> = rows.iter().map(|row| row.event_type.clone()).collect();
+    store.names(visible_sources, &events).await
 }
 
 fn csv_cell(value: &str) -> String {
@@ -119,38 +106,6 @@ pub async fn read<S: SummaryStore>(
     kind: &str,
 ) -> Result<Vec<SummaryRow>, S::Error> {
     store.read(source, kind).await
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::rpt::rpt1001::api_service::implementation::*;
-    #[test]
-    fn empty_and_out_of_range_pages_clamp() {
-        assert_eq!(
-            PageWindow::from_count(0, 999, 25),
-            PageWindow {
-                page: 1,
-                page_size: 25,
-                total_pages: 1,
-                offset: 0
-            }
-        );
-        assert_eq!(
-            PageWindow::from_count(27, 999, 25),
-            PageWindow {
-                page: 2,
-                page_size: 25,
-                total_pages: 2,
-                offset: 25
-            }
-        );
-        assert_eq!(PageWindow::from_count(27, 0, 25).offset, 0);
-        assert_eq!(PageWindow::from_count(25, 2, 25).total_pages, 1);
-        assert_eq!(
-            PageWindow::from_count(usize::MAX, usize::MAX, 1).offset,
-            usize::MAX - 1
-        );
-    }
 }
 
 #[cfg(test)]

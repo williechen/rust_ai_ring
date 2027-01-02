@@ -61,3 +61,21 @@ pub(crate) async fn receive(
         EventWriteError::Unavailable => IngestError::Unavailable,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::IngestTokens;
+
+    #[test]
+    fn token_must_match_the_claimed_source() {
+        let tokens = IngestTokens {
+            chat: "chat-secret".into(),
+            pet: "pet-secret".into(),
+        };
+        assert!(tokens.authorized("web_chat", "Bearer chat-secret"));
+        assert!(tokens.authorized("desktop_pet", "Bearer pet-secret"));
+        assert!(!tokens.authorized("desktop_pet", "Bearer chat-secret"));
+        assert!(!tokens.authorized("web_chat", "Bearer "));
+        assert!(!tokens.authorized("web_chat", "chat-secret"));
+    }
+}
