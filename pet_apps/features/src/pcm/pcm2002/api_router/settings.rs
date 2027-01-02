@@ -56,7 +56,6 @@ pub async fn save_pet_settings_checked(
 ) -> Result<SettingsSaved, String> {
     crate::common::window_label::life_window_label(&id)?;
     let _guard = crate::common::lifecycle::lifecycle_guard().await;
-    crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
     crate::pcm::pcm2002::api_service::implementation::save_checked_and_notify(
         &crate::pcm::pcm2002::sql_service::settings::SqlitePetSettings(pool.inner().clone()),
         &WindowNotification(&app),

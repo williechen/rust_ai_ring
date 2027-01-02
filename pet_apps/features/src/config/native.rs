@@ -34,8 +34,7 @@ pub fn application(db: sqlx::SqlitePool) {
 
             // 原生生活窗關閉與明確回籠指令使用相同交易。
             // 控制台視窗則維持關閉時隱藏的獨立行為。
-            if let Some(id) =
-                 crate::common::window_label::pet_id_from_window_label(window.label())
+            if let Some(id) = crate::common::window_label::pet_id_from_window_label(window.label())
             {
                 match event {
                     tauri::WindowEvent::CloseRequested { api, .. } => {
@@ -98,7 +97,7 @@ pub fn application(db: sqlx::SqlitePool) {
                 .inner()
                 .clone();
             tauri::async_runtime::spawn(async move {
-                 let _operation = crate::common::lifecycle::lifecycle_guard().await;
+                let _operation = crate::common::lifecycle::lifecycle_guard().await;
                 match store.prepare_idle_startup().await {
                     Ok(pets) => {
                         let restore_store = store.clone();
@@ -114,7 +113,7 @@ pub fn application(db: sqlx::SqlitePool) {
                                      crate::pml::pml2001::api_service::life_window::restore_life_window(
                                         &store,
                                         &pet.id,
-                                         || roam::Desktop(handle.clone()).open(&pet),
+                                        || roam::Desktop(handle.clone()).open(&pet),
                                     )
                                     .await
                                 }

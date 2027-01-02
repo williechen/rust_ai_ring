@@ -20,7 +20,6 @@ impl RuntimeWindow {
     }
 }
 
-#[derive(Default)]
 pub(crate) struct Runtime {
     pub(crate) machines: Mutex<HashMap<String, RuntimeWindow>>,
     /// 生活窗移除時停止該寵物的背景活動，由組裝入口注入。

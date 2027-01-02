@@ -27,7 +27,6 @@ impl AccessError {
     }
 }
 
-
 /// 由 MBR2002 判定會員是否須先完成首次密碼修改。
 #[async_trait]
 pub trait PasswordStatus: Send + Sync {

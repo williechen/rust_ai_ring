@@ -37,10 +37,17 @@ pub async fn ws_handler(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    if let Err(status) = authorize_socket(&state, &access, &pool, &headers, &room_id).await {
-        return status.into_response();
-    }
-    ws.on_upgrade(move |socket| handle_socket(socket, state, access, room_id, pool, headers))
+    let member = match authorize_socket(&state, &access, &pool, &headers, &room_id).await {
+        Ok(member) => member,
+        Err(status) => return status.into_response(),
+    };
+    // 握手回應送出前先登記，前端收到連線成功後讀取的在線名單必定包含本人；
+    // 升級失敗時 presence 隨未執行的工作一起釋放。
+    let presence = state.room_hub.member_joined(room_id.clone(), member);
+    ws.on_upgrade(move |socket| async move {
+        let _presence = presence;
+        handle_socket(socket, state, access, room_id, pool, headers).await;
+    })
 }
 
 fn typing_event_for_room(
@@ -112,14 +119,13 @@ async fn handle_socket(
     pool: SqlitePool,
     headers: HeaderMap,
 ) {
-    let member = match authorize_socket(&state, &access, &pool, &headers, &room_id).await {
-        Ok(member) => member,
-        Err(_) => {
-            let _ = socket.send(Message::Close(None)).await;
-            return;
-        }
-    };
-    let _presence = state.room_hub.member_joined(room_id.clone(), member);
+    if authorize_socket(&state, &access, &pool, &headers, &room_id)
+        .await
+        .is_err()
+    {
+        let _ = socket.send(Message::Close(None)).await;
+        return;
+    }
     let (room_sender, mut room_events) = state.room_hub.subscribe(room_id.clone());
     let mut recheck = tokio::time::interval(Duration::from_secs(1));
     recheck.set_missed_tick_behavior(MissedTickBehavior::Delay);

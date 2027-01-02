@@ -9,7 +9,7 @@ pub(crate) async fn read_and_record(
         r#"SELECT id
             ,name
             ,species
-        FROM pet_profile`
+        FROM pet_profile
         WHERE id=?1
             AND owner_id='local-owner'"#,
     )

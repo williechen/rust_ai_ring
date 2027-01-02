@@ -29,7 +29,9 @@ use axum::response::Response;
 #[cfg(not(target_arch = "wasm32"))]
 use axum::routing::get;
 
-pub(crate) async fn health() -> StatusCode {
+/// 回報服務已可接受請求。
+#[cfg(not(target_arch = "wasm32"))]
+async fn health() -> StatusCode {
     StatusCode::OK
 }
 

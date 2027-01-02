@@ -647,14 +647,19 @@ body:has(.chat-layout) > .site-header {
 }
 .conversation-heading {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 4px 10px;
     padding-bottom: 6px;
     flex: 0 0 auto;
 }
 .conversation-heading > div {
     min-width: 0;
+}
+/* 房名保留可讀寬度；剩餘空間不足時，操作列整列換到下一行。 */
+.conversation-heading > div:first-child {
+    flex: 1 1 120px;
 }
 .conversation-heading h2 {
     margin: 0;
@@ -924,9 +929,10 @@ body:has(.chat-layout) > .site-header {
 }
 .conversation-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
 }
 .call-action {
     margin: 0;
@@ -965,9 +971,6 @@ body:has(.chat-layout) > .site-header {
     }
     .room-members h2 {
         display: none;
-    }
-    .conversation-heading > div {
-        flex: 1 1 auto;
     }
     .conversation-heading h2 {
         font-size: 0.9375rem;

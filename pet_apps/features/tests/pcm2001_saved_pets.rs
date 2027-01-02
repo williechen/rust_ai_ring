@@ -1,4 +1,4 @@
-+use pet_features::config::stores::pet_store;
+use pet_features::config::stores::pet_store;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::sqlite::SqlitePoolOptions;
 #[tokio::test]
@@ -14,7 +14,7 @@ async fn control_list_survives_pool_reopen() {
         .await
         .unwrap();
     sqlx::migrate!("./migrations").run(&pool).await.unwrap();
-     let store = pet_store(pool.clone());
+    let store = pet_store(pool.clone());
     assert!(store.list().await.unwrap().is_empty());
     store.create(" 小橘 ").await.unwrap();
     let before = store.list().await.unwrap();

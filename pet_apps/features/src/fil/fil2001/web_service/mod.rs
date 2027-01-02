@@ -1,2 +1,2 @@
+pub(crate) mod bridge;
 pub mod browser;
-pub mod generation;

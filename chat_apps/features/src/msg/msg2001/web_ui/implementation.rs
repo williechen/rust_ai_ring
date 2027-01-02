@@ -53,7 +53,7 @@ pub(crate) fn ReconnectControl(
 }
 
 #[component]
-pub(crate) fn ChatPage(room_id: String) -> impl IntoView {
+pub(crate) fn ChatPage(room_id: String, connected: RwSignal<bool>) -> impl IntoView {
     let (draft, set_draft) = signal(String::new());
     let message_area = NodeRef::<leptos::html::Div>::new();
     let composer = NodeRef::<leptos::html::Textarea>::new();
@@ -153,7 +153,6 @@ pub(crate) fn ChatPage(room_id: String) -> impl IntoView {
 
     let reconnect_failed = RwSignal::new(false);
     let reconnect_busy = RwSignal::new(false);
-    let connected = RwSignal::new(false);
     #[cfg(target_arch = "wasm32")]
     let (socket, reconnect) = {
         let socket =
@@ -338,8 +337,9 @@ pub(crate) fn ChatPage(room_id: String) -> impl IntoView {
     }
 }
 
+/// 顯示房間在線人員；`connected` 改變時立即重讀，不等下一次輪詢。
 #[component]
-pub(crate) fn MemberList(room_id: String) -> impl IntoView {
+pub(crate) fn MemberList(room_id: String, connected: RwSignal<bool>) -> impl IntoView {
     let failed = RwSignal::new(false);
     let retry = RwSignal::new(0u64);
     let rows = RwSignal::new(Vec::<String>::new());
@@ -347,65 +347,41 @@ pub(crate) fn MemberList(room_id: String) -> impl IntoView {
     let status = RwSignal::new("正在讀取在線人員…".to_owned());
 
     #[cfg(target_arch = "wasm32")]
-    {
-        let alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let poll_alive = alive.clone();
-        let request = Rc::new(move || {
-            if !poll_alive.load(std::sync::atomic::Ordering::Relaxed) || loading.get_untracked() {
-                return;
-            }
-            loading.set(true);
-            let alive = poll_alive.clone();
-            let room_id = room_id.clone();
-            wasm_bindgen_futures::spawn_local(async move {
-                let result =
-                    crate::msg::msg2001::web_service::room_http::room_members(&room_id).await;
-                if !alive.load(std::sync::atomic::Ordering::Relaxed) {
-                    return;
-                }
-                match result {
-                    Ok(next) => {
-                        failed.set(false);
-                        status.set(
-                            if next.is_empty() {
-                                "目前無在線人員"
-                            } else {
-                                "目前在線"
-                            }
-                            .into(),
-                        );
-                        if rows.get_untracked() != next {
-                            rows.set(next);
-                        }
-                    }
-                    Err(error) => {
-                        failed.set(true);
-                        rows.set(Vec::new());
-                        status.set(error);
-                    }
-                }
-                loading.set(false);
-            });
-        });
-        let repeat = request.clone();
-        Effect::new(move |_| {
+    crate::common::ui::polling::poll(
+        loading,
+        move || {
             retry.get();
-            request();
-        });
-        let timer = leptos::leptos_dom::helpers::set_interval_with_handle(
-            move || repeat(),
-            std::time::Duration::from_secs(5),
-        )
-        .ok();
-        on_cleanup(move || {
-            if let Some(timer) = timer {
-                timer.clear();
+            connected.get();
+        },
+        move || {
+            let room_id = room_id.clone();
+            async move { crate::msg::msg2001::web_service::room_http::room_members(&room_id).await }
+        },
+        move |result| match result {
+            Ok(next) => {
+                failed.set(false);
+                status.set(
+                    if next.is_empty() {
+                        "目前無在線人員"
+                    } else {
+                        "目前在線"
+                    }
+                    .into(),
+                );
+                if rows.get_untracked() != next {
+                    rows.set(next);
+                }
             }
-        });
-        on_cleanup(move || alive.store(false, std::sync::atomic::Ordering::Relaxed));
-    }
+            Err(error) => {
+                failed.set(true);
+                rows.set(Vec::new());
+                status.set(error);
+            }
+        },
+    );
+
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = (loading, room_id);
+    let _ = (loading, room_id, connected);
     view! {
         <section class="room-members"
             aria-label="在線人員">

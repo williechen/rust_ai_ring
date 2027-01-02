@@ -162,6 +162,8 @@ async fn local_activity_status_returns_current_dictionary_labels_and_preserves_o
         .await
         .unwrap();
     let status = pet_features::pml::pml2001::sql_service::activity::status(&pool, "a")
+        .await
+        .unwrap();
     let json = serde_json::to_value(status).unwrap();
     assert_eq!(json["walk_label"], "花園散步");
     assert_eq!(json["sit_label"], "坐下");

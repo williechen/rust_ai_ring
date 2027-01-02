@@ -556,7 +556,7 @@ fn App() -> impl IntoView {
                         let proposed = new_pet_name.get_untracked();
                         let edit = new_pet_edit.get_untracked();
                         spawn_local(async move {
-                                match crate::pcm::pcm2001::api_service::implementation::create_caged(&crate::pcm::pcm2001::web_service::bridge::CreationBridge, proposed).await {
+                            match crate::pcm::pcm2001::api_service::implementation::create_caged(&crate::pcm::pcm2001::web_service::bridge::CreationBridge, proposed).await {
                                 Ok(result) => {
                                     let created = result.pet;
                                     let (rows, refreshed) = match result.listing {
@@ -628,7 +628,7 @@ fn App() -> impl IntoView {
                                     set_pets_busy.set(true);
                                     set_new_pet_feedback.set("正在重新載入清單…".into());
                                     spawn_local(async move {
-                                         match crate::pcm::pcm2001::web_service::bridge::list_pets().await {
+                                        match crate::pcm::pcm2001::web_service::bridge::list_pets().await {
                                             Ok(rows) => {
                                                 // 只在已提交的新清單中確認管理對象是否仍存在。
                                                 let removed = crate::pcm::pcm2001::web_service::selection::reconcile_management_pet(&rows, management_pet_id, set_management_pet_id);
@@ -697,7 +697,7 @@ fn App() -> impl IntoView {
                                     let Some(pet)=deleting.get_untracked() else{return;};
                                     set_pets_busy.set(true);
                                     spawn_local(async move {
-                                         match crate::pcm::pcm2001::web_service::bridge::delete_pet(&pet.id,&pet.name).await {
+                                        match crate::pcm::pcm2001::web_service::bridge::delete_pet(&pet.id,&pet.name).await {
                                             Ok(())=>{
                                                 set_saved_pets.update(|rows|rows.retain(|row|row.id!=pet.id));
                                                 let rows=saved_pets.get_untracked();

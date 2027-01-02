@@ -13,7 +13,6 @@ pub(crate) fn routes(
     access: crate::common::member_access::MemberAccessState,
 ) -> axum::Router {
     use axum::routing::post;
-    let create_state = crate::config::composition::room_create_http_state(db.clone());
     let owned = api_router::owned_rooms::routes(db, access.identity, access.password);
     axum::Router::new()
         .route(

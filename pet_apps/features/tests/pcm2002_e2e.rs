@@ -24,6 +24,10 @@ async fn pcm2002_e2e_001_selected_pet_idle_appearance_survives_restart(pool: sql
             &[
                 ("PET_DATABASE_URL", database.clone()),
                 ("PET_AUTHORIZED_ROOT", root.to_string_lossy().into_owned()),
+                (
+                    "XDG_DATA_HOME",
+                    root.join("app-data").to_string_lossy().into_owned(),
+                ),
                 ("RING_TEST_CLOCK", "1".into()),
                 ("WEBKIT_DISABLE_DMABUF_RENDERER", "1".into()),
                 ("WEBKIT_DISABLE_COMPOSITING_MODE", "1".into()),

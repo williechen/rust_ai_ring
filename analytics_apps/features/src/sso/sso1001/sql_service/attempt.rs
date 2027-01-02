@@ -4,6 +4,8 @@ use shared::login_wait::remaining;
 use sqlx::PgPool;
 use sqlx::Postgres;
 
+/// 一次登入讀到的帳號與等待狀態。驗證密碼期間不占用資料列或交易，
+/// 寫入時才核對狀態仍與讀取時相同；不同表示其他登入已先更新。
 pub struct LoginAttempt {
     pool: PgPool,
     user_id: String,
@@ -34,7 +36,6 @@ impl LoginAttempt {
         .fetch_all(pool)
         .await
         .map_err(|_| "無法讀取帳號")?;
-
         let mut rows = rows.into_iter();
         let (Some((user_id, password_hash, initial, status, failures, delay, until)), None) =
             (rows.next(), rows.next())
@@ -44,7 +45,6 @@ impl LoginAttempt {
         if status != "active" {
             return Ok(None);
         }
-
         Ok(Some(Self {
             pool: pool.clone(),
             user_id,

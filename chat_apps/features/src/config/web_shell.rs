@@ -167,47 +167,51 @@ fn RoomPage() -> impl IntoView {
         let room_id = params.read().get("room_id");
 
         match room_id {
-            Some(room_id) => view! {
-                <div class="chat-layout">
-                    <aside class="room-sidebar"
-                        data-expanded=move || sidebar_open.get().to_string()>
-                        <button class="sidebar-toggle"
-                            type="button"
-                            aria-expanded=move || sidebar_open.get().to_string()
-                            aria-controls="popular-room-panel"
-                            on:click=move |_| sidebar_open.update(|open| *open = !*open)>
-                                "熱門聊天室"
-                        </button>
-                        <div class="sidebar-content"
-                            id="popular-room-panel">
-                            <RoomList />
-                        </div>
-                    </aside>
-                    <ChatPage room_id=room_id.clone() />
-                    <aside class="member-sidebar"
-                        data-expanded=move || members_open.get().to_string()>
-                        <button class="sidebar-toggle"
-                            type="button"
-                            aria-expanded=move || members_open.get().to_string()
-                            aria-controls="room-member-panel"
-                            on:click=move |_| members_open.update(|open| *open = !*open)>
-                                "在線人員"
-                        </button>
-                        <div class="member-content"
-                            id="room-member-panel">
-                            <MemberList room_id />
-                        </div>
-                    </aside>
-                </div>
+            Some(room_id) => {
+                let connected = RwSignal::new(false);
+                view! {
+                    <div class="chat-layout">
+                        <aside class="room-sidebar"
+                            data-expanded=move || sidebar_open.get().to_string()>
+                            <button class="sidebar-toggle"
+                                type="button"
+                                aria-expanded=move || sidebar_open.get().to_string()
+                                aria-controls="popular-room-panel"
+                                on:click=move |_| sidebar_open.update(|open| *open = !*open)>
+                                    "熱門聊天室"
+                            </button>
+                            <div class="sidebar-content"
+                                id="popular-room-panel">
+                                <RoomList connected />
+                            </div>
+                        </aside>
+                        <ChatPage room_id=room_id.clone() connected />
+                        <aside class="member-sidebar"
+                            data-expanded=move || members_open.get().to_string()>
+                            <button class="sidebar-toggle"
+                                type="button"
+                                aria-expanded=move || members_open.get().to_string()
+                                aria-controls="room-member-panel"
+                                on:click=move |_| members_open.update(|open| *open = !*open)>
+                                    "在線人員"
+                            </button>
+                            <div class="member-content"
+                                id="room-member-panel">
+                                <MemberList room_id connected />
+                            </div>
+                        </aside>
+                    </div>
+                }
+                .into_any()
             }
-            .into_any(),
             None => view! { <p>"Invalid Room Id"</p> }.into_any(),
         }
     }
 }
 
+/// 顯示熱門聊天室與在線人數；`connected` 改變時立即重讀，不等下一次輪詢。
 #[component]
-pub(crate) fn RoomList() -> impl IntoView {
+pub(crate) fn RoomList(connected: RwSignal<bool>) -> impl IntoView {
     let params = use_params_map();
     let rows = RwSignal::new(Vec::<
         crate::rdi::rdi2001::web_service::list_state::PopularRoomItem,
@@ -216,57 +220,31 @@ pub(crate) fn RoomList() -> impl IntoView {
     let status = RwSignal::new("正在讀取熱門聊天室…".to_owned());
 
     #[cfg(target_arch = "wasm32")]
-    {
-        let alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let poll_alive = alive.clone();
-        let request = Rc::new(move || {
-            if !poll_alive.load(std::sync::atomic::Ordering::Relaxed) || loading.get_untracked() {
-                return;
-            }
-            loading.set(true);
-            let alive = poll_alive.clone();
-            wasm_bindgen_futures::spawn_local(async move {
-                let result = crate::rdi::rdi2001::web_service::http::popular_rooms().await;
-                if !alive.load(std::sync::atomic::Ordering::Relaxed) {
-                    return;
-                }
-                match result {
-                    Ok(next) => {
-                        status.set(
-                            if next.is_empty() {
-                                "目前沒有公開聊天室"
-                            } else {
-                                "依目前在線人數排序，最多100間"
-                            }
-                            .into(),
-                        );
-                        if rows.get_untracked() != next {
-                            rows.set(next);
-                        }
+    crate::common::ui::polling::poll(
+        loading,
+        move || {
+            connected.get();
+        },
+        crate::rdi::rdi2001::web_service::http::popular_rooms,
+        move |result| match result {
+            Ok(next) => {
+                status.set(
+                    if next.is_empty() {
+                        "目前沒有公開聊天室"
+                    } else {
+                        "依目前在線人數排序，最多100間"
                     }
-                    Err(_) => status.set("暫時無法更新，將自動重試".into()),
+                    .into(),
+                );
+                if rows.get_untracked() != next {
+                    rows.set(next);
                 }
-                loading.set(false);
-            });
-        });
-        Effect::new(move |_| {
-            request();
-            let repeat = request.clone();
-            let timer = leptos::leptos_dom::helpers::set_interval_with_handle(
-                move || repeat(),
-                std::time::Duration::from_secs(5),
-            )
-            .ok();
-            on_cleanup(move || {
-                if let Some(timer) = timer {
-                    timer.clear();
-                }
-            });
-        });
-        on_cleanup(move || alive.store(false, std::sync::atomic::Ordering::Relaxed));
-    }
+            }
+            Err(_) => status.set("暫時無法更新，將自動重試".into()),
+        },
+    );
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = loading;
+    let _ = (loading, connected);
 
     view! {
         <section class="popular-rooms"
@@ -305,7 +283,7 @@ mod layout_tests {
     fn room_page_has_real_room_identity_and_multiline_composer() {
         let owner = Owner::new();
         let html =
-            owner.with(|| view! { <ChatPage room_id="room-fixture".to_owned() /> }.to_html());
+ owner.with(|| view! { <ChatPage room_id="room-fixture".to_owned() connected=RwSignal::new(false) /> }.to_html());
         assert!(html.contains("room-fixture"));
         assert!(html.contains("<textarea"));
         assert!(html.contains("尚未連線"));
@@ -342,7 +320,7 @@ mod history_disclosure_tests {
     #[test]
     fn room_discloses_loading_without_claiming_empty_messages() {
         let owner = Owner::new();
-        let html = owner.with(|| view! { <ChatPage room_id="day32-room".to_owned() /> }.to_html());
+        let html = owner.with(|| view! { <ChatPage room_id="day32-room".to_owned() connected=RwSignal::new(false) /> }.to_html());
         assert!(html.contains("day32-room"));
         assert!(html.contains("正在載入歷史訊息"));
         assert!(html.contains("重新載入歷史"));
@@ -434,7 +412,8 @@ mod tests {
     fn room_has_latest_messages_control() {
         let owner = Owner::new();
         owner.with(|| {
-            let html = view! {<ChatPage room_id="r".to_string()/>}.to_html();
+            let html = view! {<ChatPage room_id="r".to_string() connected=RwSignal::new(false)/>}
+                .to_html();
             assert!(html.contains("最新訊息"));
             assert!(html.contains("跳至最新訊息"));
         });
