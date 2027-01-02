@@ -1,3 +1,6 @@
+//! SAM2001 原生選單的控制台識別規則。
+
+/// 從 `pet:{uuid}:open_control` 取得寵物 ID；其他格式不接受。
 pub(crate) fn control_menu_pet_id(menu_id: &str) -> Option<String> {
     let id = menu_id
         .strip_prefix("pet:")?
@@ -7,7 +10,7 @@ pub(crate) fn control_menu_pet_id(menu_id: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use crate::scm::scm2001::api_service::menu_scope::*;
+    use super::*;
 
     #[test]
     fn native_control_menu_accepts_only_scoped_uuid() {

@@ -1,7 +1,8 @@
 //! SSO1002 管理端本人密碼與 Email 修改的 HTTP 入口。
-use crate::common::access::{renewed, session};
+use crate::common::access::{OperationError, renewed, session};
 use crate::config::authentication::auth::ORIGIN;
 use crate::config::state::AppState;
+use crate::sso::sso1002::sql_service::PgOwnPassword;
 use argon2::Argon2;
 use argon2::PasswordHash;
 use argon2::PasswordHasher;
@@ -84,48 +85,17 @@ pub(crate) async fn change_password(
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
-    let mut tx = state
-        .pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    // 重驗本次有效 Session，不能靠前端或先前 GET 的結果授權。
-    let row: Option<(String, String, String)> = sqlx::query_as(
-        r#"SELECT u.id
-            ,u.user_pd
-            ,s.credential_fingerprint
-        FROM uac_user u
-        JOIN uac_login_session s
-            ON s.user_id=u.id
-        WHERE s.token_hash=$1
-            AND s.expires_at>floor(extract(epoch from now()))::bigint
-            AND u.user_status='active'"#,
-    )
-    .bind(digest(&raw))
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let (id, current, fingerprint) = row.ok_or(StatusCode::UNAUTHORIZED)?;
-    if digest(&current) != fingerprint {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-
-    let permit: bool = state
-        .permissions
-        .allowed_in(
-            &mut tx,
-            &digest(&raw),
-            "/sso/sso1002/index",
-            crate::common::access::Crud::Update,
-        )
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    if !permit {
-        return Err(StatusCode::FORBIDDEN);
-    }
-
+    let store = PgOwnPassword {
+        pool: state.pool.clone(),
+        sessions: state.sessions.clone(),
+        permissions: state.permissions.clone(),
+    };
+    let token = digest(&raw);
     // 計算雜湊期間不占用交易；寫入時再核對權限與原密碼未變。
-    drop(tx);
+    let (id, current) = store
+        .current(&token)
+        .await
+        .map_err(OperationError::http_status)?;
     let verified = current.clone();
     let encoded = tokio::task::spawn_blocking(move || {
         let parsed = PasswordHash::new(&verified).map_err(|_| StatusCode::UNAUTHORIZED)?;
@@ -139,52 +109,10 @@ pub(crate) async fn change_password(
     })
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)??;
-    let mut tx = state
-        .pool
-        .begin()
+    store
+        .change(&token, &id, &current, &encoded, &email)
         .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let changed = sqlx::query(
-        r#"UPDATE uac_user u
-            SET user_pd=$1
-                ,user_email=$2
-                ,is_init_pd=FALSE
-                ,updated_at=now()
-        WHERE u.id=$3
-            AND u.user_pd=$4
-            AND u.user_status='active'
-            AND EXISTS(
-                SELECT 1
-                FROM uac_login_session s
-                WHERE s.user_id=u.id
-                    AND s.token_hash=$5
-                    AND s.expires_at>floor(extract(epoch from now()))::bigint
-            )"#,
-    )
-    .bind(encoded)
-    .bind(email)
-    .bind(&id)
-    .bind(&current)
-    .bind(digest(&raw))
-    .execute(&mut *tx)
-    .await
-    .map_err(|e| match e {
-        sqlx::Error::Database(ref d) if d.is_unique_violation() => StatusCode::CONFLICT,
-        _ => StatusCode::SERVICE_UNAVAILABLE,
-    })?;
-    if changed.rows_affected() == 0 {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    let permit = state
-        .permissions
-        .allowed_in(
-            &mut tx,
-            &digest(&raw),
-            "/sso/sso1002/index",
-            crate::common::access::Crud::Update,
-        )
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        .map_err(OperationError::http_status)?;
     if !permit {
         return Err(StatusCode::FORBIDDEN);
     }

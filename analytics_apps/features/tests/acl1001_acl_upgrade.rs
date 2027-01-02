@@ -1,6 +1,6 @@
 #![cfg(feature = "postgres-integration")]
 mod support;
-use analytics_features::sso::sso1001::api_router::bootstrap;
+use analytics_features::sso::sso1001::api_service::bootstrap;
 use axum::http::StatusCode;
 use axum::http::header;
 use sha2::Digest;

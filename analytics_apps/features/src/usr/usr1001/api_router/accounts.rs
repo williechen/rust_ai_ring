@@ -1,7 +1,11 @@
+use crate::common::access::OperationError;
 use crate::common::access::renewed;
 use crate::common::access::session;
 use crate::common::web::management::ManagementShell;
 use crate::config::state::AppState;
+use crate::usr::usr1001::api_service::implementation::{Actor, SourceChanges, SourceChoice};
+use crate::usr::usr1001::sql_service::access::PgViewerAccess;
+use crate::usr::usr1001::sql_service::accounts::NewViewerAccount;
 
 use argon2::Argon2;
 use argon2::PasswordHasher;
@@ -97,7 +101,7 @@ pub(crate) async fn page(
     let viewers: Vec<(String, String, String, String)> = if can_delete || can_update || can_read {
         crate::usr::usr1001::sql_service::directory::active_viewers(&state.pool, &search)
             .await
-            .map_err(db_error)?
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
     } else {
         Vec::new()
     };
@@ -257,7 +261,15 @@ pub(crate) struct DisableViewer {
     csrf: String,
 }
 
-/// 在同一個 PostgreSQL 交易停用帳號並撤銷工作階段；操作前重驗刪除權限。
+/// 組裝檢視者帳號儲存；寫入前由儲存層在同一交易重驗權限。
+fn viewer_accounts(state: &AppState) -> PgViewerAccess {
+    PgViewerAccess {
+        pool: state.pool.clone(),
+        permissions: state.permissions.clone(),
+    }
+}
+
+/// 停用檢視者並撤銷其工作階段。
 pub(crate) async fn disable(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -272,84 +284,16 @@ pub(crate) async fn disable(
     {
         return Err(StatusCode::FORBIDDEN);
     }
-    let mut tx = state.pool.begin().await.map_err(db_error)?;
-    let authorized: Option<(String, String)> = sqlx::query_as(
-        r#"SELECT u.user_pd
-            ,s.credential_fingerprint 
-        FROM uac_user u
-        JOIN uac_login_session s 
-            ON s.user_id=u.id
-        WHERE u.id=$1 
-            AND s.token_hash=$2 
-            AND s.expires_at>floor(extract(epoch from now()))::bigint
-            AND s.restricted=FALSE 
-            AND u.user_status='active' 
-            AND u.is_init_pd=FALSE"#,
-    )
-    .bind(&actor)
-    .bind(digest(&raw))
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(db_error)?;
-    let (credential, fingerprint) = authorized.ok_or(StatusCode::FORBIDDEN)?;
-    if digest(&credential) != fingerprint {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    let allowed: bool = state
-        .permissions
-        .allowed_in(
-            &mut tx,
-            &digest(&raw),
-            "/usr/usr1001/index",
-            crate::common::access::Crud::Delete,
+    viewer_accounts(&state)
+        .disable(
+            &Actor {
+                id: actor,
+                token_hash: digest(&raw),
+            },
+            &id,
         )
         .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    if !allowed {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    let status: Option<String> = sqlx::query_scalar(
-        r#"SELECT u.user_status 
-        FROM uac_user u 
-        JOIN uac_user_role ur 
-            ON ur.user_id=u.id
-        WHERE u.id=$1 
-            AND ur.role_id='analytics-viewer' 
-            AND NOT EXISTS(
-                SELECT 1 
-                FROM uac_user_role ar 
-                WHERE ar.user_id=u.id 
-                    AND ar.role_id='analytics-admin')"#,
-    )
-    .bind(&id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(db_error)?;
-    match status.as_deref() {
-        None => return Err(StatusCode::NOT_FOUND),
-        Some("active") => (),
-        _ => return Err(StatusCode::CONFLICT),
-    }
-    // 條件寫入確保同時停用只有一次生效，不需先鎖定帳號列。
-    let disabled = sqlx::query(
-        "UPDATE uac_user SET user_status='disabled',updated_at=now() WHERE id=$1 AND user_status='active'",
-    )
-    .bind(&id)
-    .execute(&mut *tx)
-    .await
-    .map_err(db_error)?;
-    if disabled.rows_affected() == 0 {
-        return Err(StatusCode::CONFLICT);
-    }
-    sqlx::query("DELETE FROM uac_login_session WHERE user_id=$1")
-        .bind(&id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
-    crate::common::audit::record(&mut *tx, &actor, &id, "disable_viewer", "disabled")
-        .await
-        .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
+        .map_err(OperationError::http_status)?;
     Ok(renewed(
         &state,
         Redirect::to("/usr/usr1001/index?disabled=1"),
@@ -366,15 +310,6 @@ pub(crate) struct NewViewer {
     chat: Option<String>,
     pet: Option<String>,
     csrf: String,
-}
-
-fn db_error(e: sqlx::Error) -> StatusCode {
-    if let sqlx::Error::Database(d) = &e {
-        if d.is_unique_violation() {
-            return StatusCode::CONFLICT;
-        }
-    }
-    StatusCode::SERVICE_UNAVAILABLE
 }
 
 pub(crate) async fn create(
@@ -398,7 +333,7 @@ pub(crate) async fn create(
             status.as_str(),
         )
         .await
-        .map_err(db_error)?;
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     }
     result
 }
@@ -439,56 +374,22 @@ async fn create_inner(
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let id = uuid::Uuid::new_v4().to_string();
-    let mut tx = state.pool.begin().await.map_err(db_error)?;
-    // 寫入前在本交易重新核對身分、憑證及新增操作權限。
-    let authorized:Option<(String,String)>=sqlx::query_as(
-        "SELECT u.user_pd,s.credential_fingerprint FROM uac_user u JOIN uac_login_session s ON s.user_id=u.id
-         WHERE u.id=$1 AND s.token_hash=$2 AND s.expires_at>floor(extract(epoch from now()))::bigint
-          AND s.restricted=FALSE AND u.user_status='active' AND u.is_init_pd=FALSE")
-        .bind(actor).bind(digest(raw)).fetch_optional(&mut *tx).await.map_err(db_error)?;
-    let (credential, fingerprint) = authorized.ok_or(StatusCode::FORBIDDEN)?;
-    if digest(&credential) != fingerprint {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    let permitted: bool = state
-        .permissions
-        .allowed_in(
-            &mut tx,
-            &digest(raw),
-            "/usr/usr1001/index",
-            crate::common::access::Crud::Create,
+    viewer_accounts(state)
+        .create(
+            &Actor {
+                id: actor.to_owned(),
+                token_hash: digest(raw),
+            },
+            NewViewerAccount {
+                username,
+                password_hash: encoded,
+                email,
+                chat: form.chat.is_some(),
+                pet: form.pet.is_some(),
+            },
         )
         .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    if !permitted {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    sqlx::query("INSERT INTO uac_user(id,user_acnt,user_pd,user_email,user_name,user_status,is_init_pd,created_at,updated_at) VALUES($1,$2,$3,$4,$2,'active',TRUE,now(),now())")
-        .bind(&id).bind(username).bind(encoded).bind(email).execute(&mut *tx).await.map_err(db_error)?;
-    sqlx::query(
-        "INSERT INTO uac_user_role(user_id,role_id,created_at) VALUES($1,'analytics-viewer',now())",
-    )
-    .bind(&id)
-    .execute(&mut *tx)
-    .await
-    .map_err(db_error)?;
-    // 檢視者角色不含密碼更新權限，因此以個人授權提供必要的本人操作，
-    // 不藉此恢復已移除的角色權限。
-    sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) VALUES($1,'analytics-password-update','allow',now())")
-        .bind(&id).execute(&mut *tx).await.map_err(db_error)?;
-    for (enabled, acl) in [
-        (form.chat.is_some(), "analytics-chat"),
-        (form.pet.is_some(), "analytics-pet"),
-    ] {
-        if enabled {
-            sqlx::query("INSERT INTO uac_user_acl(user_id,acl_id,acl_filter,created_at) VALUES($1,$2,'allow',now())").bind(&id).bind(acl).execute(&mut *tx).await.map_err(db_error)?;
-        }
-    }
-    crate::common::audit::record(&mut *tx, actor, &id, "create_viewer", "created")
-        .await
-        .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
+        .map_err(OperationError::http_status)?;
     Ok(renewed(
         &state,
         Redirect::to("/usr/usr1001/index?created=1"),
@@ -510,11 +411,6 @@ pub(crate) async fn update_sources(
     headers: HeaderMap,
     Form(form): Form<SourceForm>,
 ) -> Result<Response, StatusCode> {
-    use crate::usr::usr1001::api_service::implementation::AccessError;
-    use crate::usr::usr1001::api_service::implementation::Actor;
-    use crate::usr::usr1001::api_service::implementation::SourceChanges;
-    use crate::usr::usr1001::api_service::implementation::SourceChoice;
-
     let (actor, raw, seconds) = account_manager(&state, &headers).await?;
     if headers.get(header::ORIGIN).and_then(|h| h.to_str().ok()) != Some("http://127.0.0.1:3100")
         || form.csrf != digest(&format!("update-sources:{raw}:{id}"))
@@ -522,15 +418,11 @@ pub(crate) async fn update_sources(
         return Err(StatusCode::FORBIDDEN);
     }
     let changes = SourceChanges {
-        chat: SourceChoice::parse(&form.chat).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?,
-        pet: SourceChoice::parse(&form.pet).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?,
-    };
-    let adapter = crate::usr::usr1001::sql_service::access::PgViewerAccess {
-        pool: state.pool.clone(),
-        permissions: state.permissions.clone(),
+        chat: SourceChoice::parse(&form.chat).map_err(OperationError::http_status)?,
+        pet: SourceChoice::parse(&form.pet).map_err(OperationError::http_status)?,
     };
     crate::usr::usr1001::api_service::implementation::update_sources(
-        &adapter,
+        &viewer_accounts(&state),
         &Actor {
             id: actor,
             token_hash: digest(&raw),
@@ -539,12 +431,7 @@ pub(crate) async fn update_sources(
         changes,
     )
     .await
-    .map_err(|e| match e {
-        AccessError::Invalid => StatusCode::UNPROCESSABLE_ENTITY,
-        AccessError::Denied => StatusCode::FORBIDDEN,
-        AccessError::NotFound => StatusCode::NOT_FOUND,
-        AccessError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-    })?;
+    .map_err(OperationError::http_status)?;
     Ok(renewed(
         &state,
         Redirect::to("/usr/usr1001/index?updated=1"),

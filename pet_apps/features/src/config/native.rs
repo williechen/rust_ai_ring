@@ -1,5 +1,3 @@
-use crate::pml::pml2001::api_service::implementation::StartupRestoreFailure;
-
 use ai_core::MockChatModel;
 
 use std::sync::Arc;
@@ -10,10 +8,10 @@ use crate::fil::fil2001::api_router::scan::{AuthorizedDuplicateScan, AuthorizedF
 use crate::pcm::pcm2001::api_router::commands::DeletedPetCleanup;
 use crate::pcm::pcm2003::api_router::chat::AiState;
 use crate::pml::pml2001::api_router::restore_reports::StartupRestoreFailures;
-use crate::pml::pml2001::api_service::life_window::{LifeDesktop, LifeDesktops};
-use crate::scm::scm2001::api_router::control_window::open_control_window;
+use crate::pml::pml2001::api_service::life_window::LifeDesktops;
+use crate::sam::sam2001::api_router::open_control_window;
+use crate::sam::sam2001::api_service::control_menu_pet_id;
 use crate::scm::scm2001::api_router::scan::ScanSources;
-use crate::scm::scm2001::api_service::menu_scope::control_menu_pet_id;
 
 pub fn application(db: sqlx::SqlitePool) {
     #[cfg(target_os = "linux")]
@@ -91,62 +89,11 @@ pub fn application(db: sqlx::SqlitePool) {
         .manage(crate::config::stores::activity_store(db.clone()))
         .manage(db)
         .setup(|app| {
-            let handle = app.handle().clone();
-            let store = app
-                .state::<crate::pml::pml2001::sql_service::store::ActivityStore>()
-                .inner()
-                .clone();
-            tauri::async_runtime::spawn(async move {
-                let _operation = crate::common::lifecycle::lifecycle_guard().await;
-                match store.prepare_idle_startup().await {
-                    Ok(pets) => {
-                        let restore_store = store.clone();
-                        let restore_handle = handle.clone();
-                        let report_handle = handle.clone();
-                        // 只抽離逐隻迴圈，保留每隻既有的活動快照／補償流程。
-                        crate::pml::pml2001::api_service::implementation::restore_each(
-                            pets,
-                            move |pet| {
-                                let store = restore_store.clone();
-                                let handle = restore_handle.clone();
-                                async move {
-                                     crate::pml::pml2001::api_service::life_window::restore_life_window(
-                                        &store,
-                                        &pet.id,
-                                        || roam::Desktop(handle.clone()).open(&pet),
-                                    )
-                                    .await
-                                }
-                            },
-                            move |pet, error| {
-                                let failure = StartupRestoreFailure {
-                                    id: pet.id.clone(),
-                                    name: pet.name,
-                                    reason: error,
-                                };
-                                // 先持久於此程序的查詢快照，再發事件以涵蓋 UI 尚未載入的情況。
-                                if let Err(e) = report_handle
-                                    .state::<StartupRestoreFailures>()
-                                    .record(failure.clone())
-                                {
-                                    eprintln!("保存寵物 {} 啟動失敗紀錄異常：{e}", failure.id);
-                                }
-                                if let Err(e) = report_handle
-                                    .emit("pet-startup-restore-failed", failure.clone())
-                                {
-                                    eprintln!("通知寵物 {} 啟動失敗異常：{e}", failure.id);
-                                }
-                                eprintln!("重啟恢復寵物 {} 失敗：{}", failure.id, failure.reason);
-                            },
-                        )
-                        .await;
-                    }
-                    Err(error) => {
-                        // DB 失敗時不可誤認沒有寵物，更不可將其標成回籠。
-                        eprintln!("重啟讀取出籠寵物失敗：{error}");
-                    }
-                }
-            });
+            tauri::async_runtime::spawn(
+                crate::pml::pml2001::api_router::restore_reports::restore_on_startup(
+                    app.handle().clone(),
+                ),
+            );
             /* 原生選單事件不依賴前端回呼；即使選單由 JavaScript 建立，
              * Linux 仍由原生事件派送寵物命令。
              */
@@ -164,14 +111,14 @@ pub fn application(db: sqlx::SqlitePool) {
                             Ok(saved) => {
                                 // 控制窗原有 Leptos 監聽此事件，選取成功才通知。
                                 if let Err(error) = handle.emit("pet-profile-changed", &saved) {
-                                    eprintln!("Day32 選取通知失敗：{error}");
+                                    eprintln!("選取通知失敗：{error}");
                                     return;
                                 }
                                 if let Err(error) = open_control_window(handle) {
-                                    eprintln!("Day32 無法開啟控制窗：{error}");
+                                     eprintln!("無法開啟控制窗：{error}");
                                 }
                             }
-                            Err(error) => eprintln!("Day32 選取寵物失敗：{error}"),
+                             Err(error) => eprintln!("選取寵物失敗：{error}"),
                         }
                     });
                     return;

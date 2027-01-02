@@ -121,9 +121,7 @@ pub(crate) async fn logout(
     if form.csrf != digest(&format!("logout:{raw}")) {
         return Err(StatusCode::FORBIDDEN);
     }
-    sqlx::query("DELETE FROM uac_login_session WHERE token_hash=$1")
-        .bind(digest(&raw))
-        .execute(&state.pool)
+    crate::sso::sso1001::sql_service::session::delete(&state.pool, &digest(&raw))
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok((

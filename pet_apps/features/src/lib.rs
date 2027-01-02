@@ -5,6 +5,7 @@ pub mod fil;
 pub mod pcm;
 pub mod pml;
 pub mod pwb;
+pub mod sam;
 pub mod scm;
 
 /// 在產品入口統一註冊 Pet Native IPC 命令；各功能保留自身 handler。
@@ -36,8 +37,8 @@ pub(crate) fn invoke_handler()
             crate::scm::scm2001::api_router::scan::run_cancellable_duplicate_scan,
             crate::scm::scm2001::api_router::scan::run_cancellable_file_scan,
             crate::scm::scm2001::api_router::scan::cancel_file_scan,
-            crate::scm::scm2001::api_router::control_window::open_control_window,
-            crate::scm::scm2001::api_router::control_window::quit_pet,
+            crate::sam::sam2001::api_router::open_control_window,
+            crate::sam::sam2001::api_router::quit_pet,
             crate::pcm::pcm2001::api_router::commands::create_pet,
             crate::pcm::pcm2001::api_router::commands::delete_pet,
             crate::pcm::pcm2001::api_router::commands::list_pets,

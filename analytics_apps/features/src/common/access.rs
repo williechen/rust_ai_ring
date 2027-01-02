@@ -46,6 +46,47 @@ impl Crud {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AccessUnavailable;
 
+/// 管理端變更操作的拒絕或失敗；由各功能的儲存層回傳，入口統一映射。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OperationError {
+    Invalid,
+    Unauthorized,
+    Denied,
+    NotFound,
+    Conflict,
+    Unavailable,
+}
+
+impl OperationError {
+    /// 對應的 HTTP 狀態；資料庫失敗一律為服務不可用。
+    pub(crate) fn http_status(self) -> StatusCode {
+        match self {
+            Self::Invalid => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Denied => StatusCode::FORBIDDEN,
+            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::Conflict => StatusCode::CONFLICT,
+            Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        }
+    }
+}
+
+impl From<sqlx::Error> for OperationError {
+    /// 唯一鍵衝突回報重複，其餘資料庫錯誤不外露細節。
+    fn from(error: sqlx::Error) -> Self {
+        match error {
+            sqlx::Error::Database(e) if e.is_unique_violation() => Self::Conflict,
+            _ => Self::Unavailable,
+        }
+    }
+}
+
+impl From<AccessUnavailable> for OperationError {
+    fn from(_: AccessUnavailable) -> Self {
+        Self::Unavailable
+    }
+}
+
 /// 已核實的管理端工作階段。
 pub struct AdminSession {
     /// 受限 Session 或尚待首次改密時為真，只能進入改密流程。

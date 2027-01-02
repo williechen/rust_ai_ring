@@ -1,3 +1,4 @@
+//! SAM2001 控制台功能區導覽。
 use leptos::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -124,16 +125,14 @@ pub(crate) fn ControlNavigation(
 
 #[cfg(test)]
 mod tests {
-    use crate::scm::scm2001::web_service::navigation::*;
+    use super::*;
 
     #[test]
     fn navigation_exposes_one_selected_tab_and_six_panels() {
         Owner::new().with(|| {
-            let page = RwSignal::new(
-                crate::scm::scm2001::web_service::navigation::ControlPage::Interaction,
-            );
+            let page = RwSignal::new(ControlPage::Interaction);
             let html = view! { <ControlNavigation page /> }.to_html();
-            for item in crate::scm::scm2001::web_service::navigation::ControlPage::ALL {
+            for item in ControlPage::ALL {
                 assert!(html.contains(&format!("aria-controls=\"{}\"", item.id())));
                 assert!(html.contains(item.label()));
             }

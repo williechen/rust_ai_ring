@@ -1,3 +1,4 @@
+use crate::common::access::OperationError;
 use std::future::Future;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -8,12 +9,12 @@ pub enum SourceChoice {
 }
 
 impl SourceChoice {
-    pub fn parse(value: &str) -> Result<Self, AccessError> {
+    pub fn parse(value: &str) -> Result<Self, OperationError> {
         match value {
             "inherit" => Ok(Self::Inherit),
             "allow" => Ok(Self::Allow),
             "deny" => Ok(Self::Deny),
-            _ => Err(AccessError::Invalid),
+            _ => Err(OperationError::Invalid),
         }
     }
     pub fn key(self) -> &'static str {
@@ -23,14 +24,6 @@ impl SourceChoice {
             Self::Deny => "deny",
         }
     }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum AccessError {
-    Invalid,
-    Denied,
-    NotFound,
-    Unavailable,
 }
 
 pub struct Actor {
@@ -49,7 +42,7 @@ pub trait ViewerAccessStore {
         actor: &Actor,
         target: &str,
         changes: SourceChanges,
-    ) -> impl Future<Output = Result<(), AccessError>> + Send;
+    ) -> impl Future<Output = Result<(), OperationError>> + Send;
 }
 
 pub async fn update_sources(
@@ -57,9 +50,9 @@ pub async fn update_sources(
     actor: &Actor,
     target: &str,
     changes: SourceChanges,
-) -> Result<(), AccessError> {
+) -> Result<(), OperationError> {
     if actor.id == target {
-        return Err(AccessError::Denied);
+        return Err(OperationError::Denied);
     }
     store.update(actor, target, changes).await
 }
@@ -73,7 +66,7 @@ mod tests {
         for v in ["inherit", "allow", "deny"] {
             assert_eq!(SourceChoice::parse(v).unwrap().key(), v);
         }
-        assert_eq!(SourceChoice::parse("admin"), Err(AccessError::Invalid));
+        assert_eq!(SourceChoice::parse("admin"), Err(OperationError::Invalid));
         assert_ne!(SourceChoice::Inherit, SourceChoice::Deny);
     }
 }

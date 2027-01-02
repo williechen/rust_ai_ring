@@ -257,6 +257,7 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
     assert_eq!(selected.lines().count(), 2);
     assert!(selected.contains(&format!(",\"{previous_day}\",1,\r\n")));
     assert!(!selected.contains(&expired_day));
+    assert_utc_date_matrix(&app, &pool, &cookie).await;
     let csrf = html
         .split("action=\"/sso/sso1001/rat/delete-session\"")
         .nth(1)
@@ -281,4 +282,97 @@ async fn authenticated_admin_exports_only_selected_source_csv(pool: sqlx::PgPool
         StatusCode::UNAUTHORIZED
     );
 }
-//3906
+
+/// 以正式授權報表及每日 CSV 交叉核對 UTC 邊界與未知日期。
+async fn assert_utc_date_matrix(app: &axum::Router, pool: &sqlx::PgPool, cookie: &str) {
+    const KIND: &str = "p0.date.matrix";
+    let csv_url = format!("/rpt/rpt1001/rat/export-daily-report/web_chat?event_type={KIND}");
+    let blank = get(app.clone(), &csv_url, Some(cookie)).await;
+    assert_eq!(blank.status(), StatusCode::OK);
+    assert_eq!(body_text(blank).await.lines().count(), 1, "零事件只有表頭");
+
+    let save = |source: &str, time: Option<&str>| {
+        sqlx::query("INSERT INTO product_events(source_app,event_id,schema_version,event_type,occurred_at) VALUES($1,$2,1,$3,$4::timestamptz)")
+            .bind(source.to_owned()).bind(uuid::Uuid::new_v4().to_string()).bind(KIND).bind(time.map(str::to_owned))
+            .execute(pool)
+    };
+    save("web_chat", None).await.unwrap();
+    save("desktop_pet", None).await.unwrap();
+    let unknown = get(app.clone(), &csv_url, Some(cookie)).await;
+    assert_eq!(unknown.status(), StatusCode::OK);
+    assert_eq!(
+        body_text(unknown).await.lines().skip(1).collect::<Vec<_>>(),
+        [format!("\"web_chat\",\"{KIND}\",\"UTC\",,,,,1")]
+    );
+
+    for time in [
+        "2026-11-10T23:59:59Z",
+        "2026-11-11T00:00:00Z",
+        "2026-11-12T00:00:00Z",
+    ] {
+        save("web_chat", Some(time)).await.unwrap();
+    }
+    save("desktop_pet", Some("2026-11-11T00:00:00Z"))
+        .await
+        .unwrap();
+    let cases = [
+        (
+            "",
+            "",
+            "2026-11-10",
+            "2026-11-13",
+            vec!["2026-11-10", "2026-11-11", "2026-11-12"],
+            "1",
+        ),
+        (
+            "2026-11-11",
+            "",
+            "2026-11-11",
+            "2026-11-13",
+            vec!["2026-11-11", "2026-11-12"],
+            "",
+        ),
+        (
+            "",
+            "2026-11-11",
+            "2026-11-10",
+            "2026-11-11",
+            vec!["2026-11-10"],
+            "",
+        ),
+        (
+            "2026-11-11",
+            "2026-11-12",
+            "2026-11-11",
+            "2026-11-12",
+            vec!["2026-11-11"],
+            "",
+        ),
+    ];
+    for (start, end, inclusive, exclusive, days, unknown) in cases {
+        let bounds = format!("&start={start}&end={end}");
+        let dashboard = format!("/rpt/rpt1001/index?source=web_chat&event_type={KIND}{bounds}");
+        let page = get(app.clone(), &dashboard, Some(cookie)).await;
+        assert_eq!(page.status(), StatusCode::OK);
+        let html = body_text(page).await.replace("&amp;", "&");
+        let export = format!("{csv_url}{bounds}");
+        assert!(
+            html.contains(&format!("href=\"{export}\"")),
+            "報表須提供同條件的每日匯出入口：{bounds}"
+        );
+        let response = get(app.clone(), &export, Some(cookie)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let csv = body_text(response).await;
+        let rows: Vec<_> = csv.lines().skip(1).collect();
+        let expected: Vec<_> = days
+            .iter()
+            .map(|day| {
+                format!(
+                    "\"web_chat\",\"{KIND}\",\"UTC\",\"{}\",\"{}\",\"{day}\",1,{unknown}",
+                    inclusive, exclusive
+                )
+            })
+            .collect();
+        assert_eq!(rows, expected, "UTC 每日資料與未知日期欄：{bounds}");
+    }
+}

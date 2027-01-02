@@ -1,5 +1,5 @@
 //! SAM1001 Session 閒置政策頁面與更新的 HTTP 入口。
-use crate::common::access::{renewed, session};
+use crate::common::access::{OperationError, renewed, session};
 use crate::config::authentication::auth::ORIGIN;
 use crate::config::state::AppState;
 use axum::Form;
@@ -67,54 +67,15 @@ pub(crate) async fn update_session_settings(
     if !state.sessions.valid_idle_seconds(form.idle_seconds) {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
-    let mut tx = state
-        .pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    // 寫設定前在同一交易重新核對 Session、帳號與權限。
-    let row: Option<(String, String, String, bool, bool)> = sqlx::query_as(
-        "SELECT u.id,u.user_pd,s.credential_fingerprint,s.restricted,u.is_init_pd
-         FROM uac_user u JOIN uac_login_session s ON s.user_id=u.id
-         WHERE s.token_hash=$1
-           AND s.expires_at>floor(extract(epoch from now()))::bigint
-           AND u.user_status='active'",
+    crate::sam::sam1001::sql_service::update_idle_seconds(
+        &state.pool,
+        state.sessions.as_ref(),
+        state.permissions.as_ref(),
+        &digest(&raw),
+        form.idle_seconds,
     )
-    .bind(digest(&raw))
-    .fetch_optional(&mut *tx)
     .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let (actor, encoded, fingerprint, restricted, initial) = row.ok_or(StatusCode::UNAUTHORIZED)?;
-    if restricted || initial {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    if digest(&encoded) != fingerprint {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    let grant: bool = state
-        .permissions
-        .allowed_in(
-            &mut tx,
-            &digest(&raw),
-            "/sam/sam1001/index",
-            crate::common::access::Crud::Update,
-        )
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    if !grant {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    state
-        .sessions
-        .set_idle_seconds_in(&mut tx, form.idle_seconds)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    crate::common::audit::record(&mut *tx, &actor, &actor, "set_session_idle", "updated")
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    tx.commit()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    .map_err(OperationError::http_status)?;
     // 讀回同一政策並再次續期，使回應 Cookie 與資料庫的有效期限一致。
     let (_, raw, seconds) = session(&state, &headers).await?;
     Ok(renewed(

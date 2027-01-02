@@ -193,3 +193,123 @@ async fn pcm2001_e2e_002_enter_creates_once_with_ime_modifier_busy_and_draft_gua
     assert_eq!(count, 1);
     b.save("Enter建立與草稿保留");
 }
+
+/// 驗原生刪除取消、執行中拒絕與重啟後的逐 ID 持久結果。
+#[sqlx::test(migrations = "./migrations")]
+async fn pcm2001_e2e_003_delete_only_caged_target_and_keep_survivor_after_restart(
+    pool: sqlx::SqlitePool,
+) {
+    let root = PathBuf::from(required("RING_ARTIFACTS")).join("pcm2001_e2e_003");
+    let options = pool.connect_options();
+    let database = options
+        .as_ref()
+        .clone()
+        .filename(std::path::absolute(options.get_filename()).unwrap())
+        .to_url_lossy()
+        .to_string();
+    let store = pet_features::config::stores::pet_store(pool.clone());
+    let target = store.create("刪除目標甲").await.unwrap();
+    let survivor = store.create("保留對象乙").await.unwrap();
+    sqlx::query("UPDATE pet_profile SET is_default_closure=(id<>?)")
+        .bind(&target.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let start = |case| {
+        Browser::start_with_env(
+            case,
+            Some(&required("RING_PET_BINARY")),
+            &[
+                ("PET_DATABASE_URL", database.clone()),
+                ("PET_AUTHORIZED_ROOT", root.to_string_lossy().into_owned()),
+                (
+                    "XDG_DATA_HOME",
+                    root.join("app-data").to_string_lossy().into_owned(),
+                ),
+                ("RING_TEST_CLOCK", "1".into()),
+                ("WEBKIT_DISABLE_DMABUF_RENDERER", "1".into()),
+                ("WEBKIT_DISABLE_COMPOSITING_MODE", "1".into()),
+            ],
+        )
+    };
+    let row = |id: &str| format!("#pet-management tr[data-pet-id='{id}']");
+    let target_row = row(&target.id);
+    let survivor_row = row(&survivor.id);
+    let open_management = |b: &Browser| {
+        b.until(
+            "控制台已載入",
+            "return !!document.querySelector('#pet-management-tab');",
+        );
+        b.click("#pet-management-tab");
+        b.until(
+            "管理清單已載入",
+            &format!("return !!document.querySelector({});", json!(survivor_row)),
+        );
+    };
+    let b = start("pcm2001_e2e_003");
+    open_management(&b);
+    ring_test::wait("預設出籠目標有生活窗", || {
+        let x = b.call("GET", "/window/handles", json!({})).ok()?;
+        (x.as_array()?.len() == 2).then_some(())
+    });
+    b.act_once("window.deleteCalls=0;const native=window.deletePet;window.deletePet=(...args)=>{window.deleteCalls++;return native(...args);};",json!([]));
+    let delete = format!("{target_row} button");
+    let dialog = "[aria-labelledby='delete-pet-title']";
+    b.click(&delete);
+    b.click(&format!("{dialog} button:first-of-type"));
+    assert_eq!(
+        b.read("return window.deleteCalls;", json!([])),
+        json!(0),
+        "取消不可呼叫原生刪除"
+    );
+    b.click(&delete);
+    b.click(&format!("{dialog} button:last-of-type"));
+    b.until(
+        "未回籠時拒絕刪除",
+        "return document.querySelector('#pet-management')?.textContent.includes('刪除失敗');",
+    );
+    assert_eq!(b.read("return window.deleteCalls;", json!([])), json!(1));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM pet_profile")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        2
+    );
+    b.click(&format!("{dialog} button:first-of-type"));
+
+    let cage=b.call("POST","/execute/async",json!({
+        "script":"const done=arguments[arguments.length-1];window.__TAURI__.core.invoke('cage_saved_pet',{id:arguments[0]}).then(()=>done(true),e=>done(String(e)));",
+        "args":[target.id]
+    })).unwrap();
+    assert_eq!(cage, json!(true));
+    b.click(&delete);
+    b.click(&format!("{dialog} button:last-of-type"));
+    b.until(
+        "已確認只刪除指定寵物",
+        &format!(
+            "return !document.querySelector({})&&!!document.querySelector({});",
+            json!(target_row),
+            json!(survivor_row)
+        ),
+    );
+    assert_eq!(b.read("return window.deleteCalls;", json!([])), json!(2));
+    b.save("已刪除甲且保留乙");
+    drop(b);
+
+    let restarted = start("pcm2001_e2e_003_restarted");
+    open_management(&restarted);
+    assert_eq!(
+        restarted.read(
+            "return !!document.querySelector(arguments[0]);",
+            json!([target_row])
+        ),
+        json!(false)
+    );
+    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM pet_profile")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(ids, [survivor.id]);
+    restarted.save("重啟後保留乙且甲未復活");
+}

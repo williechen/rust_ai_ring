@@ -150,7 +150,7 @@ pub(crate) async fn live_router_requires_person_session_not_source_token(pool: P
             .map(|b| format!("{b:02x}"))
             .collect::<String>()
     };
-    let user_id = crate::sso::sso1001::api_router::bootstrap::ensure_default(&pool)
+    let user_id = crate::sso::sso1001::api_service::bootstrap::ensure_default(&pool)
         .await
         .unwrap();
     // 僅在隔離測試資料庫建立已完成首次改密碼的工作階段測試資料。

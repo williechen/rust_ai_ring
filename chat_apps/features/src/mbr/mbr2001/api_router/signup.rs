@@ -14,6 +14,8 @@ use axum::response::Response;
 use axum::routing::get;
 use sqlx::SqlitePool;
 
+use crate::mbr::mbr2001::sql_service::{self, NewMember, SignupError};
+
 #[derive(serde::Deserialize)]
 struct Signup {
     username: String,
@@ -102,58 +104,32 @@ async fn signup(
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let member_id = uuid::Uuid::new_v4().to_string();
-    let inserted = sqlx::query(
-        r#"INSERT INTO mbr_user (id
-            ,user_acnt
-            ,user_pd
-            ,user_email
-            ,user_name
-            ,user_status
-            ,is_init_pd
-            ,created_at
-            ,updated_at
-        ) VALUES (?1,?2,?3,?4,?5,'active',FALSE,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"#,
+    let created = sql_service::create(
+        &pool,
+        identity.as_ref(),
+        &NewMember {
+            username: &username,
+            password_hash: &password_hash,
+            email: &email,
+            display_name: &display,
+        },
+        previous_session.as_deref(),
     )
-    .bind(&member_id)
-    .bind(&username)
-    .bind(password_hash)
-    .bind(&email)
-    .bind(&display)
-    .execute(&mut *tx)
     .await;
-    if let Err(error) = inserted {
-        if !matches!(&error, sqlx::Error::Database(db) if db.is_unique_violation()) {
-            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    match created {
+        Ok(()) => {}
+        Err(SignupError::Conflict) => {
+            let html =
+                crate::mbr::mbr2001::web_ui::render_signup_conflict(username, email, display);
+            return Ok((
+                StatusCode::CONFLICT,
+                [("cache-control", "no-store")],
+                Html(html),
+            )
+                .into_response());
         }
-        tx.rollback()
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let html = crate::mbr::mbr2001::web_ui::render_signup_conflict(username, email, display);
-        return Ok((
-            StatusCode::CONFLICT,
-            [("cache-control", "no-store")],
-            Html(html),
-        )
-            .into_response());
+        Err(SignupError::Unavailable) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
-
-    sqlx::query("INSERT INTO mbr_user_role(user_id,role_id,created_at) VALUES(?1,'member-default',CURRENT_TIMESTAMP)")
-        .bind(&member_id).execute(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
-    // 成功註冊不沿用目前瀏覽器的帳號或選房；資料與撤銷同交易提交。
-    if let Some(digest) = previous_session {
-        identity
-            .revoke_in(&mut tx, &digest)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    }
-    tx.commit()
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok((
         [
             (

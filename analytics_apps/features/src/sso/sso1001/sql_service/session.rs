@@ -48,6 +48,15 @@ pub async fn refresh(
     .await
 }
 
+/// 登出時刪除指定摘要的工作階段。
+pub async fn delete(pool: &PgPool, token_hash: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM uac_login_session WHERE token_hash=$1")
+        .bind(token_hash)
+        .execute(pool)
+        .await
+        .map(|_| ())
+}
+
 /// 密碼變更的交易同時撤銷等待狀態與所有既有工作階段。
 pub async fn revoke_after_password_change(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,

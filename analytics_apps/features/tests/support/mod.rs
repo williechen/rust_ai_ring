@@ -25,7 +25,7 @@ pub fn app(pool: sqlx::PgPool, chat: &str, pet: &str) -> axum::Router {
 #[allow(dead_code)]
 pub async fn admin(pool: &sqlx::PgPool, password: &str) -> String {
     use argon2::PasswordHasher;
-    let id = analytics_features::sso::sso1001::api_router::bootstrap::ensure_default(pool)
+    let id = analytics_features::sso::sso1001::api_service::bootstrap::ensure_default(pool)
         .await
         .unwrap();
     let hash = argon2::Argon2::default()

@@ -1,4 +1,4 @@
-use crate::common::access::{PermissionReadPort, ReportRead};
+use crate::common::access::{Crud, PermissionReadPort, ReportRead};
 
 // 共用頁面與動作判斷，正式 Session 及管理查詢只替換受查人的來源。
 macro_rules! permission_sql {
@@ -75,7 +75,7 @@ SELECT EXISTS(
 }
 
 /// 正式請求由有效 Session 取得操作人。
-pub const PERMISSION_SQL: &str = permission_sql!(
+const PERMISSION_SQL: &str = permission_sql!(
     r#"person AS (
     SELECT s.user_id
     FROM uac_login_session s
@@ -88,7 +88,7 @@ pub const PERMISSION_SQL: &str = permission_sql!(
 );
 
 /// 管理頁診斷使用已獨立授權的目標 ID，判定報表 Read。
-pub(crate) const VIEWER_PERMISSION_SQL: &str = permission_sql!(
+const VIEWER_PERMISSION_SQL: &str = permission_sql!(
     r#"
 person AS (
     SELECT id AS user_id FROM uac_user
@@ -96,13 +96,24 @@ person AS (
 "#
 );
 
+/// 以指定連線或交易查核 Session 對頁面的操作權限；各入口共用同一條規則。
+pub(crate) async fn allowed<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
+    token_hash: &str,
+    path: &str,
+    operation: Crud,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(PERMISSION_SQL)
+        .bind(token_hash)
+        .bind(path)
+        .bind(operation.key())
+        .fetch_one(executor)
+        .await
+}
+
 impl PermissionReadPort for sqlx::Transaction<'_, sqlx::Postgres> {
     async fn can_read_accounts(&mut self, token_hash: &str) -> Result<bool, ()> {
-        sqlx::query_scalar(PERMISSION_SQL)
-            .bind(token_hash)
-            .bind("/usr/usr1001/index")
-            .bind("read")
-            .fetch_one(&mut **self)
+        allowed(&mut **self, token_hash, "/usr/usr1001/index", Crud::Read)
             .await
             .map_err(|_| ())
     }
@@ -143,8 +154,7 @@ impl super::super::sql_mapper::CatalogReader for PgPermissionCatalog {
             async {
                 let mut tx=self.0.begin().await?;
                 sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;
-                let allowed: bool=sqlx::query_scalar(PERMISSION_SQL).bind(digest).bind("/acl/acl1001/permissions").bind("read").fetch_one(&mut *tx).await?;
-                if !allowed {return Ok(None);}
+                if !allowed(&mut *tx,digest,"/acl/acl1001/permissions",Crud::Read).await? {return Ok(None);}
                 let rows=sqlx::query_as::<_,(String,String,String)>("SELECT acl_name,acl_category,acl_path FROM uac_acl WHERE acl_status='active' ORDER BY acl_category,acl_path,id").fetch_all(&mut *tx).await?;
                 tx.commit().await?;
                 Ok(Some(rows))
@@ -170,10 +180,7 @@ impl super::super::sql_mapper::CatalogReader for PgPermissionCatalog {
                 sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
                     .execute(&mut *tx).await?;
                 for page in ["/acl/acl1001/roles", "/acl/acl1001/permissions"] {
-                    let allowed: bool = sqlx::query_scalar(PERMISSION_SQL)
-                        .bind(digest).bind(page).bind("read")
-                        .fetch_one(&mut *tx).await?;
-                    if !allowed { return Ok(RoleGrantRead::Denied); }
+                    if !allowed(&mut *tx, digest, page, Crud::Read).await? { return Ok(RoleGrantRead::Denied); }
                 }
                 let selected: Option<(String, String)> = sqlx::query_as(
                     "SELECT id,role_name FROM uac_role WHERE role_name=$1 AND role_status='active'",

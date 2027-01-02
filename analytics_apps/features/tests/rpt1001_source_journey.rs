@@ -2,7 +2,7 @@
 
 mod support;
 
-use analytics_features::sso::sso1001::api_router::bootstrap;
+use analytics_features::sso::sso1001::api_service::bootstrap;
 use axum::Router;
 use axum::body::Body;
 use axum::http::Request;

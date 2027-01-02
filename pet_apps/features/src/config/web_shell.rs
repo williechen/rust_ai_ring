@@ -9,8 +9,7 @@ use std::collections::HashMap;
 
 use crate::common::pet::SavedPet;
 use crate::pml::pml2001::api_service::implementation::StartupRestoreFailure;
-use crate::scm::scm2001::web_service::navigation::ControlNavigation;
-use crate::scm::scm2001::web_service::navigation::ControlPage;
+use crate::sam::sam2001::web_ui::{ControlNavigation, ControlPage};
 
 #[derive(Clone)]
 enum SettingsDestination {
@@ -250,8 +249,7 @@ fn App() -> impl IntoView {
         .into_any();
     }
 
-    let page =
-        RwSignal::new(crate::scm::scm2001::web_service::navigation::ControlPage::Interaction);
+    let page = RwSignal::new(ControlPage::Interaction);
     let settings_dirty = RwSignal::new(false);
     let settings_busy = RwSignal::new(false);
     let settings_save = RwSignal::new(0u64);

@@ -7,7 +7,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     sqlx::migrate!("./migrations").run(&pool).await?;
 
-    analytics_features::sso::sso1001::api_router::bootstrap::ensure_default(&pool)
+    analytics_features::sso::sso1001::api_service::bootstrap::ensure_default(&pool)
         .await
         .map_err(std::io::Error::other)?;
 

@@ -59,9 +59,9 @@ pub(crate) async fn require(
         | "/acl/acl1001/rat/update-role-name"
         | "/acl/acl1001/roles/permissions" => "/acl/acl1001/roles",
         "/acl/acl1001/permissions" => "/acl/acl1001/permissions",
-        crate::sdm::sdm1001::PAGE_PATH
+        "/sdm/sdm1001/index"
         | "/sdm/sdm1001/rat/register-source"
-        | "/sdm/sdm1001/list-source-registration-audit/{id}" => crate::sdm::sdm1001::PAGE_PATH,
+        | "/sdm/sdm1001/list-source-registration-audit/{id}" => "/sdm/sdm1001/index",
         "/rpt/rpt1001/rat/read-summary/{source}"
         | "/rpt/rpt1001/rat/read-event-summary/{source}/{event_type}"
         | "/rpt/rpt1001/rat/export-summary/{source}" => route,
@@ -192,9 +192,10 @@ mod hierarchy_tests {
     use crate::acl::acl1001::api_router::acl::*;
     use crate::evi::evi1001::api_router::ingestion::IngestTokens;
     use std::sync::Arc;
+
     #[sqlx::test(migrations = "./migrations")]
     async fn three_levels_and_each_crud_grant_are_checked_independently(pool: sqlx::PgPool) {
-        let id = crate::sso::sso1001::api_router::bootstrap::ensure_default(&pool)
+        let id = crate::sso::sso1001::api_service::bootstrap::ensure_default(&pool)
             .await
             .unwrap();
         sqlx::query("UPDATE uac_user SET is_init_pd=FALSE WHERE id=$1")

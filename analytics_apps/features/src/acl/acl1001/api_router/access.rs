@@ -5,27 +5,11 @@ use axum::http::StatusCode;
 use shared::auth::token_digest;
 use sqlx::{PgPool, Postgres, Transaction};
 
-use crate::acl::acl1001::sql_service::permissions::PERMISSION_SQL;
+use crate::acl::acl1001::sql_service::permissions;
 
 /// 以 PostgreSQL 權限樹核對頁面與操作的 ACL1001 實作。
 pub(crate) struct PermissionAccess {
     pub(crate) pool: PgPool,
-}
-
-/// 以指定連線或交易查核權限樹；頁面與交易內核權共用同一條規則。
-async fn check<'e>(
-    executor: impl sqlx::Executor<'e, Database = Postgres>,
-    token_hash: &str,
-    path: &str,
-    operation: Crud,
-) -> Result<bool, AccessUnavailable> {
-    sqlx::query_scalar(PERMISSION_SQL)
-        .bind(token_hash)
-        .bind(path)
-        .bind(operation.key())
-        .fetch_one(executor)
-        .await
-        .map_err(|_| AccessUnavailable)
 }
 
 impl Permissions for PermissionAccess {
@@ -35,7 +19,11 @@ impl Permissions for PermissionAccess {
         path: &'a str,
         operation: Crud,
     ) -> AccessFuture<'a, Result<bool, AccessUnavailable>> {
-        Box::pin(async move { check(&self.pool, &token_digest(raw), path, operation).await })
+        Box::pin(async move {
+            permissions::allowed(&self.pool, &token_digest(raw), path, operation)
+                .await
+                .map_err(|_| AccessUnavailable)
+        })
     }
 
     fn allowed_in<'a, 'c>(
@@ -48,7 +36,11 @@ impl Permissions for PermissionAccess {
     where
         'c: 'a,
     {
-        Box::pin(async move { check(&mut **tx, token_hash, path, operation).await })
+        Box::pin(async move {
+            permissions::allowed(&mut **tx, token_hash, path, operation)
+                .await
+                .map_err(|_| AccessUnavailable)
+        })
     }
 
     fn pages<'a>(

@@ -1,3 +1,6 @@
+use super::permissions::allowed;
+use crate::common::access::Crud;
+
 pub(crate) struct PgRoles(pub(crate) sqlx::PgPool);
 
 impl super::super::sql_mapper::RoleCatalog for PgRoles {
@@ -14,13 +17,7 @@ pub(crate) async fn list(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *tx)
         .await?;
-    let allowed: bool = sqlx::query_scalar(super::permissions::PERMISSION_SQL)
-        .bind(hash)
-        .bind("/acl/acl1001/roles")
-        .bind("read")
-        .fetch_one(&mut *tx)
-        .await?;
-    if !allowed {
+    if !allowed(&mut *tx, hash, "/acl/acl1001/roles", Crud::Read).await? {
         return Ok(Vec::new());
     }
     let rows = sqlx::query_as::<_,(String,String,i64)>(
@@ -72,13 +69,7 @@ pub(crate) async fn rename(
     if restricted {
         return Ok(RenameRole::Denied);
     }
-    let allowed: bool = sqlx::query_scalar(super::permissions::PERMISSION_SQL)
-        .bind(hash)
-        .bind("/acl/acl1001/roles")
-        .bind("update")
-        .fetch_one(&mut *tx)
-        .await?;
-    if !allowed {
+    if !allowed(&mut *tx, hash, "/acl/acl1001/roles", Crud::Update).await? {
         return Ok(RenameRole::Denied);
     }
     let name = name.trim();
@@ -155,13 +146,7 @@ pub(crate) async fn create(
     if restricted {
         return Ok(CreateRole::Denied);
     }
-    let allowed: bool = sqlx::query_scalar(super::permissions::PERMISSION_SQL)
-        .bind(hash)
-        .bind("/acl/acl1001/roles")
-        .bind("create")
-        .fetch_one(&mut *tx)
-        .await?;
-    if !allowed {
+    if !allowed(&mut *tx, hash, "/acl/acl1001/roles", Crud::Create).await? {
         return Ok(CreateRole::Denied);
     }
     let name = name.trim();
@@ -188,7 +173,7 @@ pub(crate) async fn create(
 #[cfg(all(test, feature = "postgres-integration"))]
 mod tests {
     use super::*;
-    use crate::sso::sso1001::api_router::bootstrap;
+    use crate::sso::sso1001::api_service::bootstrap;
     use shared::auth::token_digest as digest;
 
     #[sqlx::test(migrations = "./migrations")]

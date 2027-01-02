@@ -1,4 +1,5 @@
 pub mod api_router;
+pub(crate) mod sql_service;
 pub mod web_ui;
 
 pub(crate) fn routes() -> axum::Router<crate::config::state::AppState> {

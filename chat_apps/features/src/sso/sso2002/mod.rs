@@ -1,4 +1,6 @@
 pub mod api_router;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod sql_service;
 pub mod web_ui;
 
 #[cfg(not(target_arch = "wasm32"))]

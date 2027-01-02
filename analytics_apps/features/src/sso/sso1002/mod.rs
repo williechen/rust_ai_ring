@@ -1,4 +1,5 @@
 pub mod api_router;
+pub(crate) mod sql_service;
 pub mod web_ui;
 
 use crate::config::state::AppState;

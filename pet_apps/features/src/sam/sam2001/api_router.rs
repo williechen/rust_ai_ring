@@ -1,4 +1,4 @@
-//! SCM2001 控制台視窗與結束程式的原生入口。
+//! SAM2001 控制台視窗與結束程式的原生入口。
 use tauri::Manager;
 
 #[tauri::command]
