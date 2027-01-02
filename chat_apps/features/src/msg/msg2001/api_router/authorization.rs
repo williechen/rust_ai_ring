@@ -21,6 +21,7 @@ impl RoomAdmissionState {
     /// 讀取該會員、該房間的排除狀態。
     async fn excluded(&self, member: &str, room: &str) -> Result<bool, sqlx::Error> {
         crate::msg::msg2001::sql_service::room_access::is_excluded(&self.db, member, room).await
+    }
 }
 
 /// 驗證目前會員工作階段，尚未完成首次密碼設定時拒絕受保護操作。
@@ -47,7 +48,7 @@ pub async fn require_member(
 
 /// 只有瀏覽器房間導覽會重新導向；WebSocket 與寫入介面仍保留 401。
 pub async fn require_room_member(
-     State(state): State<RoomAdmissionState>,
+    State(state): State<RoomAdmissionState>,
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
@@ -63,7 +64,7 @@ pub async fn require_room_member(
         .identity
         .active_member(request.headers())
         .await
-         .map_err(AccessError::http_status)
+        .map_err(AccessError::http_status)
     {
         Ok(member) => {
             use crate::msg::msg2001::api_service::room_entry::{self, RoomEntryError};
@@ -139,7 +140,7 @@ mod tests {
         let app = Router::new()
             .route("/msg/msg2001/room/{room_id}", get(|| async { "ROOM" }))
             .route_layer(axum::middleware::from_fn_with_state(
-                 room_admission(db.clone()),
+                room_admission(db.clone()),
                 require_room_member,
             ))
             .route("/rdi/rdi2001/rat/list-room", get(|| async { "PUBLIC" }));
@@ -212,7 +213,7 @@ mod room_return_tests {
                 get(|| async { StatusCode::OK }),
             )
             .route_layer(axum::middleware::from_fn_with_state(
-                room_admission(db.clone()),
+                room_admission(pool),
                 require_room_member,
             ));
         let id = uuid::Uuid::new_v4();

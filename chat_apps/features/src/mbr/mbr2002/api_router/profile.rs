@@ -64,16 +64,6 @@ pub fn routes(
         .layer(DefaultBodyLimit::max(4096))
 }
 
-/// SSO2002 的密碼操作沿用會員工作階段，路由尾段由功能碼 Router 管理。
-pub fn password_routes(pool: SqlitePool) -> Router {
-    Router::new()
-        .route("/index", get(password_page))
-        .route("/rat/update-password", axum::routing::post(password))
-        .with_state(pool)
-        .route_layer(axum::middleware::from_fn(reject_target_query))
-        .layer(DefaultBodyLimit::max(4096))
-}
-
 async fn profile_page(
     State(state): State<ProfileState>,
     headers: HeaderMap,

@@ -7,6 +7,7 @@ use std::{
     net::TcpStream,
     path::{Path, PathBuf},
     process::{Child, Command},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -151,7 +152,7 @@ pub struct Browser {
     port: u16,
     id: String,
     artifacts: PathBuf,
-    _driver: Process,
+    driver: Arc<Process>,
 }
 impl Browser {
     pub fn start(case: &str, native: Option<&str>) -> Self {
@@ -173,6 +174,23 @@ impl Browser {
         wait("WebDriver啟動", || {
             request(port, "GET", "/status", json!({})).ok()
         });
+        Self::start_session(port, artifacts, Arc::new(driver), native)
+    }
+
+    /// 在同一 Chromium Driver 建立一個獨立瀏覽器 Session。
+    pub fn start_chrome_peer(&self, case: &str) -> Self {
+        assert_eq!(self.port, 9515, "只支援 Chromium Driver");
+        let artifacts = PathBuf::from(required("RING_ARTIFACTS")).join(case);
+        fs::create_dir_all(&artifacts).unwrap();
+        Self::start_session(self.port, artifacts, Arc::clone(&self.driver), None)
+    }
+
+    fn start_session(
+        port: u16,
+        artifacts: PathBuf,
+        driver: Arc<Process>,
+        native: Option<&str>,
+    ) -> Self {
         let capabilities = match native {
             Some(path) => json!({"browserName":"wry","tauri:options":{"application":path}}),
             None => {
@@ -194,7 +212,7 @@ impl Browser {
             port,
             id,
             artifacts,
-            _driver: driver,
+            driver,
         }
     }
     pub fn call(&self, method: &str, path: &str, args: Value) -> Result<Value, String> {

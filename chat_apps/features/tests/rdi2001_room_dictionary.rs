@@ -50,7 +50,10 @@ async fn setup(pool: &SqlitePool) -> Router {
         )
         .nest(
             "/mbr/mbr2001",
-            chat_features::sso::sso2002::api_router::signup::routes(pool.clone()),
+            chat_features::mbr::mbr2001::api_router::signup::routes(
+                pool.clone(),
+                chat_features::config::composition::member_identity(pool.clone()),
+            ),
         )
         .nest(
             "/sso/sso2001",

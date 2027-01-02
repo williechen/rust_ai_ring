@@ -130,72 +130,46 @@ async fn login(
         return Ok(login_failure(name, &input.next));
     }
 
-    let Some(mut attempt) =
-        crate::sso::sso2001::sql_service::login_attempt::LoginAttempt::begin(&pool, name)
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
-    else {
-        return Ok(login_failure(name, &input.next));
+    for _ in 0..LOGIN_ROUNDS {
+        if let Some(response) = try_login(&pool, name, &input.password, valid, &input.next).await? {
+            return Ok(response);
+        }
+    }
+    Err(StatusCode::SERVICE_UNAVAILABLE)
+}
+
+/// 讀取一次狀態並驗證密碼；其他登入已先更新狀態時回傳 `None`，由呼叫端重讀。
+async fn try_login(
+    pool: &SqlitePool,
+    name: &str,
+    password: &str,
+    valid: bool,
+    next: &str,
+) -> Result<Option<Response>, StatusCode> {
+    let unavailable = |_| StatusCode::SERVICE_UNAVAILABLE;
+    let Some(attempt) = LoginAttempt::read(pool, name).await.map_err(unavailable)? else {
+        return Ok(Some(login_failure(name, next)));
     };
-
-    let now = attempt
-        .now()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-
-    let wait = crate::sso::sso2001::api_service::implementation::pending(&mut attempt, now)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let wait = attempt.wait().await.map_err(unavailable)?;
     if wait != "0" {
-        attempt
-            .commit()
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        return Ok(login_wait(name, &input.next, wait, false));
+        return Ok(Some(login_wait(name, next, wait, false)));
     }
-    if !valid {
-        let now = attempt
-            .now()
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        let wait = crate::sso::sso2001::api_service::implementation::reject(&mut attempt, now)
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        attempt
-            .commit()
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        return Ok(login_wait(name, &input.next, wait, true));
-    }
-    let hash = attempt.password_hash.clone();
-    let initial = attempt.initial;
-    let password = input.password;
-    let verified = tokio::task::spawn_blocking(move || {
-        let parsed = PasswordHash::new(&hash).map_err(|_| ())?;
-        Argon2::default()
-            .verify_password(password.as_bytes(), &parsed)
-            .map(|_| true)
-            .map_err(|_| ())
-    })
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    if verified.is_err() {
-        let now = attempt
-            .now()
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        let wait = crate::sso::sso2001::api_service::implementation::reject(&mut attempt, now)
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        attempt
-            .commit()
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        return Ok(login_wait(name, &input.next, wait, true));
-    }
-    crate::sso::sso2001::api_service::implementation::accepted(&mut attempt)
+
+    let (encoded, password) = (attempt.password_hash.clone(), password.to_owned());
+    let verified = valid
+        && tokio::task::spawn_blocking(move || {
+            PasswordHash::new(&encoded).is_ok_and(|parsed| {
+                Argon2::default()
+                    .verify_password(password.as_bytes(), &parsed)
+                    .is_ok()
+            })
+        })
         .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if !verified {
+        let wait = attempt.reject().await.map_err(unavailable)?;
+        return Ok(wait.map(|wait| login_wait(name, next, wait, true)));
+    }
 
     // 兩個獨立 UUIDv4 組成不可預測的 session bearer；不直接入庫。
     let token = format!(

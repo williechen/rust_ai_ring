@@ -2,9 +2,9 @@ use axum::body::Body;
 use axum::http::Request;
 use axum::http::StatusCode;
 use axum::http::header;
+use chat_features::mbr::mbr2001::api_router::signup;
 use chat_features::sso::sso2001::api_router::logout;
 use chat_features::sso::sso2001::api_router::signin;
-use chat_features::sso::sso2002::api_router::signup;
 use shared::auth::token_digest;
 use tower::ServiceExt;
 
@@ -29,7 +29,13 @@ async fn ambiguous_cookie_cannot_renew_revoke_or_register_then_valid_logout_work
             "/sso/sso2001",
             signin::routes(db.clone()).merge(logout::routes(db.clone())),
         )
-        .nest("/mbr/mbr2001", signup::routes(db.clone()));
+        .nest(
+            "/mbr/mbr2001",
+            signup::routes(
+                db.clone(),
+                chat_features::config::composition::member_identity(db.clone()),
+            ),
+        );
     let snapshot = || async {
         sqlx::query_as::<_, (String, i64)>("SELECT id,expires_at FROM mbr_session ORDER BY id")
             .fetch_all(&db)

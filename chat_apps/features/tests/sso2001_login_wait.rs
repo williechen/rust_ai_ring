@@ -26,7 +26,10 @@ async fn persistent_account_wait_blocks_correct_password_without_extending_and_s
         .unwrap();
     let signup = axum::Router::new().nest(
         "/mbr/mbr2001",
-        chat_features::sso::sso2002::api_router::signup::routes(pool.clone()),
+        chat_features::mbr::mbr2001::api_router::signup::routes(
+            pool.clone(),
+            chat_features::config::composition::member_identity(pool.clone()),
+        ),
     );
     let response=signup.oneshot(Request::post("/mbr/mbr2001/rat/create-member").header("origin","http://127.0.0.1:3000").header("content-type","application/x-www-form-urlencoded").body(Body::from("username=wait52&email=wait52%40example.test&display_name=wait&password=correct-password")).unwrap()).await.unwrap();
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
@@ -126,10 +129,6 @@ async fn persistent_account_wait_blocks_correct_password_without_extending_and_s
 
 #[tokio::test]
 async fn file_database_reopen_preserves_wait_and_failed_session_insert_rolls_back_reset() {
-    use chat_features::sso::sso2001::api_service::implementation::AttemptStore;
-    use chat_features::sso::sso2001::api_service::implementation::accepted;
-    use chat_features::sso::sso2001::api_service::implementation::pending;
-    use chat_features::sso::sso2001::api_service::implementation::reject;
     use chat_features::sso::sso2001::sql_service::login_attempt::LoginAttempt;
     let path = std::env::temp_dir().join(format!("chat-wait-{}.sqlite", uuid::Uuid::new_v4()));
     let url = format!("sqlite://{}?mode=rwc", path.display());
@@ -142,38 +141,40 @@ async fn file_database_reopen_preserves_wait_and_failed_session_insert_rolls_bac
         .await
         .unwrap();
     sqlx::query("INSERT INTO mbr_user(id,user_acnt,user_pd,user_email,user_name,user_status,is_init_pd,created_at,updated_at) VALUES('persist52','persist52','unused-storage-fixture','persist52@example.test','持久化測試','active',FALSE,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").execute(&pool).await.unwrap();
-    let mut attempt = LoginAttempt::begin(&pool, "PERSIST52")
+    let attempt = LoginAttempt::read(&pool, "PERSIST52")
         .await
         .unwrap()
         .unwrap();
-    let now = attempt.now().await.unwrap();
-    assert_eq!(reject(&mut attempt, now).await.unwrap(), "15");
-    attempt.commit().await.unwrap();
+    let stale = LoginAttempt::read(&pool, "persist52")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(attempt.reject().await.unwrap().as_deref(), Some("15"));
+    // 較早讀到的狀態不能再記一次失敗，也不能越過已生效的等待。
+    assert_eq!(stale.reject().await.unwrap(), None);
+    assert!(!stale.accept("stale52", &"d".repeat(64)).await.unwrap());
     pool.close().await;
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
         .max_connections(1)
         .connect(&url)
         .await
         .unwrap();
-    let mut attempt = LoginAttempt::begin(&pool, "persist52")
+    let attempt = LoginAttempt::read(&pool, "persist52")
         .await
         .unwrap()
         .unwrap();
-    let now = attempt.now().await.unwrap();
-    assert_ne!(pending(&mut attempt, now).await.unwrap(), "0");
-    assert_eq!(attempt.read().await.unwrap().failures, "1");
-    attempt.commit().await.unwrap();
+    assert_ne!(attempt.wait().await.unwrap(), "0");
+    assert_eq!(attempt.waiting.failures, "1");
     sqlx::query("UPDATE mbr_login_attempt SET blocked_until='0'")
         .execute(&pool)
         .await
         .unwrap();
     sqlx::raw_sql("CREATE TRIGGER fail_session52 BEFORE INSERT ON mbr_session BEGIN SELECT RAISE(ABORT,'storage fixture'); END;").execute(&pool).await.unwrap();
-    let mut attempt = LoginAttempt::begin(&pool, "persist52")
+    let attempt = LoginAttempt::read(&pool, "persist52")
         .await
         .unwrap()
         .unwrap();
-    accepted(&mut attempt).await.unwrap();
-    assert!(attempt.session("fault52", &"e".repeat(64)).await.is_err());
+    assert!(attempt.accept("fault52", &"e".repeat(64)).await.is_err());
     let state: (String, String) = sqlx::query_as(
         "SELECT failures,next_delay FROM mbr_login_attempt WHERE user_id='persist52'",
     )

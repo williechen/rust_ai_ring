@@ -80,16 +80,23 @@ async fn fixture() -> (sqlx::SqlitePool, Router, String) {
         )
         .nest(
             "/sso/sso2002",
-            chat_features::mbr::mbr2002::api_router::profile::password_routes(pool.clone()),
+            chat_features::sso::sso2002::api_router::password::routes(
+                pool.clone(),
+                chat_features::config::composition::member_identity(pool.clone()),
+                chat_features::config::composition::member_checks(),
+            ),
         )
         .nest(
             "/mbr/mbr2002",
-            chat_features::sso::sso2001::api_router::signin::account_routes(pool.clone()).merge(
-                chat_features::mbr::mbr2002::api_router::profile::routes(
-                    pool.clone(),
-                    chat_features::config::composition::member_profile_store(pool.clone()),
-                ),
-            ),
+            chat_features::mbr::mbr2002::api_router::account::routes(
+                pool.clone(),
+                chat_features::config::composition::member_identity(pool.clone()),
+            )
+            .merge(chat_features::mbr::mbr2002::api_router::profile::routes(
+                pool.clone(),
+                chat_features::config::composition::member_profile_store(pool.clone()),
+                chat_features::config::composition::member_identity(pool.clone()),
+            )),
         )
         .nest("/rom/rom2001", room);
     (pool, app, format!("chat_session={raw}"))
@@ -312,9 +319,9 @@ async fn member_roles_union_overrides_and_disabled_definitions() {
         .await
         .unwrap();
     }
-    use chat_features::mbr::mbr2002::api_router::profile::PASSWORD;
+    use chat_features::common::member_access::CREATE_ROOM_ACTION as ROOM;
+    use chat_features::common::member_access::PASSWORD_ACTION as PASSWORD;
     use chat_features::mbr::mbr2002::api_router::profile::PROFILE;
-    use chat_features::mbr::mbr2002::api_router::profile::ROOM;
     use chat_features::mbr::mbr2002::api_router::profile::allowed;
     assert!(allowed(&pool, "self-member", ROOM).await.unwrap());
     assert!(allowed(&pool, "self-member", PROFILE).await.unwrap());
@@ -908,7 +915,7 @@ async fn rom2001_file_fixture() -> (
     let digest = token_digest(&"c".repeat(64));
     sqlx::query("INSERT INTO mbr_session(id,mbr_user_id,token_hash,expires_at) VALUES('rom-session','rom-member',?1,unixepoch()+600)")
         .bind(&digest).execute(&pool).await.unwrap();
-    let state = chat_features::config::composition::room_create_state(pool.clone());
+    let state = chat_features::config::composition::room_create_http_state(pool.clone()).store;
     (pool, state, digest, path)
 }
 
@@ -961,15 +968,15 @@ struct NotifyingRoomAction {
 }
 
 #[async_trait::async_trait]
-impl chat_features::rom::rom2001::sql_mapper::CreateRoomAction for NotifyingRoomAction {
+impl chat_features::common::member_access::ActionCheck for NotifyingRoomAction {
     async fn allowed(
         &self,
         connection: &mut sqlx::SqliteConnection,
         member: &str,
         action: &str,
     ) -> Result<bool, sqlx::Error> {
-        let allowed = chat_features::rom::rom2001::sql_mapper::CreateRoomAction::allowed(
-            &chat_features::mbr::mbr2002::sql_service::member_profile::SqliteCreateRoomAction,
+        let allowed = chat_features::common::member_access::ActionCheck::allowed(
+            &chat_features::mbr::mbr2002::sql_service::member_profile::SqliteActionCheck,
             connection,
             member,
             action,
@@ -986,15 +993,12 @@ async fn rom2001_integration_023_revocation_before_write_lock_leaves_no_room() {
     let ready = std::sync::Arc::new(tokio::sync::Notify::new());
     let state = chat_features::rom::rom2001::sql_service::create::CreateRoomState::new(
         pool.clone(),
-        std::sync::Arc::new(
-             chat_features::sso::sso2001::sql_service::member_session::SqliteTransactionalMemberSession,
-        ),
-        std::sync::Arc::new(
-            chat_features::mbr::mbr2002::sql_service::member_profile::SqliteCreateRoomPassword,
-        ),
-        std::sync::Arc::new(NotifyingRoomAction {
-            ready: ready.clone(),
-        }),
+        chat_features::common::member_access::MemberChecks {
+            actions: std::sync::Arc::new(NotifyingRoomAction {
+                ready: ready.clone(),
+            }),
+            ..chat_features::config::composition::member_checks()
+        },
     );
     let mut writer = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
     let preauthorized = ready.notified();

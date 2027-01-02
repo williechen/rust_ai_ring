@@ -4,6 +4,8 @@ use crate::common::member_access::{AccessError, CREATE_ROOM_ACTION, MemberChecks
 use crate::rom::rom2001::api_dto::implementation::MemberRoomInput;
 use crate::rom::rom2001::api_service::implementation::MemberRoomStore;
 
+use crate::rom::rom2001::sql_mapper::CreateRoomFailure;
+
 #[derive(Clone)]
 pub struct CreateRoomState {
     pub pool: SqlitePool,

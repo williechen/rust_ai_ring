@@ -1,3 +1,6 @@
+/// 其他登入先更新等待狀態時，重新讀取並判斷的次數上限。
+pub const LOGIN_ROUNDS: usize = 5;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WaitState {
     pub failures: String,

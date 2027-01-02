@@ -36,7 +36,13 @@ async fn logout_revokes_only_one_session() {
             "/sso/sso2001",
             signin::routes(db.clone()).merge(logout::routes(db.clone())),
         )
-        .nest("/mbr/mbr2002", signin::account_routes(db.clone()));
+        .nest(
+            "/mbr/mbr2002",
+            chat_features::mbr::mbr2002::api_router::account::routes(
+                db.clone(),
+                chat_features::config::composition::member_identity(db.clone()),
+            ),
+        );
     let req = |raw: &str| {
         Request::get("/mbr/mbr2002/index")
             .header(header::COOKIE, format!("chat_session={raw}"))

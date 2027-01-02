@@ -24,7 +24,10 @@ async fn failed_login_keeps_safe_room_and_username_then_retry_creates_one_sessio
         .unwrap();
     let signup = axum::Router::new().nest(
         "/mbr/mbr2001",
-        chat_features::sso::sso2002::api_router::signup::routes(pool.clone()),
+        chat_features::mbr::mbr2001::api_router::signup::routes(
+            pool.clone(),
+            chat_features::config::composition::member_identity(pool.clone()),
+        ),
     );
     let response=signup.oneshot(form("/mbr/mbr2001/rat/create-member", "username=learner51&email=learner51%40example.test&display_name=learner&password=correct-password".into())).await.unwrap();
     assert_eq!(response.status(), StatusCode::SEE_OTHER);

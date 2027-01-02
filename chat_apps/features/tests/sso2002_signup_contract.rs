@@ -19,7 +19,10 @@ async fn signup_completes_without_automatic_login_or_navigation() {
     }
     let app = axum::Router::new().nest(
         "/mbr/mbr2001",
-        chat_features::sso::sso2002::api_router::signup::routes(pool.clone()),
+        chat_features::mbr::mbr2001::api_router::signup::routes(
+            pool.clone(),
+            chat_features::config::composition::member_identity(pool.clone()),
+        ),
     );
     let response=app.clone().oneshot(Request::post("/mbr/mbr2001/rat/create-member").header("origin","http://127.0.0.1:3000").header("content-type","application/x-www-form-urlencoded").body(Body::from("username=day24&email=day24%40example.test&display_name=Learner&password=lesson-only-password")).unwrap()).await.unwrap();
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
@@ -123,7 +126,10 @@ async fn existing_browser_session_revocation_is_atomic() {
     }
     let app = axum::Router::new().nest(
         "/mbr/mbr2001",
-        chat_features::sso::sso2002::api_router::signup::routes(pool.clone()),
+        chat_features::mbr::mbr2001::api_router::signup::routes(
+            pool.clone(),
+            chat_features::config::composition::member_identity(pool.clone()),
+        ),
     );
     let make = |name: &str, cookie: Option<String>| {
         let mut req = Request::post("/mbr/mbr2001/rat/create-member")

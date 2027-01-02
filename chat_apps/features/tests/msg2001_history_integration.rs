@@ -1,43 +1,42 @@
 mod storage {
-    use chat_features::common::domain::ChatMessage;
     use chat_features::common::domain::MessageAuthor;
     use chat_features::common::sql_mapper::room_message::MessageRepository;
     use chat_features::msg::msg2001::sql_service::messages::SqliteMessageRepository;
-    use chat_features::rom::rom2001::api_service::create::CreateRoom;
-    use chat_features::rom::rom2001::api_service::create::create_room;
-    use chat_features::rom::rom2001::sql_service::rooms::SqliteRoomRepository;
 
     #[sqlx::test(migrations = "./migrations")]
     async fn saved_history_is_ordered_and_room_scoped(pool: sqlx::SqlitePool) {
-        let rooms = SqliteRoomRepository::new(pool.clone());
-        let messages = SqliteMessageRepository::new(pool);
+        let messages = SqliteMessageRepository::new(pool.clone());
         for id in ["room-a", "room-b"] {
-            create_room(
-                &rooms,
-                CreateRoom {
-                    id: id.into(),
-                    category_room_id: "default-category".into(),
-                    name: id.into(),
-                },
-            )
-            .await
-            .unwrap();
+            sqlx::query("INSERT INTO rooms(id,category_room_id,name,desc,created_at,updated_at) VALUES(?1,?2,?3,'',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)")
+                .bind(id).bind("default-category").bind(id).execute(&pool).await.unwrap();
         }
-        for (id, room) in [("a1", "room-a"), ("b1", "room-b"), ("a2", "room-a")] {
-            messages
-                .create(&ChatMessage {
-                    id: id.into(),
-                    room_id: room.into(),
-                    author: MessageAuthor::AnonymousUser,
-                    content: id.into(),
-                })
-                .await
-                .unwrap();
+        for (id, room, kind, author) in [
+            ("a1", "room-a", "anonymous_user", None),
+            ("b1", "room-b", "anonymous_user", None),
+            ("a2", "room-a", "user", Some("member")),
+            ("a3", "room-a", "ai", Some("persona")),
+            ("a4", "room-a", "system", None),
+        ] {
+            sqlx::query("INSERT INTO messages(id,room_id,author_kind,author_id,content) VALUES(?1,?2,?3,?4,?1)")
+                .bind(id).bind(room).bind(kind).bind(author).execute(&pool).await.unwrap();
         }
         let history = messages.list_by_room("room-a").await.unwrap();
         assert_eq!(
             history.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
-            vec!["a1", "a2"]
+            vec!["a1", "a2", "a3", "a4"]
+        );
+        assert_eq!(
+            history.into_iter().map(|m| m.author).collect::<Vec<_>>(),
+            vec![
+                MessageAuthor::AnonymousUser,
+                MessageAuthor::User {
+                    user_id: "member".into()
+                },
+                MessageAuthor::Ai {
+                    persona_id: "persona".into()
+                },
+                MessageAuthor::System,
+            ]
         );
         assert!(messages.list_by_room("missing").await.unwrap().is_empty());
     }
@@ -50,9 +49,6 @@ mod http {
     use axum::http::HeaderMap;
     use axum::http::StatusCode;
     use axum::http::header;
-    use chat_features::common::domain::ChatMessage;
-    use chat_features::common::domain::MessageAuthor;
-    use chat_features::common::sql_mapper::room_message::MessageRepository;
     use chat_features::config::state::AppState;
     use chat_features::msg::msg2001::api_router::room_http::room_history;
     use std::sync::Arc;
@@ -74,14 +70,7 @@ mod http {
                 db.clone(),
             ),
         );
-        repo.create(&ChatMessage {
-            id: "saved".into(),
-            room_id: "room-a".into(),
-            author: MessageAuthor::AnonymousUser,
-            content: "已儲存".into(),
-        })
-        .await
-        .unwrap();
+        sqlx::query("INSERT INTO messages(id,room_id,author_kind,content) VALUES('saved','room-a','anonymous_user','已儲存')").execute(&db).await.unwrap();
         let state = AppState::new(
             leptos_config::get_configuration(None)
                 .unwrap()
@@ -97,7 +86,7 @@ mod http {
             room_history(
                 State(state.clone()),
                 Extension(db.clone()),
-                Extension(chat_features::config::state::MemberAccessState::new(
+                Extension(chat_features::config::composition::member_access(
                     db.clone()
                 )),
                 Path("room-a".into()),
@@ -115,7 +104,7 @@ mod http {
         let result = room_history(
             State(state.clone()),
             Extension(db.clone()),
-            Extension(chat_features::config::state::MemberAccessState::new(
+            Extension(chat_features::config::composition::member_access(
                 db.clone(),
             )),
             Path("room-a".into()),
@@ -134,7 +123,7 @@ mod http {
             room_history(
                 State(state.clone()),
                 Extension(db.clone()),
-                Extension(chat_features::config::state::MemberAccessState::new(
+                Extension(chat_features::config::composition::member_access(
                     db.clone()
                 )),
                 Path("room-a".into()),
@@ -156,7 +145,7 @@ mod http {
             room_history(
                 State(state),
                 Extension(db.clone()),
-                Extension(chat_features::config::state::MemberAccessState::new(
+                Extension(chat_features::config::composition::member_access(
                     db.clone()
                 )),
                 Path("room-a".into()),

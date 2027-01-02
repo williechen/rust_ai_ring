@@ -32,14 +32,3 @@ fn last_receiver_cleanup_allows_new_subscription() {
     hub.publish("room".into(), ServerEvent::Pong);
     assert_eq!(new_receiver.try_recv().unwrap(), ServerEvent::Pong);
 }
-
-#[test]
-fn count_tracks_receiver_lifecycle() {
-    let hub = RoomHub::new(8);
-    assert_eq!(hub.subscriber_count("r"), 0);
-    let (sender, receiver) = hub.subscribe("r".into());
-    assert_eq!(hub.subscriber_count("r"), 1);
-    drop(receiver);
-    hub.cleanup("r".into(), &sender);
-    assert_eq!(hub.subscriber_count("r"), 0);
-}

@@ -9,8 +9,6 @@ pub(crate) struct SqlitePassword(pub(crate) SqlitePool);
 
 /// 改密開始時讀到的本人密碼；計算新密碼雜湊期間不占用交易。
 pub(crate) struct SqliteChange {
-    tx: Transaction<'static, Sqlite>,
-    user: String,
     pool: SqlitePool,
     digest: String,
     hash: String,
@@ -22,7 +20,6 @@ impl PasswordDao for SqlitePassword {
 
     async fn begin(&self, digest: &str) -> Result<Lookup<Self::Change>, ()> {
         let mut tx = self.0.begin().await.map_err(|_| ())?;
-        map_err(|_| ())?;
         let Some(identity) = admin_access::identity(&mut tx, digest)
             .await
             .map_err(|_| ())?
