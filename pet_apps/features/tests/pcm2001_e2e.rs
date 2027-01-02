@@ -25,6 +25,10 @@ async fn pcm2001_e2e_001_creation_preserves_next_name_draft_and_commits_once(
         &[
             ("PET_DATABASE_URL", database),
             ("PET_AUTHORIZED_ROOT", root.to_string_lossy().into_owned()),
+            (
+                "XDG_DATA_HOME",
+                root.join("app-data").to_string_lossy().into_owned(),
+            ),
             ("RING_TEST_CLOCK", "1".into()),
             ("WEBKIT_DISABLE_DMABUF_RENDERER", "1".into()),
             ("WEBKIT_DISABLE_COMPOSITING_MODE", "1".into()),
@@ -112,6 +116,10 @@ async fn pcm2001_e2e_002_enter_creates_once_with_ime_modifier_busy_and_draft_gua
         &[
             ("PET_DATABASE_URL", database),
             ("PET_AUTHORIZED_ROOT", root.to_string_lossy().into_owned()),
+            (
+                "XDG_DATA_HOME",
+                root.join("app-data").to_string_lossy().into_owned(),
+            ),
             ("RING_TEST_CLOCK", "1".into()),
             ("WEBKIT_DISABLE_DMABUF_RENDERER", "1".into()),
             ("WEBKIT_DISABLE_COMPOSITING_MODE", "1".into()),

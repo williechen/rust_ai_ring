@@ -1,4 +1,19 @@
+use crate::common::lifecycle::lifecycle_guard;
 use crate::pml::pml2001::sql_mapper::LifeWindowStore;
+
+/// 生活窗的原生操作；由組裝入口接到 PWB2001。
+pub(crate) trait LifeDesktop: IdleWindow + Send {
+    /// 開啟生活窗；僅真正建立新視窗時啟動背景活動。
+    fn open(&self, pet: &crate::common::pet::SavedPet) -> Result<(), String>;
+    fn close(&self, id: &str) -> Result<(), String>;
+    /// 找回既有生活窗。
+    fn focus(&self, id: &str) -> Result<(), String>;
+    /// 只接受曾回報顯示失敗的那次開窗。
+    fn require_recovery(&self, id: &str, instance: uuid::Uuid) -> Result<(), String>;
+}
+
+/// 依應用程式取得生活窗操作。
+pub(crate) struct LifeDesktops(pub(crate) fn(tauri::AppHandle) -> Box<dyn LifeDesktop>);
 
 /// 讀取指定寵物的資料與活動狀態，再交由原生視窗轉接器開窗。
 pub(crate) async fn open_life_window<S: LifeWindowStore>(
@@ -42,6 +57,14 @@ pub(crate) async fn find_life_window(
     let _operation = lifecycle_guard().await;
     store.load_profile(id).await?;
     focus()
+}
+
+/// 停止指定寵物的自然活動與散步；生活窗移除時呼叫。
+pub(crate) fn stop_tasks(id: &str) {
+    idle_sessions::remove(id);
+    if let Ok(label) = crate::common::window_label::life_window_label(id) {
+        crate::pml::pml2001::api_service::implementation::roam::stop_for_pet(&label);
+    }
 }
 
 #[cfg(test)]
@@ -138,14 +161,6 @@ mod tests {
     }
 }
 
-// 產品目前單程序；全域序列化所有出／入籠、選取與啟動恢復。
-// 不持有 std::sync::MutexGuard 跨 await；Tauri command future 仍可 Send。
-static LIFECYCLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-pub(crate) async fn lifecycle_guard() -> tokio::sync::MutexGuard<'static, ()> {
-    LIFECYCLE.lock().await
-}
-
 /// 依同一生命週期順序保存啟動時的回籠預設值，回傳資料操作結果。
 pub(crate) async fn set_default_cage_status(
     write: impl std::future::Future<Output = Result<ActivityStatus, String>>,
@@ -161,7 +176,7 @@ use crate::pml::pml2001::sql_mapper::IdleChoiceStore;
 pub(crate) async fn activity_status(
     store: &impl IdleChoiceStore,
     id: &str,
-    window: &impl IdleWindow,
+    window: &(impl IdleWindow + ?Sized),
 ) -> Result<ActivityStatus, String> {
     let _operation = lifecycle_guard().await;
     store.read_choice(id, window.is_open(id)?).await
@@ -172,7 +187,7 @@ pub(crate) async fn change_idle_choice(
     store: &impl IdleChoiceStore,
     id: &str,
     choice: &str,
-    window: &impl IdleWindow,
+    window: &(impl IdleWindow + ?Sized),
 ) -> Result<ActivityStatus, String> {
     let _operation = lifecycle_guard().await;
     let outside = window.is_open(id)?;
@@ -185,22 +200,7 @@ pub(crate) async fn change_walk_choice(
     store: &impl IdleChoiceStore,
     id: &str,
     walking: bool,
-    window: &impl IdleWindow,
+    window: &(impl IdleWindow + ?Sized),
 ) -> Result<ActivityStatus, String> {
     change_idle_choice(store, id, if walking { "walk" } else { "sit" }, window).await
-}
-
-#[cfg(test)]
-mod lifecycle_lock_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn lifecycle_lock_excludes_a_second_operation() {
-        let first = lifecycle_guard().await;
-        assert!(LIFECYCLE.try_lock().is_err());
-        drop(first);
-        let _second = tokio::time::timeout(std::time::Duration::from_secs(5), lifecycle_guard())
-            .await
-            .expect("釋放第一個操作後，下一個操作應可取得生命週期鎖");
-    }
 }

@@ -26,6 +26,7 @@ mod tests {
             "pet:bad:open_control",
             "pet:00000000-0000-0000-0000-000000000001:sleep",
             "pet::open_control",
+            "pet:00000000-0000-0000-0000-000000000001:open_control:extra",
         ] {
             assert_eq!(control_menu_pet_id(invalid), None);
         }

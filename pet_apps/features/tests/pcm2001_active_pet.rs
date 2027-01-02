@@ -1,6 +1,13 @@
-use pet_features::pcm::pcm2001::api_router::store::PetStore;
+use pet_features::config::stores::pet_store;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::sqlite::SqlitePoolOptions;
+
+async fn selected(pool: &sqlx::SqlitePool) -> Option<String> {
+    sqlx::query_scalar("SELECT pet_id FROM local_pet_selection WHERE slot=1")
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+}
 
 #[tokio::test]
 async fn explicit_selection_survives_reopen_and_rejects_unknown_id() {
@@ -19,17 +26,19 @@ async fn explicit_selection_survives_reopen_and_rejects_unknown_id() {
 
     sqlx::migrate!("./migrations").run(&pool).await.unwrap();
 
-    let store = PetStore { pool: pool.clone() };
-    assert!(store.active().await.unwrap().is_none());
+    let store = pet_store(pool.clone());
+
+    assert!(selected(&pool).await.is_none());
 
     store.create("小橘").await.unwrap();
     store.create("小綠").await.unwrap();
-    assert!(store.active().await.unwrap().is_none());
+    assert!(selected(&pool).await.is_none());
 
     let chosen = store.list().await.unwrap().remove(1);
     assert_eq!(store.select(&chosen.id).await.unwrap(), chosen);
+
     assert!(store.select("missing-id").await.is_err());
-    assert_eq!(store.active().await.unwrap(), Some(chosen.clone()));
+    assert_eq!(selected(&pool).await.as_ref(), Some(&chosen.id));
 
     pool.close().await;
     let pool = SqlitePoolOptions::new()
@@ -38,10 +47,7 @@ async fn explicit_selection_survives_reopen_and_rejects_unknown_id() {
         .await
         .unwrap();
     sqlx::migrate!("./migrations").run(&pool).await.unwrap();
-    assert_eq!(
-        (PetStore { pool: pool.clone() }).active().await.unwrap(),
-        Some(chosen)
-    );
+    assert_eq!(selected(&pool).await, Some(chosen.id));
     pool.close().await;
     std::fs::remove_file(path).unwrap();
 }

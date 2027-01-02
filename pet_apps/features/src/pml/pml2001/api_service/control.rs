@@ -9,8 +9,6 @@ pub enum ActivityAction {
     Sit,
     Open,
     Cage,
-    Sleep,
-    Wake,
     Find,
 }
 
@@ -46,7 +44,7 @@ pub async fn execute(
             command_confirmed: true,
             status: Ok(store.set_walk(id, action == Walk).await?),
         }),
-        Open | Cage | Sleep | Wake | Find | Clear => {
+        Open | Cage | Find | Clear => {
             store.command(id, action).await?;
             Ok(ActivityOutcome {
                 command_confirmed: true,

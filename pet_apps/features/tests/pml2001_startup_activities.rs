@@ -1,4 +1,5 @@
-use pet_features::pml::pml2001::sql_service::activity::prepare_startup;
+use pet_features::common::pet::SavedPet;
+use pet_features::pml::pml2001::sql_service::idle::startup;
 use sqlx::SqlitePool;
 
 async fn seed_legacy(pool: &SqlitePool) {
@@ -37,10 +38,14 @@ async fn seed_legacy(pool: &SqlitePool) {
 async fn startup_fills_only_missing_local_activity_rows(pool: SqlitePool) {
     seed_legacy(&pool).await;
     for _ in 0..2 {
-        let opened = prepare_startup(&pool).await.unwrap();
+        let opened = startup(&pool).await.unwrap();
         assert_eq!(
             opened,
-            vec![("b".into(), "舊寵物乙".into(), "tortoise".into())]
+            vec![SavedPet {
+                id: "b".into(),
+                name: "舊寵物乙".into(),
+                species: "tortoise".into(),
+            }]
         );
         let rows: Vec<(String, String, bool, bool)> = sqlx::query_as(
             "SELECT pet_id,activity_type,is_activity,is_use_ai FROM pet_activity
@@ -84,7 +89,7 @@ async fn startup_rolls_back_earlier_rows_if_later_insert_fails(pool: SqlitePool)
     .execute(&pool)
     .await
     .unwrap();
-    assert!(prepare_startup(&pool).await.is_err());
+    assert!(startup(&pool).await.is_err());
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM pet_activity")
         .fetch_one(&pool)
         .await

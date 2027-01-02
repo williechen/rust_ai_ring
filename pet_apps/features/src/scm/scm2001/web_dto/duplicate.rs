@@ -35,7 +35,7 @@ impl DuplicatePreviewView {
 
 #[cfg(test)]
 mod tests {
-    use crate::fil::fil2001::web_ui::duplicate::*;
+    use crate::scm::scm2001::web_dto::duplicate::*;
 
     #[test]
     fn summary_shows_group_sizes_without_private_paths() {

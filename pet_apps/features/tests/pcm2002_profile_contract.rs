@@ -1,4 +1,4 @@
-use pet_features::pcm::pcm2001::api_service::profile::PetProfile;
+use pet_features::pcm::common::profile::PetProfile;
 
 fn sample() -> &'static str {
     r#"{"名字":"小啾","種類":"鳥",

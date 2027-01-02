@@ -29,19 +29,13 @@ impl PetSettings for SqlitePetSettings {
         tx.commit().await.map_err(|_| "無法提交寵物設定")?;
         Ok(p.clone())
     }
-    async fn save(&self, id: &str, p: &SettingsProfile) -> Result<SettingsProfile, String> {
-        let mut tx = self.0.begin().await.map_err(|_| "無法開始設定儲存")?;
-        write_profile(&mut tx, id, p).await?;
-        tx.commit().await.map_err(|_| "無法提交寵物設定")?;
-        Ok(p.clone())
-    }
 }
 
 #[cfg(test)]
 mod notification_tests {
     use crate::pcm::pcm2002::api_service::implementation::ProfileNotification;
     use crate::pcm::pcm2002::api_service::implementation::resynchronize;
-    use crate::pcm::pcm2002::api_service::implementation::save_and_notify;
+    use crate::pcm::pcm2002::api_service::implementation::save_checked_and_notify;
     use crate::pcm::pcm2002::sql_service::settings::*;
 
     struct Failed;
@@ -67,9 +61,10 @@ mod notification_tests {
             .unwrap();
         sqlx::query("CREATE TRIGGER fixture_update AFTER UPDATE ON pet_profile BEGIN INSERT INTO fixture_writes VALUES(new.id);END").execute(&pool).await.unwrap();
         let store = SqlitePetSettings(pool.clone());
-        let mut p = store.load("a").await.unwrap();
+        let original = store.load("a").await.unwrap();
+        let mut p = original.clone();
         p.name = "已提交".into();
-        let value = save_and_notify(&store, &Failed, "a", p.clone())
+        let value = save_checked_and_notify(&store, &Failed, "a", p.clone(), original)
             .await
             .unwrap();
         assert_eq!(value.profile.name, "已提交");
@@ -93,7 +88,11 @@ mod notification_tests {
                 .unwrap(),
             count
         );
-        assert!(save_and_notify(&store, &Failed, "b", p).await.is_err());
+        assert!(
+            save_checked_and_notify(&store, &Failed, "b", p.clone(), p)
+                .await
+                .is_err()
+        );
         assert_eq!(
             sqlx::query_scalar::<_, String>("SELECT name FROM pet_profile WHERE id='b'")
                 .fetch_one(&pool)
@@ -120,7 +119,7 @@ mod conflict_tests {
         let mut external = original.clone();
         external.name = "另一視窗".into();
         external.likes = vec!["陽光".into()];
-        store.save("A", &external).await.unwrap();
+        store.save_checked("A", &external, &original).await.unwrap();
         let mut draft = original.clone();
         draft.name = "我的草稿".into();
         let result = store.save_checked("A", &draft, &original).await;

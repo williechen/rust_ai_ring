@@ -1,14 +1,4 @@
 use crate::pml::pml2001::api_dto::implementation::IdleAction;
-use std::future::Future;
-
-/// 籠內狀態讀取由應用層契約隔離儲存細節。
-pub trait CageQuery {
-    fn read(&self, id: &str) -> impl Future<Output = Result<bool, String>> + Send;
-}
-
-pub async fn read(store: &impl CageQuery, id: &str) -> Result<bool, String> {
-    store.read(id).await
-}
 
 pub const INITIAL_IDLE_SECONDS: u64 = 300;
 
@@ -123,69 +113,6 @@ mod tests {
     }
 }
 
-/// 以持久化與視窗操作閉包隔離外部作用，應用用例不依賴 Tauri 或 SQLx 型別。
-pub async fn persist_then_open<W, F, O>(
-    old_caged: bool,
-    mut write: W,
-    open_window: O,
-) -> Result<(), String>
-where
-    W: FnMut(bool) -> F,
-    F: std::future::Future<Output = Result<(), String>>,
-    O: FnOnce() -> Result<(), String>,
-{
-    write(false).await?;
-    if let Err(error) = open_window() {
-        return match write(old_caged).await {
-            Ok(()) => Err(format!("開窗失敗，已恢復原回籠值：{error}")),
-            Err(rollback) => Err(format!("開窗失敗：{error}；DB 補償失敗：{rollback}")),
-        };
-    }
-    Ok(())
-}
-
-pub async fn persist_then_close<W, F, C>(mut write: W, close_window: C) -> Result<(), String>
-where
-    W: FnMut(bool) -> F,
-    F: std::future::Future<Output = Result<(), String>>,
-    C: FnOnce() -> Result<(), String>,
-{
-    write(true).await?;
-    if let Err(error) = close_window() {
-        return match write(false).await {
-            Ok(()) => Err(format!("關閉寵物視窗失敗，已恢復出籠狀態：{error}")),
-            Err(rollback) => Err(format!(
-                "關閉寵物視窗失敗：{error}；回復資料庫亦失敗：{rollback}"
-            )),
-        };
-    }
-    Ok(())
-}
-
-/// 原生操作失敗時還原完整活動快照，不能只用回籠布林值替代，
-/// 否則會遺失坐下或同時存在的其他活動狀態。
-pub async fn persist_then_apply<W, WF, A, R, RF>(
-    write: W,
-    apply: A,
-    restore: R,
-) -> Result<(), String>
-where
-    W: FnOnce() -> WF,
-    WF: std::future::Future<Output = Result<(), String>>,
-    A: FnOnce() -> Result<(), String>,
-    R: FnOnce() -> RF,
-    RF: std::future::Future<Output = Result<(), String>>,
-{
-    write().await?;
-    if let Err(error) = apply() {
-        return match restore().await {
-            Ok(()) => Err(format!("原生操作失敗，已恢復活動狀態：{error}")),
-            Err(rollback) => Err(format!("原生操作失敗：{error}；活動補償失敗：{rollback}")),
-        };
-    }
-    Ok(())
-}
-
 /// 逐隻恢復，保留每個失敗的診斷，單一 UUID 不阻止下一隻。
 pub async fn restore_each<P, Run, Fut, Failure>(pets: Vec<P>, mut restore: Run, mut report: Failure)
 where
@@ -208,204 +135,6 @@ pub struct StartupRestoreFailure {
     pub id: String,
     pub name: String,
     pub reason: String,
-}
-
-#[cfg(test)]
-mod lifecycle_contract_tests {
-    use crate::pml::pml2001::api_service::implementation::*;
-    use std::cell::Cell;
-    use std::cell::RefCell;
-    use std::future::Future;
-    use std::future::ready;
-    use std::task::Context;
-    use std::task::Poll;
-    use std::task::Waker;
-
-    // 測試閉包只提供立即就緒的結果；若仍在等待，必須明確失敗，
-    // 不能假裝已由正式非同步執行器完成。
-    fn complete_ready<F: Future>(future: F) -> F::Output {
-        let mut future = std::pin::pin!(future);
-        match future
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-        {
-            Poll::Ready(value) => value,
-            Poll::Pending => panic!("fixture unexpectedly yielded"),
-        }
-    }
-    #[test]
-    fn persist_failure_never_opens_or_closes_a_window() {
-        complete_ready(async {
-            let opened = Cell::new(false);
-            let writes = RefCell::new(Vec::new());
-            let result = persist_then_open(
-                true,
-                |flag| {
-                    writes.borrow_mut().push(flag);
-                    ready(Err("DB".into()))
-                },
-                || {
-                    opened.set(true);
-                    Ok(())
-                },
-            )
-            .await;
-            assert!(result.is_err());
-            assert!(!opened.get());
-            assert_eq!(*writes.borrow(), vec![false]);
-        });
-    }
-
-    #[test]
-    fn open_failure_restores_the_actual_old_flag() {
-        complete_ready(async {
-            for old in [true, false] {
-                let writes = RefCell::new(Vec::new());
-                let result = persist_then_open(
-                    old,
-                    |flag| {
-                        writes.borrow_mut().push(flag);
-                        ready(Ok(()))
-                    },
-                    || Err("native".into()),
-                )
-                .await;
-                assert!(result.unwrap_err().contains("native"));
-                assert_eq!(*writes.borrow(), vec![false, old]);
-            }
-        });
-    }
-
-    #[test]
-    fn success_writes_once_and_rollback_error_is_visible() {
-        complete_ready(async {
-            let writes = RefCell::new(Vec::new());
-            persist_then_open(
-                true,
-                |flag| {
-                    writes.borrow_mut().push(flag);
-                    ready(Ok(()))
-                },
-                || Ok(()),
-            )
-            .await
-            .unwrap();
-            assert_eq!(*writes.borrow(), vec![false]);
-            let calls = Cell::new(0);
-            let error = persist_then_open(
-                true,
-                |_| {
-                    calls.set(calls.get() + 1);
-                    ready(if calls.get() == 1 {
-                        Ok(())
-                    } else {
-                        Err("rollback".into())
-                    })
-                },
-                || Err("native".into()),
-            )
-            .await
-            .unwrap_err();
-            assert!(error.contains("native") && error.contains("rollback"));
-        });
-    }
-
-    #[test]
-    fn caging_does_not_close_when_db_write_fails() {
-        complete_ready(async {
-            let closed = Cell::new(false);
-            let writes = RefCell::new(Vec::new());
-            let result = persist_then_close(
-                |flag| {
-                    writes.borrow_mut().push(flag);
-                    ready(Err("db".into()))
-                },
-                || {
-                    closed.set(true);
-                    Ok(())
-                },
-            )
-            .await;
-            assert!(result.is_err());
-            assert!(!closed.get());
-            assert_eq!(*writes.borrow(), vec![true]);
-        });
-    }
-
-    #[test]
-    fn native_close_failure_restores_uncaged_or_reports_rollback_failure() {
-        complete_ready(async {
-            for fail_rollback in [false, true] {
-                let writes = RefCell::new(Vec::new());
-                let result = persist_then_close(
-                    |flag| {
-                        writes.borrow_mut().push(flag);
-                        ready(if !flag && fail_rollback {
-                            Err("rollback".into())
-                        } else {
-                            Ok(())
-                        })
-                    },
-                    || Err("native".into()),
-                )
-                .await
-                .unwrap_err();
-                assert_eq!(*writes.borrow(), vec![true, false]);
-                assert!(result.contains("native"));
-                assert_eq!(result.contains("rollback"), fail_rollback);
-            }
-        });
-    }
-
-    #[test]
-    fn successful_cage_writes_once_then_closes_once() {
-        complete_ready(async {
-            let closed = Cell::new(0);
-            let writes = RefCell::new(Vec::new());
-            persist_then_close(
-                |flag| {
-                    writes.borrow_mut().push(flag);
-                    ready(Ok(()))
-                },
-                || {
-                    closed.set(closed.get() + 1);
-                    Ok(())
-                },
-            )
-            .await
-            .unwrap();
-            assert_eq!(*writes.borrow(), vec![true]);
-            assert_eq!(closed.get(), 1);
-        });
-    }
-
-    #[test]
-    fn close_runs_after_persist_and_rollback_runs_after_failed_close() {
-        complete_ready(async {
-            let events = RefCell::new(Vec::new());
-            let error = persist_then_close(
-                |flag| {
-                    events.borrow_mut().push(if flag {
-                        "persist-caged"
-                    } else {
-                        "restore-uncaged"
-                    });
-                    ready(Ok(()))
-                },
-                || {
-                    events.borrow_mut().push("close");
-                    Err("native".into())
-                },
-            )
-            .await
-            .unwrap_err();
-            assert_eq!(
-                *events.borrow(),
-                vec!["persist-caged", "close", "restore-uncaged"]
-            );
-            assert_eq!(error, "關閉寵物視窗失敗，已恢復出籠狀態：native");
-        });
-    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -551,13 +280,17 @@ pub(crate) mod idle_sessions {
         status(id)
     }
 
-    fn publish(id: &str, window: &impl IdleWindow) {
+    fn publish(id: &str, window: &(impl IdleWindow + ?Sized)) {
         if let Ok(snapshot) = status(id) {
             window.publish(snapshot);
         }
     }
 
-    fn apply(window: &impl IdleWindow, id: &str, action: IdleAction) -> Result<(), String> {
+    fn apply(
+        window: &(impl IdleWindow + ?Sized),
+        id: &str,
+        action: IdleAction,
+    ) -> Result<(), String> {
         let state = window.state(id)?;
         if state == PetState::Sleeping && action != IdleAction::Sleep {
             window.dispatch(id, PetCommand::Wake)?;
@@ -572,7 +305,7 @@ pub(crate) mod idle_sessions {
         Ok(())
     }
 
-    pub(crate) fn start(id: &str, window: &impl IdleWindow) -> Option<uuid::Uuid> {
+    pub(crate) fn start(id: &str, window: &(impl IdleWindow + ?Sized)) -> Option<uuid::Uuid> {
         let token = uuid::Uuid::new_v4();
         {
             let mut all = entries().lock().ok()?;
@@ -596,14 +329,14 @@ pub(crate) mod idle_sessions {
 
     pub(crate) async fn run(
         store: &impl IdleChoiceStore,
-        window: &impl IdleWindow,
+        window: &(impl IdleWindow + ?Sized),
         id: &str,
         token: uuid::Uuid,
     ) {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             // 同一把鎖涵蓋 token 核對與本輪副作用，舊工作不能推進重開後的新生活窗。
-            let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
+            let _operation = crate::common::lifecycle::lifecycle_guard().await;
             if !entries()
                 .lock()
                 .is_ok_and(|all| all.get(id).is_some_and(|e| e.token == token))
@@ -618,7 +351,7 @@ pub(crate) mod idle_sessions {
 
     async fn poll(
         store: &impl IdleChoiceStore,
-        window: &impl IdleWindow,
+        window: &(impl IdleWindow + ?Sized),
         id: &str,
     ) -> Result<(), String> {
         if !window.is_open(id)? {
@@ -653,7 +386,7 @@ pub(crate) mod idle_sessions {
         Ok(())
     }
 
-    pub(crate) fn response(window: &impl IdleWindow, id: &str) -> Result<(), String> {
+    pub(crate) fn response(window: &(impl IdleWindow + ?Sized), id: &str) -> Result<(), String> {
         let exists = {
             let mut all = entries().lock().map_err(|_| "自然活動鎖無法使用")?;
             all.get_mut(id).map(|e| e.model.response(e.now())).is_some()
@@ -665,7 +398,7 @@ pub(crate) mod idle_sessions {
     }
 
     /// 資格提交後立即取消已失去資格的動作；自然排程的期限與選取計數維持原值。
-    pub(crate) fn reconcile_choice(window: &impl IdleWindow, id: &str, choice: &str) {
+    pub(crate) fn reconcile_choice(window: &(impl IdleWindow + ?Sized), id: &str, choice: &str) {
         let changed = entries().lock().is_ok_and(|mut all| {
             all.get_mut(id)
                 .is_some_and(|entry| entry.model.reconcile_choice(choice))
@@ -678,11 +411,11 @@ pub(crate) mod idle_sessions {
     #[cfg(feature = "e2e-tests")]
     pub(crate) async fn advance(
         store: &(impl IdleChoiceStore + LifeWindowStore),
-        window: &impl IdleWindow,
+        window: &(impl IdleWindow + ?Sized),
         id: &str,
         seconds: u64,
     ) -> Result<IdleStatus, String> {
-        let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
+        let _operation = crate::common::lifecycle::lifecycle_guard().await;
         store.load_profile(id).await?;
         if let Some(e) = entries()
             .lock()
@@ -802,7 +535,7 @@ pub(crate) mod roam {
         let (mut dx, mut dy) = (2, 1);
         let mut stalled = 0_u8;
         while active.load(Ordering::Acquire) {
-            let lifecycle = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
+            let lifecycle = crate::common::lifecycle::lifecycle_guard().await;
             if !active.load(Ordering::Acquire) {
                 break;
             }
@@ -846,23 +579,6 @@ pub(crate) mod roam {
     #[cfg(test)]
     mod task_tests {
         use super::*;
-
-        #[test]
-        fn runtime_cleanup_cancels_only_the_removed_pet() {
-            let a = uuid::Uuid::new_v4().to_string();
-            let b = uuid::Uuid::new_v4().to_string();
-            let la = crate::pwb::pwb2001::api_router::windows::label(&a).unwrap();
-            let lb = crate::pwb::pwb2001::api_router::windows::label(&b).unwrap();
-            let aa = register_task(&la).unwrap();
-            let bb = register_task(&lb).unwrap();
-            let runtime = crate::pwb::pwb2001::api_service::runtime::Runtime::default();
-            runtime.remove(&a);
-            assert!(!aa.load(Ordering::Acquire));
-            assert!(bb.load(Ordering::Acquire));
-            stop_for_pet(&lb);
-            finish_task(&la, &aa);
-            finish_task(&lb, &bb);
-        }
 
         #[test]
         fn find_cancels_only_target_pet_roaming() {
@@ -1062,7 +778,7 @@ pub(crate) mod roam {
         #[test]
         fn window_label_is_per_pet_not_control_or_fixed_pet() {
             let id = uuid::Uuid::new_v4().to_string();
-            let label = crate::pwb::pwb2001::api_router::windows::label(&id).unwrap();
+            let label = crate::common::window_label::life_window_label(&id).unwrap();
             assert_eq!(
                 label,
                 format!("pet-{}", uuid::Uuid::parse_str(&id).unwrap().simple())

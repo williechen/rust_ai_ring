@@ -1,3 +1,4 @@
+use crate::common::scan::{ScanFailure, ScanPort};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -11,18 +12,6 @@ pub(crate) struct ScanJobs(Active);
 pub(crate) struct ScanJob {
     active: Active,
     cancelled: Arc<AtomicBool>,
-}
-
-/// SCM2001 只依賴掃描能力；檔案走訪與授權根由原生組裝位置接入。
-pub(crate) trait ScanPort {
-    type Preview;
-
-    fn scan(&self, cancelled: &dyn Fn() -> bool) -> Result<Self::Preview, ScanFailure>;
-}
-
-pub(crate) enum ScanFailure {
-    Cancelled,
-    Failed(String),
 }
 
 impl ScanJobs {
@@ -60,7 +49,7 @@ impl ScanJob {
         self.cancelled.load(Ordering::Relaxed)
     }
 
-    pub(crate) fn run<P: ScanPort>(&self, port: &P) -> Result<Option<P::Preview>, String> {
+    pub(crate) fn run<P: ScanPort + ?Sized>(&self, port: &P) -> Result<Option<P::Preview>, String> {
         match port.scan(&|| self.cancelled()) {
             Ok(_) if self.cancelled() => Ok(None),
             Ok(preview) => Ok(Some(preview)),

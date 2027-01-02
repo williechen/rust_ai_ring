@@ -22,7 +22,7 @@ impl FileScanView {
 
 #[cfg(test)]
 mod tests {
-    use crate::fil::fil2001::web_ui::scan::*;
+    use crate::scm::scm2001::web_dto::scan::*;
 
     #[test]
     fn counts_are_visible_but_private_values_are_discarded() {

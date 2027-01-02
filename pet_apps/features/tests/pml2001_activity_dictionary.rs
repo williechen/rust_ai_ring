@@ -158,9 +158,10 @@ async fn local_activity_status_returns_current_dictionary_labels_and_preserves_o
         INSERT INTO codemap(id,category,code,value) VALUES ('wrong-walk','species','walk','錯誤命名空間');
         INSERT INTO pet_activity(id,pet_id,owner_id,activity_type,is_activity)
         VALUES ('remote','b','other-owner','walk',1);").await.unwrap();
-    let status = pet_features::pml::pml2001::sql_service::activity::switch(&pool, "a", true)
+    pet_features::pml::pml2001::sql_service::idle::configure(&pool, "a", "walk")
         .await
         .unwrap();
+    let status = pet_features::pml::pml2001::sql_service::activity::status(&pool, "a")
     let json = serde_json::to_value(status).unwrap();
     assert_eq!(json["walk_label"], "花園散步");
     assert_eq!(json["sit_label"], "坐下");

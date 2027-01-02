@@ -134,7 +134,6 @@ pub(crate) fn IdleChoices(
 }
 
 use crate::pml::pml2001::api_service::control::ActivityAction;
-use crate::scm::scm2001::web_service::navigation::ControlPage;
 use leptos::task::spawn_local;
 
 #[component]
@@ -142,12 +141,13 @@ pub(crate) fn ActivityWorkspace(
     id: String,
     busy: ReadSignal<bool>,
     set_busy: WriteSignal<bool>,
-    page: RwSignal<ControlPage>,
+    on_open_settings: Callback<()>,
 ) -> impl IntoView {
     use crate::pml::pml2001::api_service::control::ActivityAction::*;
 
     let natural_id = id.clone();
-    let status = ArcRwSignal::new(None::<crate::common::web::bridge::ActivityStatus>);
+    let status =
+        ArcRwSignal::new(None::<crate::pml::pml2001::api_service::control::ActivityStatus>);
     let error = ArcRwSignal::new(None::<String>);
 
     let find_confirmed = RwSignal::new(false);
@@ -269,10 +269,7 @@ pub(crate) fn ActivityWorkspace(
                         <h3>"調整寵物資料"</h3>
                         <p>"名字、喜好和啟動預設集中在設定。"</p>
                         <button type="button"
-                            on:click=move |_| {
-                                page.set(ControlPage::Settings);
-                                ControlPage::Settings.focus_tab();
-                            }
+                            on:click=move |_| on_open_settings.run(())
                         >"前往設定"</button>
                     </section>
                 </div>

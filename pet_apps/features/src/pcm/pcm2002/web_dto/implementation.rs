@@ -1,4 +1,4 @@
-use crate::pcm::pcm2001::api_service::profile::PetProfile;
+use crate::pcm::common::profile::PetProfile;
 
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct SettingsDraft {

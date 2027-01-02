@@ -1,5 +1,5 @@
-use crate::pcm::pcm2001::api_router::store::PetStore;
-use crate::pcm::pcm2001::api_router::store::SavedPet;
+use crate::common::pet::SavedPet;
+use crate::common::window_label::{life_window_label, pet_id_from_window_label};
 #[cfg(test)]
 use crate::pwb::pwb2001::api_service::position::centered_position;
 use crate::pwb::pwb2001::api_service::recovery::{RecoveryWindow, recover};
@@ -15,20 +15,9 @@ use tauri::Manager;
 use tauri::PhysicalPosition;
 use tauri::State;
 
-pub(crate) fn label(id: &str) -> Result<String, String> {
-    let id = uuid::Uuid::parse_str(id).map_err(|_| "寵物ID格式錯誤")?;
-    Ok(format!("pet-{}", id.simple()))
-}
-
-pub(crate) fn pet_id_from_window_label(window_label: &str) -> Option<String> {
-    window_label
-        .strip_prefix("pet-")
-        .and_then(|raw| uuid::Uuid::parse_str(raw).ok())
-        .map(|id| id.to_string())
-}
-
-pub fn open(app: &tauri::AppHandle, pet: &SavedPet) -> Result<(), String> {
-    let name = label(&pet.id)?;
+/// 開啟生活窗；回傳是否真正建立了新視窗，已存在時只聚焦。
+pub fn open(app: &tauri::AppHandle, pet: &SavedPet) -> Result<bool, String> {
+    let name = life_window_label(&pet.id)?;
     let runtime = app.state::<Runtime>();
     // 同 ID 開窗序列化；只有準備完成、已顯示的生活窗可以被聚焦。
     let mut machines = runtime.machines.lock().map_err(|_| "寵物狀態無法使用")?;
@@ -36,7 +25,7 @@ pub fn open(app: &tauri::AppHandle, pet: &SavedPet) -> Result<(), String> {
         if window.is_visible().map_err(|e| e.to_string())? {
             window.set_focus().map_err(|e| e.to_string())?;
         }
-        return Ok(());
+        return Ok(false);
     }
     let count = machines.len();
     let instance = uuid::Uuid::new_v4();
@@ -77,10 +66,7 @@ pub fn open(app: &tauri::AppHandle, pet: &SavedPet) -> Result<(), String> {
             finish_close(&window_app, &id, instance);
         }
     });
-    // 僅真正建立新生活窗後啟動；既有窗 show/focus 早退不重複 spawn。
-    crate::config::native::roam::start_idle(app.clone(), &pet.id);
-    crate::config::native::roam::spawn_for_pet(app.clone(), name);
-    Ok(())
+    Ok(true)
 }
 
 pub fn dispatch_and_emit(
@@ -112,7 +98,7 @@ pub async fn report_pet_life_window_failure(
     instance: uuid::Uuid,
 ) -> Result<(), String> {
     let id = pet_id_from_window_label(window.label()).ok_or("僅生活窗可回報顯示失敗")?;
-    let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
+    let _operation = crate::common::lifecycle::lifecycle_guard().await;
     let app = window.app_handle();
     let control = app.get_webview_window("main").ok_or("控制台不存在")?;
     app.state::<Runtime>().report_failure(&id, instance)?;
@@ -128,79 +114,15 @@ pub async fn report_pet_life_window_failure(
     Ok(())
 }
 
-/// 從控制台回籠曾顯示失敗的那次開窗，過期提示無法影響新視窗。
-#[tauri::command]
-pub async fn recover_pet_life_window(
-    id: String,
-    instance: uuid::Uuid,
-    window: tauri::WebviewWindow,
-    store: State<'_, PetStore>,
-) -> Result<(), String> {
-    if window.label() != "main" {
-        return Err("僅控制台可回籠顯示失敗的生活窗".into());
-    }
-    let app = window.app_handle();
-    crate::pml::pml2001::api_service::life_window::close_life_window(&*store, &id, || {
-        app.state::<Runtime>().require_recovery(&id, instance)?;
-        close_window(app, &id)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn saved_pet_profile(id: String, store: State<'_, PetStore>) -> Result<SavedPet, String> {
-    store.profile(&id).await
-}
-
 #[tauri::command]
 pub fn get_saved_pet_state(id: String, runtime: State<'_, Runtime>) -> Result<PetSnapshot, String> {
     runtime.snapshot(&id)
 }
 
-#[tauri::command]
-pub fn send_saved_pet_command(
-    id: String,
-    command: PetCommand,
-    app: tauri::AppHandle,
-) -> Result<PetSnapshot, String> {
-    dispatch_and_emit(&app, &id, command)
-}
-
-#[tauri::command]
-pub async fn open_saved_pet(
-    id: String,
-    app: tauri::AppHandle,
-    store: State<'_, PetStore>,
-) -> Result<(), String> {
-    crate::pml::pml2001::api_service::life_window::open_life_window(&*store, &id, |pet| {
-        open(&app, pet)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn cage_saved_pet(
-    id: String,
-    app: tauri::AppHandle,
-    store: State<'_, PetStore>,
-) -> Result<(), String> {
-    cage_with_store(&app, &store, &id).await
-}
-
-pub async fn cage_with_store(
-    app: &tauri::AppHandle,
-    store: &PetStore,
-    id: &str,
-) -> Result<(), String> {
-    crate::pml::pml2001::api_service::life_window::close_life_window(store, id, || {
-        close_window(app, id)
-    })
-    .await
-}
-
-fn close_window(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
+/// 關閉指定生活窗並清除對應狀態。
+pub(crate) fn close_window(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
     let instance = app.state::<Runtime>().instance(id);
-    if let Some(window) = app.get_webview_window(&label(id)?) {
+    if let Some(window) = app.get_webview_window(&life_window_label(id)?) {
         window.destroy().map_err(|e| e.to_string())?;
     }
     if let Some(instance) = instance {
@@ -223,40 +145,23 @@ fn finish_close(app: &tauri::AppHandle, id: &str, instance: uuid::Uuid) {
     }
 }
 
-#[tauri::command]
-pub async fn set_pet_default_caged(
-    id: String,
-    caged: bool,
-    store: State<'_, PetStore>,
-) -> Result<crate::pml::pml2001::api_dto::implementation::ActivityStatus, String> {
-    crate::pml::pml2001::api_service::life_window::set_default_cage_status(
-        store.set_default_caged(&id, caged),
-    )
-    .await
-}
-
-#[tauri::command]
-pub async fn find_saved_pet(
-    id: String,
-    app: tauri::AppHandle,
-    store: State<'_, PetStore>,
-) -> Result<(), String> {
-    crate::pml::pml2001::api_service::life_window::find_life_window(&*store, &id, || {
-        focus_life_window(&app, &id)
-    })
-    .await
-}
-
-fn focus_life_window(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
-    let name = label(id)?;
-    let window = app.get_webview_window(&name).ok_or("寵物尚未出籠")?;
+/// 取得已顯示的生活窗；載入中的視窗不能定位。
+pub(crate) fn visible_life_window(
+    app: &tauri::AppHandle,
+    id: &str,
+) -> Result<tauri::WebviewWindow, String> {
+    let window = app
+        .get_webview_window(&life_window_label(id)?)
+        .ok_or("寵物尚未出籠")?;
     if !window.is_visible().map_err(|error| error.to_string())? {
         return Err("生活窗尚在載入，請稍後再試，或回籠後重試".into());
     }
-    crate::pml::pml2001::api_service::implementation::roam::stop_for_pet(&name);
-    let result = recover(&LifeWindowRecovery(&window));
-    crate::config::native::roam::spawn_for_pet(app.clone(), name);
-    result.map_err(|e| format!("找回寵物失敗：{e}"))
+    Ok(window)
+}
+
+/// 將生活窗移回主要螢幕並顯示在前景。
+pub(crate) fn recover_life_window(window: &tauri::WebviewWindow) -> Result<(), String> {
+    recover(&LifeWindowRecovery(window)).map_err(|e| format!("找回寵物失敗：{e}"))
 }
 
 struct LifeWindowRecovery<'a>(&'a tauri::WebviewWindow);
@@ -297,20 +202,8 @@ mod tests {
     use crate::pwb::pwb2001::api_router::windows::*;
 
     #[test]
-    fn close_event_accepts_only_uuid_pet_windows() {
-        let id = uuid::Uuid::new_v4();
-        assert_eq!(
-            pet_id_from_window_label(&format!("pet-{}", id.simple())),
-            Some(id.to_string())
-        );
-        assert_eq!(pet_id_from_window_label("main"), None);
-        assert_eq!(pet_id_from_window_label("pet-invalid"), None);
-        assert_eq!(pet_id_from_window_label("pet-../../x"), None);
-    }
-
-    #[test]
     fn more_than_two_pet_states_are_independent_and_caging_is_local() {
-        let runtime = Runtime::default();
+        let runtime = Runtime::new(|_| ());
         for id in ["one", "two", "three"] {
             runtime
                 .machines
@@ -329,15 +222,6 @@ mod tests {
         assert!(runtime.snapshot("one").is_err());
         assert!(runtime.snapshot("two").is_ok());
         assert!(runtime.snapshot("three").is_ok());
-    }
-
-    #[test]
-    fn window_labels_are_derived_from_each_uuid_not_a_two_window_limit() {
-        let labels: std::collections::HashSet<_> = (0..12)
-            .map(|_| label(&uuid::Uuid::new_v4().to_string()).unwrap())
-            .collect();
-        assert_eq!(labels.len(), 12);
-        assert!(label("../invalid").is_err());
     }
 
     #[test]

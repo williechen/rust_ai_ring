@@ -16,7 +16,7 @@ pub async fn configure(pool: &sqlx::SqlitePool, id: &str, choice: &str) -> Resul
     tx.commit().await.map_err(|_| "資格提交失敗".into())
 }
 
-pub async fn startup(pool: &sqlx::SqlitePool) -> Result<Vec<(String, String, String)>, String> {
+pub async fn startup(pool: &sqlx::SqlitePool) -> Result<Vec<crate::common::pet::SavedPet>, String> {
     let mut tx = pool
         .begin_with("BEGIN IMMEDIATE")
         .await

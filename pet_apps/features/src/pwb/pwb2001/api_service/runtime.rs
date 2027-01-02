@@ -1,7 +1,6 @@
 //! 管理同一寵物每次開窗的身分、狀態與恢復權限。
 
 use crate::common::domain::{PetCommand, PetMachine, PetSnapshot};
-use crate::pml::pml2001::api_service::implementation::{idle_sessions, roam};
 use std::{collections::HashMap, sync::Mutex};
 use uuid::Uuid;
 
@@ -24,9 +23,18 @@ impl RuntimeWindow {
 #[derive(Default)]
 pub(crate) struct Runtime {
     pub(crate) machines: Mutex<HashMap<String, RuntimeWindow>>,
+    /// 生活窗移除時停止該寵物的背景活動，由組裝入口注入。
+    stop_tasks: fn(&str),
 }
 
 impl Runtime {
+    pub(crate) fn new(stop_tasks: fn(&str)) -> Self {
+        Self {
+            machines: Mutex::default(),
+            stop_tasks,
+        }
+    }
+
     pub(crate) fn snapshot(&self, id: &str) -> Result<PetSnapshot, String> {
         self.machines
             .lock()
@@ -76,16 +84,9 @@ impl Runtime {
 
     /// 清除已確認可移除的寵物，包含脫離 Runtime 記錄的舊任務。
     pub(crate) fn remove(&self, id: &str) {
-        Self::stop_tasks(id);
+        (self.stop_tasks)(id);
         if let Ok(mut pets) = self.machines.lock() {
             pets.remove(id);
-        }
-    }
-
-    fn stop_tasks(id: &str) {
-        idle_sessions::remove(id);
-        if let Ok(id) = Uuid::parse_str(id) {
-            roam::stop_for_pet(&format!("pet-{}", id.simple()));
         }
     }
 
@@ -101,7 +102,7 @@ impl Runtime {
             return false;
         }
         pets.remove(id);
-        Self::stop_tasks(id);
+        (self.stop_tasks)(id);
         true
     }
 }
@@ -112,7 +113,7 @@ mod tests {
 
     #[test]
     fn pwb2001_unit_001_stale_recovery_and_destroy_leave_reopened_window_intact() {
-        let runtime = Runtime::default();
+        let runtime = Runtime::new(|_| ());
         let id = Uuid::new_v4().to_string();
         let old = Uuid::new_v4();
         let new = Uuid::new_v4();

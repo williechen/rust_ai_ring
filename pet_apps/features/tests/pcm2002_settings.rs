@@ -1,6 +1,24 @@
 use pet_features::pcm::pcm2002::api_service::implementation as settings;
-use pet_features::pcm::pcm2002::api_service::implementation::SettingsProfile;
+use pet_features::pcm::pcm2002::api_service::implementation::{PetSettings, SettingsProfile};
 use pet_features::pcm::pcm2002::sql_service::settings::SqlitePetSettings;
+
+struct Quiet;
+impl settings::ProfileNotification for Quiet {
+    fn notify(&self, _: &str, _: &SettingsProfile) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+async fn save(
+    store: &SqlitePetSettings,
+    id: &str,
+    profile: SettingsProfile,
+) -> Result<SettingsProfile, String> {
+    let original = store.load("a").await?;
+    settings::save_checked_and_notify(store, &Quiet, id, profile, original)
+        .await
+        .map(|saved| saved.profile)
+}
 
 fn profile() -> SettingsProfile {
     SettingsProfile {
@@ -31,15 +49,15 @@ async fn five_fields_roundtrip_preserves_ownership_activity_defaults_and_unrelat
 ) {
     seed(&pool).await;
     let store = SqlitePetSettings(pool.clone());
-    let saved = settings::save(&store, "a", profile()).await.unwrap();
+    let saved = save(&store, "a", profile()).await.unwrap();
     assert_eq!(saved.name, "新名字");
     assert_eq!(saved.likes, vec!["太陽", "草"]);
-    assert_eq!(settings::load(&store, "a").await.unwrap(), saved);
-    assert!(settings::save(&store, "b", profile()).await.is_err());
-    assert!(settings::load(&store, "b").await.is_err());
-    assert!(settings::save(&store, "missing", profile()).await.is_err());
+    assert_eq!(store.load("a").await.unwrap(), saved);
+    assert!(save(&store, "b", profile()).await.is_err());
+    assert!(store.load("b").await.is_err());
+    assert!(save(&store, "missing", profile()).await.is_err());
     assert!(
-        settings::save(
+        save(
             &store,
             "a",
             SettingsProfile {
@@ -74,7 +92,7 @@ async fn five_fields_roundtrip_preserves_ownership_activity_defaults_and_unrelat
     assert!(active);
     sqlx::raw_sql("CREATE TRIGGER fail_settings BEFORE INSERT ON pet_extra BEGIN SELECT RAISE(ABORT,'settings ixture'); END;").execute(&pool).await.unwrap();
     assert!(
-        settings::save(
+        save(
             &store,
             "a",
             SettingsProfile {
@@ -85,8 +103,9 @@ async fn five_fields_roundtrip_preserves_ownership_activity_defaults_and_unrelat
         .await
         .is_err()
     );
-    assert_eq!(settings::load(&store, "a").await.unwrap(), saved);
+    assert_eq!(store.load("a").await.unwrap(), saved);
 }
+
 #[sqlx::test]
 async fn file_pool_restart_loads_same_saved_five_fields() {
     let file = std::env::temp_dir().join(format!("pet-settings-{}.sqlite", uuid::Uuid::new_v4()));
@@ -98,7 +117,7 @@ async fn file_pool_restart_loads_same_saved_five_fields() {
         .unwrap();
     sqlx::migrate!("./migrations").run(&pool).await.unwrap();
     seed(&pool).await;
-    let p = settings::save(&SqlitePetSettings(pool.clone()), "a", profile())
+    let p = save(&SqlitePetSettings(pool.clone()), "a", profile())
         .await
         .unwrap();
     pool.close().await;
@@ -107,12 +126,7 @@ async fn file_pool_restart_loads_same_saved_five_fields() {
         .connect(&url)
         .await
         .unwrap();
-    assert_eq!(
-        settings::load(&SqlitePetSettings(pool.clone()), "a")
-            .await
-            .unwrap(),
-        p
-    );
+    assert_eq!(SqlitePetSettings(pool.clone()).load("a").await.unwrap(), p);
     pool.close().await;
     std::fs::remove_file(file).unwrap();
 }

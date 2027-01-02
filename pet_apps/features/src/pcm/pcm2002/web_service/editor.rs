@@ -1,5 +1,5 @@
-use crate::common::web::bridge;
-use crate::pcm::pcm2001::api_service::profile::PetProfile;
+use super::bridge;
+use crate::pcm::common::profile::PetProfile;
 use crate::pcm::pcm2002::web_dto::implementation::SettingsDraft as Draft;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -105,14 +105,9 @@ pub fn PetSettingsEditor(
             status.set("正在讀取設定…".into());
 
             spawn_local(async move {
-                #[cfg(target_arch = "wasm32")]
                 let result = bridge::load_idle_settings(&id)
                     .await
                     .map(|v| (v.profile, v.revision, v.available, v.custom_idle));
-                #[cfg(not(target_arch = "wasm32"))]
-                let result = bridge::load_pet_settings(&id)
-                    .await
-                    .map(|p| (p, 0u32, false, false));
                 if !request
                     .with_untracked(|r| r.accepts(version, &selected_id.get_untracked(), &id))
                 {
@@ -287,7 +282,7 @@ pub fn PetSettingsEditor(
         let version = request.with_untracked(|r| r.generation());
         busy.set(true);
         spawn_local(async move {
-            let result = crate::common::web::bridge::resync_pet_settings(&id).await;
+            let result = crate::pcm::pcm2002::web_service::bridge::resync_pet_settings(&id).await;
             if !request.with_untracked(|r| r.accepts(version, &selected_id.get_untracked(), &id)) {
                 return;
             }

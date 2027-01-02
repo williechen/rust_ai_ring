@@ -19,7 +19,7 @@ async fn pml2001_e2e_001_idle_eligibility_five_minutes_then_random_five_to_fifte
         .filename(std::path::absolute(options.get_filename()).unwrap())
         .to_url_lossy()
         .to_string();
-    let store = pet_features::pcm::pcm2001::api_router::store::PetStore { pool: pool.clone() };
+    let store = pet_features::config::stores::pet_store(pool.clone());
     let a = store.create("計時甲").await.unwrap();
     let other = store.create("計時乙").await.unwrap();
     sqlx::query("UPDATE pet_profile SET is_default_closure=(id=?)")
@@ -34,6 +34,10 @@ async fn pml2001_e2e_001_idle_eligibility_five_minutes_then_random_five_to_fifte
             &[
                 ("PET_DATABASE_URL", database.clone()),
                 ("PET_AUTHORIZED_ROOT", root.to_string_lossy().into_owned()),
+                (
+                    "XDG_DATA_HOME",
+                    root.join("app-data").to_string_lossy().into_owned(),
+                ),
                 ("RING_TEST_CLOCK", "1".into()),
                 ("WEBKIT_DISABLE_DMABUF_RENDERER", "1".into()),
                 ("WEBKIT_DISABLE_COMPOSITING_MODE", "1".into()),

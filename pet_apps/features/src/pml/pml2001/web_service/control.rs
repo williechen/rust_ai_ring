@@ -1,4 +1,4 @@
-use crate::common::web::bridge::{self, ActivityBridge};
+use super::bridge::{self, ActivityBridge};
 use crate::pml::pml2001::api_dto::implementation::ActivityStatus;
 use crate::pml::pml2001::api_service::control::{ActivityAction, ActivityOutcome, execute};
 

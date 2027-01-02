@@ -274,7 +274,10 @@ async fn already_upgraded_database_merges_generated_duplicates_and_reopens() {
         .await
         .unwrap();
     assert!(status.outside && !status.roaming && status.default_caged);
-    let walking = pet_features::pml::pml2001::sql_service::activity::switch(&reopened, "a", true)
+    pet_features::pml::pml2001::sql_service::idle::configure(&reopened, "a", "walk")
+        .await
+        .unwrap();
+    let walking = pet_features::pml::pml2001::sql_service::activity::status(&reopened, "a")
         .await
         .unwrap();
     assert!(walking.outside && walking.roaming);
@@ -394,8 +397,11 @@ async fn dictionary_conversion_is_atomic_and_rejects_future_display_names() {
                 .await;
         assert!(updated.is_err(), "{bad:?}");
     }
+    pet_features::pml::pml2001::sql_service::idle::configure(&pool, "a", "walk")
+        .await
+        .unwrap();
     assert!(
-        pet_features::pml::pml2001::sql_service::activity::switch(&pool, "a", true)
+        pet_features::pml::pml2001::sql_service::activity::status(&pool, "a")
             .await
             .unwrap()
             .roaming

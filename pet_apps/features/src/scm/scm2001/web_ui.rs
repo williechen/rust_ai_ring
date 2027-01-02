@@ -1,5 +1,5 @@
-use crate::common::web::bridge;
-use crate::fil::fil2001::web_service::generation::accept_scan_result;
+use crate::common::web::generation::accept_scan_result;
+use crate::scm::scm2001::web_service::bridge;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 

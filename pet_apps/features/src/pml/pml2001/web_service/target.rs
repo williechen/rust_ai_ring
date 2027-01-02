@@ -1,4 +1,4 @@
-use crate::pcm::pcm2001::api_service::implementation::CreatedPet as SavedPet;
+use crate::common::pet::SavedPet;
 
 /// 僅允許已選且仍存在於最新清單的寵物進入互動操作；不呼叫 IPC。
 pub(crate) fn activity_target(pets: &[SavedPet], selected: Option<&str>) -> Option<String> {

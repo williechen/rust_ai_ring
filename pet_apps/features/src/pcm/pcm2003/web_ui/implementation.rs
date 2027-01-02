@@ -44,7 +44,8 @@ pub fn ChatBubble(
         set_chat_error.set(None);
 
         spawn_local(async move {
-            let result = crate::common::web::bridge::chat_with_pet(&pet_id, message).await;
+            let result =
+                crate::pcm::pcm2003::web_service::bridge::chat_with_pet(&pet_id, message).await;
             if selected.get_untracked().as_deref() != Some(pet_id.as_str())
                 || !context.with_untracked(|c| c.accepts(ticket))
             {

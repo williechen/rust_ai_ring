@@ -19,7 +19,7 @@ async fn pcm2003_e2e_001_send_preserves_new_draft_and_rejects_previous_selection
         .filename(std::path::absolute(options.get_filename()).unwrap())
         .to_url_lossy()
         .to_string();
-    let store = pet_features::pcm::pcm2001::api_router::store::PetStore { pool: pool.clone() };
+    let store = pet_features::config::stores::pet_store(pool.clone());
     let a = store.create("計時甲").await.unwrap();
     let other = store.create("計時乙").await.unwrap();
     sqlx::query("UPDATE pet_profile SET is_default_closure=1")
@@ -32,6 +32,10 @@ async fn pcm2003_e2e_001_send_preserves_new_draft_and_rejects_previous_selection
         &[
             ("PET_DATABASE_URL", database),
             ("PET_AUTHORIZED_ROOT", root.to_string_lossy().into_owned()),
+            (
+                "XDG_DATA_HOME",
+                root.join("app-data").to_string_lossy().into_owned(),
+            ),
             ("RING_TEST_CLOCK", "1".into()),
             ("WEBKIT_DISABLE_DMABUF_RENDERER", "1".into()),
             ("WEBKIT_DISABLE_COMPOSITING_MODE", "1".into()),
@@ -137,7 +141,7 @@ async fn pcm2003_e2e_002_enter_submits_once_and_ime_modifiers_do_not_submit(
         .filename(std::path::absolute(options.get_filename()).unwrap())
         .to_url_lossy()
         .to_string();
-    let store = pet_features::pcm::pcm2001::api_router::store::PetStore { pool: pool.clone() };
+    let store = pet_features::config::stores::pet_store(pool.clone());
     let a = store.create("計時甲").await.unwrap();
     sqlx::query("UPDATE pet_profile SET is_default_closure=1")
         .execute(&pool)
@@ -149,6 +153,10 @@ async fn pcm2003_e2e_002_enter_submits_once_and_ime_modifiers_do_not_submit(
         &[
             ("PET_DATABASE_URL", database),
             ("PET_AUTHORIZED_ROOT", root.to_string_lossy().into_owned()),
+            (
+                "XDG_DATA_HOME",
+                root.join("app-data").to_string_lossy().into_owned(),
+            ),
             ("RING_TEST_CLOCK", "1".into()),
             ("WEBKIT_DISABLE_DMABUF_RENDERER", "1".into()),
             ("WEBKIT_DISABLE_COMPOSITING_MODE", "1".into()),
