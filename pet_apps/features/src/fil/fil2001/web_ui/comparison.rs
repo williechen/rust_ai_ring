@@ -1,6 +1,6 @@
-use crate::common::web::bridge::ComparisonRow;
-use crate::common::web::bridge::DirectoryComparison;
-use crate::fil::fil2001::web_service::generation::accept_scan_result;
+use crate::common::web::generation::accept_scan_result;
+use crate::fil::fil2001::web_service::bridge::ComparisonRow;
+use crate::fil::fil2001::web_service::bridge::DirectoryComparison;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::collections::BTreeMap;
@@ -72,7 +72,8 @@ pub(crate) fn FileComparison(directory: ReadSignal<Option<Vec<String>>>) -> impl
         let ticket = generation.get_untracked();
         set_loading.set(true);
         spawn_local(async move {
-            let incoming = crate::common::web::bridge::compare_authorized_directory(&path).await;
+            let incoming =
+                crate::fil::fil2001::web_service::bridge::compare_authorized_directory(&path).await;
             if !accept_scan_result(ticket, generation.get_untracked())
                 || directory.get_untracked().as_ref() != Some(&path)
             {

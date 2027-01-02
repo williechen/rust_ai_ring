@@ -1,5 +1,3 @@
-pub mod cleanup;
-
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod text_preview;
 

@@ -1,13 +1,15 @@
+use crate::common::pet::SavedPet;
+
 /// 查出屬於本機主人的寵物，並在同一筆交易紀錄選取。
 pub(crate) async fn read_and_record(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     id: &str,
-) -> Result<(String, String, String), String> {
-    let row: (String, String, String) = sqlx::query_as(
+) -> Result<SavedPet, String> {
+    let pet: SavedPet = sqlx::query_as(
         r#"SELECT id
             ,name
             ,species
-        FROM pet_profile
+        FROM pet_profile`
         WHERE id=?1
             AND owner_id='local-owner'"#,
     )
@@ -30,5 +32,5 @@ pub(crate) async fn read_and_record(
     .execute(&mut **tx)
     .await
     .map_err(|_| "無法儲存選取".to_owned())?;
-    Ok(row)
+    Ok(pet)
 }

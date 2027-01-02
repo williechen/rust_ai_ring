@@ -1,5 +1,5 @@
-use crate::common::web::bridge;
-use crate::common::web::bridge::DirectoryEntry;
+use super::bridge;
+use crate::fil::fil2001::web_service::bridge::DirectoryEntry;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::collections::BTreeMap;
@@ -115,7 +115,8 @@ pub(crate) fn FileBrowser(
         text_preview.set(None);
 
         spawn_local(async move {
-            match crate::common::web::bridge::browse_authorized_directory(&path).await {
+            match crate::fil::fil2001::web_service::bridge::browse_authorized_directory(&path).await
+            {
                 Ok(listing) => {
                     if state.with_untracked(|view| view.path() != &path) {
                         name_filter.set(String::new());
@@ -468,7 +469,7 @@ pub(crate) fn FileBrowser(
                             error.set(None);
 
                             spawn_local(async move {
-                                let result=crate::common::web::bridge::rename_authorized_entry(&path,&from,&to).await;
+                                let result=crate::fil::fil2001::web_service::bridge::rename_authorized_entry(&path,&from,&to).await;
 
                                 creating.set(false);
 
@@ -511,7 +512,7 @@ pub(crate) fn FileBrowser(
                             error.set(None);
 
                             spawn_local(async move {
-                                let result = crate::common::web::bridge::create_authorized_directory(&path, &name).await;
+                                let result = crate::fil::fil2001::web_service::bridge::create_authorized_directory(&path, &name).await;
 
                                 creating.set(false);
 

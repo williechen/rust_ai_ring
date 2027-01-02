@@ -1,4 +1,6 @@
-use serde::Serialize;
+use crate::common::scan::{
+    DuplicateGroup, DuplicatePreview, FilePreview, ScanPreview, ScanWarning, SizeCandidateGroup,
+};
 use sha2::Digest;
 use sha2::Sha256;
 use std::collections::BTreeMap;
@@ -32,36 +34,6 @@ pub enum FileOrganizerError {
 
     #[error("filesystem scan failed: {0}")]
     Io(#[from] std::io::Error),
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct FilePreview {
-    pub id: String,
-    pub relative_path: String,
-    pub size_bytes: u64,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct SizeCandidateGroup {
-    pub size_bytes: u64,
-    pub item_ids: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ScanWarning {
-    pub relative_path: String,
-    pub message: String,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ScanPreview {
-    pub files: Vec<FilePreview>,
-    pub duplicate_size_candidates: Vec<SizeCandidateGroup>,
-    pub warnings: Vec<ScanWarning>,
 }
 
 fn reject_root_euid(euid: u32) -> Result<(), FileOrganizerError> {
@@ -208,10 +180,6 @@ fn build_size_candidates(files: &[FilePreview]) -> Vec<SizeCandidateGroup> {
         .collect()
 }
 
-pub fn scan(root: &AuthorizedRoot) -> Result<FileScan, FileOrganizerError> {
-    scan_cancellable(root, || false)
-}
-
 pub(crate) fn scan_cancellable(
     root: &AuthorizedRoot,
     cancelled: impl Fn() -> bool,
@@ -262,10 +230,6 @@ pub(crate) fn scan_cancellable(
     })
 }
 
-pub fn scan_preview(root: &AuthorizedRoot) -> Result<ScanPreview, FileOrganizerError> {
-    Ok(scan(root)?.preview)
-}
-
 #[derive(Debug, Clone)]
 struct ScannedFile {
     id: String,
@@ -277,21 +241,6 @@ struct ScannedFile {
 pub struct FileScan {
     pub preview: ScanPreview,
     items: BTreeMap<String, ScannedFile>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DuplicateGroup {
-    pub digest_sha256: String,
-    pub size_bytes: u64,
-    pub item_ids: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DuplicatePreview {
-    pub groups: Vec<DuplicateGroup>,
-    pub warnings: Vec<ScanWarning>,
 }
 
 fn revalidate_scanned_file(item: &ScannedFile) -> Result<(), FileOrganizerError> {
@@ -336,10 +285,6 @@ pub(crate) fn sha256_reader(file: impl Read) -> Result<String, Error> {
         .collect::<String>();
 
     Ok(hash)
-}
-
-pub fn duplicate_preview(scan: &FileScan) -> DuplicatePreview {
-    duplicate_preview_cancellable(scan, || false).expect("non-cancellable duplicate preview")
 }
 
 pub(crate) fn duplicate_preview_cancellable(
@@ -480,7 +425,13 @@ mod tests {
             fs::read(sandbox.path.join("nested/a.txt")).unwrap(),
             b"unchanged"
         );
-        assert_eq!(scan_preview(&root).unwrap().files.len(), 1);
+        assert_eq!(
+            scan_preview_cancellable(&root, || false)
+                .unwrap()
+                .files
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -490,7 +441,7 @@ mod tests {
         fs::write(sandbox.path.join("a.txt"), &bytes).unwrap();
         fs::write(sandbox.path.join("b.txt"), &bytes).unwrap();
         let root = AuthorizedRoot::new(&sandbox.path).unwrap();
-        let scan = scan(&root).unwrap();
+        let scan = scan_cancellable(&root, || false).unwrap();
         let calls = std::cell::Cell::new(0);
         let result = duplicate_preview_cancellable(&scan, || {
             calls.set(calls.get() + 1);
@@ -508,7 +459,7 @@ mod tests {
         fs::write(sandbox.path.join("c.txt"), b"longer").unwrap();
 
         let root = AuthorizedRoot::new(&sandbox.path).unwrap();
-        let preview = scan_preview(&root).unwrap();
+        let preview = scan_preview_cancellable(&root, || false).unwrap();
 
         assert_eq!(preview.files.len(), 3);
         assert_eq!(preview.duplicate_size_candidates.len(), 1);
@@ -522,7 +473,7 @@ mod tests {
         fs::write(sandbox.path.join("secret.txt"), b"x").unwrap();
 
         let root = AuthorizedRoot::new(&sandbox.path).unwrap();
-        let preview = scan_preview(&root).unwrap();
+        let preview = scan_preview_cancellable(&root, || false).unwrap();
 
         let file = &preview.files[0];
         assert!(file.id.starts_with("item-"));
@@ -546,7 +497,7 @@ mod tests {
         symlink(&outside.path, sandbox.path.join("escape")).unwrap();
 
         let root = AuthorizedRoot::new(&sandbox.path).unwrap();
-        let preview = scan_preview(&root).unwrap();
+        let preview = scan_preview_cancellable(&root, || false).unwrap();
 
         assert!(preview.files.is_empty());
     }
@@ -577,8 +528,8 @@ mod tests {
         fs::write(sandbox.path.join("b.txt"), b"xyz").unwrap();
 
         let root = AuthorizedRoot::new(&sandbox.path).unwrap();
-        let scan = scan(&root).unwrap();
-        let duplicates = duplicate_preview(&scan);
+        let scan = scan_cancellable(&root, || false).unwrap();
+        let duplicates = duplicate_preview_cancellable(&scan, || false).unwrap();
 
         assert!(duplicates.groups.is_empty());
     }
@@ -590,8 +541,8 @@ mod tests {
         fs::write(sandbox.path.join("b.txt"), b"same").unwrap();
 
         let root = AuthorizedRoot::new(&sandbox.path).unwrap();
-        let scan = scan(&root).unwrap();
-        let duplicates = duplicate_preview(&scan);
+        let scan = scan_cancellable(&root, || false).unwrap();
+        let duplicates = duplicate_preview_cancellable(&scan, || false).unwrap();
 
         assert_eq!(duplicates.groups.len(), 1);
         assert_eq!(duplicates.groups[0].size_bytes, 4);
@@ -605,8 +556,8 @@ mod tests {
         fs::write(sandbox.path.join("b.txt"), b"longer").unwrap();
 
         let root = AuthorizedRoot::new(&sandbox.path).unwrap();
-        let scan = scan(&root).unwrap();
-        let duplicates = duplicate_preview(&scan);
+        let scan = scan_cancellable(&root, || false).unwrap();
+        let duplicates = duplicate_preview_cancellable(&scan, || false).unwrap();
 
         assert!(duplicates.groups.is_empty());
     }
@@ -622,11 +573,11 @@ mod tests {
         fs::write(&b, b"same").unwrap();
 
         let root = AuthorizedRoot::new(&sandbox.path).unwrap();
-        let scan = scan(&root).unwrap();
+        let scan = scan_cancellable(&root, || false).unwrap();
 
         fs::write(&b, b"changed-size").unwrap();
 
-        let duplicates = duplicate_preview(&scan);
+        let duplicates = duplicate_preview_cancellable(&scan, || false).unwrap();
 
         assert!(duplicates.groups.is_empty());
         assert_eq!(duplicates.warnings.len(), 1);
@@ -649,12 +600,12 @@ mod tests {
         fs::write(&outside_file, b"same").unwrap();
 
         let root = AuthorizedRoot::new(&sandbox.path).unwrap();
-        let scan = scan(&root).unwrap();
+        let scan = scan_cancellable(&root, || false).unwrap();
 
         fs::remove_file(&b).unwrap();
         symlink(&outside_file, &b).unwrap();
 
-        let duplicates = duplicate_preview(&scan);
+        let duplicates = duplicate_preview_cancellable(&scan, || false).unwrap();
 
         assert!(duplicates.groups.is_empty());
         assert_eq!(duplicates.warnings.len(), 1);

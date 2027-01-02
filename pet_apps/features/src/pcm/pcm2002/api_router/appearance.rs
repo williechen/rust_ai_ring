@@ -3,9 +3,7 @@ use super::super::api_service::appearance::{hash, png_uri, read_png, validated_p
 use super::super::api_service::implementation::{ProfileNotification, normalize};
 use super::super::sql_mapper::IdleAppearanceStore;
 use super::super::sql_service::appearance::SqliteIdleAppearance;
-use crate::pcm::pcm2001::api_router::store::PetStore;
-use crate::pwb::pwb2001::api_router::windows::pet_id_from_window_label;
-use crate::pwb::pwb2001::api_service::runtime::Runtime;
+use crate::common::window_label::{OpenWindowLookup, pet_id_from_window_label};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use uuid::Uuid;
 mod files;
@@ -27,23 +25,25 @@ fn canonical_uuid(raw: &str) -> Result<Uuid, String> {
 pub async fn load_idle_settings(
     window: WebviewWindow,
     id: String,
-    store: State<'_, PetStore>,
+    pool: State<'_, sqlx::SqlitePool>,
 ) -> Result<IdleSettings, String> {
     main_only(&window)?;
     canonical_uuid(&id)?;
-    SqliteIdleAppearance(store.pool.clone()).settings(&id).await
+    SqliteIdleAppearance(pool.inner().clone())
+        .settings(&id)
+        .await
 }
 #[tauri::command]
 pub async fn preview_idle_appearance(
     window: WebviewWindow,
     id: String,
     candidate: String,
-    store: State<'_, PetStore>,
+    pool: State<'_, sqlx::SqlitePool>,
 ) -> Result<String, String> {
     main_only(&window)?;
     canonical_uuid(&id)?;
-    let _guard = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
-    let current = SqliteIdleAppearance(store.pool.clone())
+    let _guard = crate::common::lifecycle::lifecycle_guard().await;
+    let current = SqliteIdleAppearance(pool.inner().clone())
         .settings(&id)
         .await?;
     if !current.available {
@@ -58,7 +58,7 @@ pub async fn preview_idle_appearance(
 pub async fn save_idle_appearance(
     window: WebviewWindow,
     app: AppHandle,
-    store: State<'_, PetStore>,
+    pool: State<'_, sqlx::SqlitePool>,
     mut change: ChangeIdle,
 ) -> Result<IdleSaved, String> {
     main_only(&window)?;
@@ -69,7 +69,7 @@ pub async fn save_idle_appearance(
     }
     change.profile = normalize(change.profile)?;
     // 以既有生命週期鎖序列化受限解碼、落檔與視窗讀回。
-    let _guard = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
+    let _guard = crate::common::lifecycle::lifecycle_guard().await;
     let candidate = std::mem::take(&mut change.candidate);
     let image = tokio::task::spawn_blocking(move || validated_png(&candidate))
         .await
@@ -86,7 +86,7 @@ pub async fn save_idle_appearance(
         .path()
         .app_data_dir()
         .map_err(|_| "找不到外觀儲存目錄")?;
-    let settings = SqliteIdleAppearance(store.pool.clone())
+    let settings = SqliteIdleAppearance(pool.inner().clone())
         .commit(&change, &hash(&fingerprint), &image, || {
             files::place(&root, pet, operation, &image.bytes)
         })
@@ -103,16 +103,16 @@ pub async fn save_idle_appearance(
 pub async fn get_idle_appearance(
     window: WebviewWindow,
     app: AppHandle,
-    store: State<'_, PetStore>,
+    pool: State<'_, sqlx::SqlitePool>,
     instance: Uuid,
 ) -> Result<Option<String>, String> {
     let id = pet_id_from_window_label(window.label()).ok_or("只允許生活窗讀取自身外觀")?;
-    let _guard = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
-    let runtime = app.state::<Runtime>();
-    if runtime.instance(&id) != Some(instance) {
+    let _guard = crate::common::lifecycle::lifecycle_guard().await;
+    let current = || (app.state::<OpenWindowLookup>().0)(&app, &id);
+    if current() != Some(instance) {
         return Err("生活窗已變更".into());
     }
-    let result = match SqliteIdleAppearance(store.pool.clone())
+    let result = match SqliteIdleAppearance(pool.inner().clone())
         .current(&id)
         .await?
     {
@@ -130,7 +130,7 @@ pub async fn get_idle_appearance(
             Some(read_png(file, &asset.sha256, asset.size_bytes)?)
         }
     };
-    if runtime.instance(&id) != Some(instance) {
+    if current() != Some(instance) {
         return Err("生活窗已變更".into());
     }
     Ok(result)

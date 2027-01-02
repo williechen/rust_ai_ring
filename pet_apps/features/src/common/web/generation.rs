@@ -5,7 +5,7 @@ pub(crate) fn accept_scan_result(request_generation: u64, current_generation: u6
 
 #[cfg(test)]
 mod tests {
-    use crate::fil::fil2001::web_service::generation::accept_scan_result;
+    use crate::common::web::generation::accept_scan_result;
     #[test]
     fn canceled_or_superseded_scan_cannot_restore_preview() {
         assert!(accept_scan_result(3, 3));

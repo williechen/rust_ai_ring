@@ -1,4 +1,4 @@
-use crate::pcm::pcm2001::api_service::profile::PetProfile;
+use crate::pcm::common::profile::PetProfile;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]

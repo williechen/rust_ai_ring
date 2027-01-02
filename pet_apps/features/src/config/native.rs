@@ -1,461 +1,23 @@
-use crate::pcm::common::name::normalize_new_pet_name;
 use crate::pml::pml2001::api_service::implementation::StartupRestoreFailure;
 
-use crate::common::domain::PetCommand;
-use crate::common::domain::PetMachine;
-use crate::common::domain::PetSnapshot;
-use ai_core::ChatRequest;
 use ai_core::MockChatModel;
 
 use std::sync::Arc;
-use std::sync::Mutex;
 use tauri::Emitter;
 use tauri::Manager;
-use tauri::State;
 
+use crate::fil::fil2001::api_router::scan::{AuthorizedDuplicateScan, AuthorizedFileScan};
+use crate::pcm::pcm2001::api_router::commands::DeletedPetCleanup;
 use crate::pcm::pcm2003::api_router::chat::AiState;
+use crate::pml::pml2001::api_router::restore_reports::StartupRestoreFailures;
+use crate::pml::pml2001::api_service::life_window::{LifeDesktop, LifeDesktops};
+use crate::scm::scm2001::api_router::control_window::open_control_window;
+use crate::scm::scm2001::api_router::scan::ScanSources;
 use crate::scm::scm2001::api_service::menu_scope::control_menu_pet_id;
 
-// 派發寵物指令並更新狀態
-pub(crate) fn dispatch_pet_command(
-    app: &tauri::AppHandle,
-    pet: &Mutex<PetMachine>,
-    command: PetCommand,
-) -> Result<PetSnapshot, String> {
-    let snapshot = {
-        let mut pet = pet
-            .lock()
-            .map_err(|_| "pet state lock poisoned".to_string())?;
-
-        pet.dispatch(command).map_err(|error| error.to_string())?
-    };
-
-    app.emit("pet://state-changed", snapshot)
-        .map_err(|error| error.to_string())?;
-
-    Ok(snapshot)
-}
-
-pub(crate) fn authorized_root()
--> Result<crate::fil::fil2001::api_router::organizer::AuthorizedRoot, String> {
-    let path =
-        std::env::var("PET_AUTHORIZED_ROOT").map_err(|_| "尚未設定授權掃描目錄".to_string())?;
-    crate::fil::fil2001::api_router::organizer::AuthorizedRoot::new(path)
-        .map_err(|e| format!("無法使用授權掃描目錄：{e}"))
-}
-
-// 取得寵物狀態
-#[tauri::command]
-pub(crate) fn get_pet_state(pet: State<'_, Mutex<PetMachine>>) -> Result<PetSnapshot, String> {
-    let pet = pet.lock().map_err(|_| "pet state unavailable")?;
-    Ok(pet.snapshot())
-}
-
-// 寵物指令
-#[tauri::command]
-pub(crate) fn send_pet_command(
-    app: tauri::AppHandle,
-    pet: State<'_, Mutex<PetMachine>>,
-    command: PetCommand,
-) -> Result<PetSnapshot, String> {
-    dispatch_pet_command(&app, pet.inner(), command)
-}
-
-// 與寵物進行聊天
-#[tauri::command]
-pub(crate) async fn chat_with_pet(
-    message: String,
-    pet_id: String,
-    app: tauri::AppHandle,
-    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
-    state: tauri::State<'_, AiState>,
-) -> Result<String, String> {
-    store.profile(&pet_id).await?;
-    if message.trim().is_empty() || message.len() > 4096 {
-        return Err("訊息須為1至4096位元組".into());
-    }
-    let response = state
-        .model
-        .chat(ChatRequest::new(message))
-        .await
-        .map_err(|error| error.to_string())?;
-    {
-        let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
-        store.profile(&pet_id).await?;
-        crate::pml::pml2001::api_service::implementation::idle_sessions::response(
-            &roam::Desktop(app),
-            &pet_id,
-        )?;
-    }
-    Ok(response.text)
-}
-
-pub(crate) fn authorized_browser_root()
--> Result<crate::fil::fil2001::api_router::organizer::AuthorizedRoot, String> {
-    let configured = std::env::var_os("PET_AUTHORIZED_ROOT").ok_or("尚未設定授權目錄")?;
-    let absolute = std::path::absolute(configured).map_err(|_| "授權目錄無效")?;
-    let root = crate::fil::fil2001::api_router::organizer::AuthorizedRoot::new(&absolute)
-        .map_err(|_| "授權目錄無法使用")?;
-    if root.path() != absolute {
-        return Err("授權目錄不可使用符號連結".into());
-    }
-    Ok(root)
-}
-
-#[tauri::command]
-pub(crate) async fn browse_authorized_directory(
-    path: Vec<String>,
-) -> Result<crate::fil::fil2001::api_router::browser::DirectoryListing, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::fil::fil2001::api_router::browser::browse(&authorized_browser_root()?, &path)
-    })
-    .await
-    .map_err(|_| "目錄讀取工作中斷")?
-}
-
-/// 接收主控制台請求，於背景工作唯讀開啟授權文字檔。
-#[tauri::command]
-pub(crate) async fn preview_authorized_text(
-    window: tauri::WebviewWindow,
-    path: Vec<String>,
-    name: String,
-) -> Result<String, String> {
-    if window.label() != "main" {
-        return Err("請從控制台開啟檔案預覽".into());
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::fil::fil2001::api_service::text_preview::read(
-            &authorized_browser_root()?,
-            &path,
-            &name,
-        )
-    })
-    .await
-    .map_err(|_| "文字預覽工作中斷")?
-}
-
-#[tauri::command]
-pub(crate) async fn create_authorized_directory(
-    path: Vec<String>,
-    name: String,
-) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::fil::fil2001::api_router::browser::create_directory(
-            &authorized_browser_root()?,
-            &path,
-            &name,
-        )
-    })
-    .await
-    .map_err(|_| "建立資料夾工作中斷")?
-}
-
-#[tauri::command]
-pub(crate) async fn rename_authorized_entry(
-    path: Vec<String>,
-    from: String,
-    to: String,
-) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::fil::fil2001::api_router::browser::rename_entry(
-            &authorized_browser_root()?,
-            &path,
-            &from,
-            &to,
-        )
-    })
-    .await
-    .map_err(|_| "重新命名工作中斷")?
-}
-
-#[tauri::command]
-pub(crate) async fn copy_authorized_file(
-    path: Vec<String>,
-    from: String,
-    to: String,
-) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::fil::fil2001::api_router::browser::copy_file(
-            &authorized_browser_root()?,
-            &path,
-            &from,
-            &to,
-        )
-    })
-    .await
-    .map_err(|_| "複製檔案工作中斷")?
-}
-
-#[tauri::command]
-pub(crate) async fn copy_authorized_file_to_folder(
-    from_path: Vec<String>,
-    from: String,
-    to_path: Vec<String>,
-    to: String,
-) -> Result<(), String> {
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        crate::fil::fil2001::api_router::browser::copy_file_to_folder(
-            &authorized_browser_root()?,
-            &from_path,
-            &from,
-            &to_path,
-            &to,
-        )
-    })
-    .await
-    .map_err(|_| "跨目錄複製工作中斷")?;
-    if result.is_ok() {
-        telemetry::business_event("pet", "authorized_file_copy_to_folder", "copied");
-    }
-    result
-}
-
-#[tauri::command]
-pub(crate) async fn move_authorized_file(
-    from_path: Vec<String>,
-    from: String,
-    to_path: Vec<String>,
-    to: String,
-) -> Result<(), String> {
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        crate::fil::fil2001::api_router::browser::move_file(
-            &authorized_browser_root()?,
-            &from_path,
-            &from,
-            &to_path,
-            &to,
-        )
-    })
-    .await
-    .map_err(|_| "移動檔案工作中斷")?;
-    if result.is_ok() {
-        telemetry::business_event("pet", "authorized_file_move", "moved");
-    }
-    result
-}
-
-#[tauri::command]
-pub(crate) async fn trash_authorized_file(
-    path: Vec<String>,
-    name: String,
-) -> Result<String, String> {
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        crate::fil::fil2001::api_router::browser::trash_file(
-            &authorized_browser_root()?,
-            &path,
-            &name,
-        )
-    })
-    .await
-    .map_err(|_| "垃圾桶工作中斷")?;
-    if result.is_ok() {
-        telemetry::business_event("pet", "authorized_file_trash", "trashed");
-    }
-    result
-}
-
-#[tauri::command]
-pub(crate) async fn preview_authorized_restore(
-    receipt: String,
-) -> Result<crate::fil::fil2001::api_dto::RestorePlan, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::fil::fil2001::api_router::browser::preview_restore(
-            &authorized_browser_root()?,
-            &receipt,
-        )
-    })
-    .await
-    .map_err(|_| "還原預覽工作中斷")?
-}
-
-#[tauri::command]
-pub(crate) async fn confirm_authorized_restore(
-    plan: crate::fil::fil2001::api_dto::RestorePlan,
-) -> Result<crate::fil::fil2001::api_dto::RestoreResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::fil::fil2001::api_router::browser::confirm_restore(
-            &authorized_browser_root()?,
-            &plan,
-        )
-    })
-    .await
-    .map_err(|_| "還原工作中斷，請重新核對檔案")?
-}
-
-#[tauri::command]
-pub(crate) async fn compare_authorized_directory(
-    path: Vec<String>,
-) -> Result<crate::fil::fil2001::api_router::browser::DirectoryComparison, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::fil::fil2001::api_router::browser::compare(&authorized_browser_root()?, &path)
-    })
-    .await
-    .map_err(|_| "目錄比對工作中斷")?
-}
-
-/// 由主控制台在背景讀取授權根掃描預覽。
-#[tauri::command]
-pub(crate) async fn scan_file_preview(
-    window: tauri::WebviewWindow,
-) -> Result<crate::fil::fil2001::api_router::organizer::ScanPreview, String> {
-    if window.label() != "main" {
-        return Err("請從控制台開啟掃描預覽".into());
-    }
-    tauri::async_runtime::spawn_blocking(|| {
-        crate::fil::fil2001::api_router::organizer::scan_preview(&authorized_root()?)
-            .map_err(|_| "無法掃描授權目錄".into())
-    })
-    .await
-    .map_err(|_| "掃描預覽工作中斷")?
-}
-
-#[tauri::command]
-pub(crate) fn open_control_window(app: tauri::AppHandle) -> Result<(), String> {
-    let window = app.get_webview_window("main").ok_or("控制視窗不存在")?;
-    window.show().map_err(|_| "無法顯示控制視窗")?;
-    window.set_focus().map_err(|_| "無法聚焦控制視窗".into())
-}
-
-#[tauri::command]
-pub(crate) fn quit_pet(app: tauri::AppHandle) {
-    app.exit(0);
-}
-
-#[tauri::command]
-pub(crate) fn validate_new_pet_name(name: String) -> Result<String, String> {
-    normalize_new_pet_name(&name)
-}
-
-#[tauri::command]
-pub(crate) async fn delete_pet(
-    id: String,
-    expected_name: String,
-    app: tauri::AppHandle,
-    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
-) -> Result<(), String> {
-    let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
-    let label = crate::pwb::pwb2001::api_router::windows::label(&id)?;
-    if app.get_webview_window(&label).is_some() {
-        return Err("請先在互動將寵物回籠，再刪除".into());
-    }
-    store.delete_closed_profile(&id, &expected_name).await?;
-    app.state::<crate::pwb::pwb2001::api_service::runtime::Runtime>()
-        .remove(&id);
-    Ok(())
-}
-
-#[tauri::command]
-pub(crate) async fn create_pet(
-    name: String,
-    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
-) -> Result<crate::pcm::pcm2001::api_router::store::SavedPet, String> {
-    store.create(&name).await
-}
-
-#[tauri::command]
-pub(crate) async fn pet_cage_status_by_id(
-    id: String,
-    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
-    app: tauri::AppHandle,
-) -> Result<bool, String> {
-    store.profile(&id).await?;
-    Ok(app
-        .get_webview_window(&crate::pwb::pwb2001::api_router::windows::label(&id)?)
-        .is_none())
-}
-
-#[tauri::command]
-pub(crate) async fn list_pets(
-    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
-) -> Result<Vec<crate::pcm::pcm2001::api_router::store::SavedPet>, String> {
-    store.list().await
-}
-
-#[tauri::command]
-pub(crate) async fn active_pet(
-    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
-    app: tauri::AppHandle,
-) -> Result<Option<crate::pcm::pcm2001::api_router::store::SavedPet>, String> {
-    for pet in store.list().await? {
-        if app
-            .get_webview_window(&crate::pwb::pwb2001::api_router::windows::label(&pet.id)?)
-            .is_some()
-        {
-            return Ok(Some(pet));
-        }
-    }
-    Ok(None)
-}
-
-#[tauri::command]
-pub(crate) async fn rename_pet(
-    id: String,
-    name: String,
-    app: tauri::AppHandle,
-    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
-) -> Result<crate::pcm::pcm2001::api_router::store::SavedPet, String> {
-    let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
-    let saved = store.rename(&id, &name).await?;
-    // 只通知對應生活窗，避免更名事件誤切換控制窗選取。
-    // 舊資料沒有可定位生活窗時，更名仍以 SQLite 提交為準。
-    if let Ok(label) = crate::pwb::pwb2001::api_router::windows::label(&id) {
-        if app.get_webview_window(&label).is_some() {
-            app.emit_to(label, "pet-profile-changed", &saved)
-                .map_err(|_| "已更名，但生活窗通知失敗".to_owned())?;
-        }
-    }
-    Ok(saved)
-}
-
-#[tauri::command]
-pub(crate) async fn select_pet(
-    id: String,
-    app: tauri::AppHandle,
-    store: State<'_, crate::pcm::pcm2001::api_router::store::PetStore>,
-) -> Result<crate::pcm::pcm2001::api_router::store::SavedPet, String> {
-    let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
-    let saved = store.select_for_window(&id).await?;
-    app.emit("pet-profile-changed", &saved)
-        .map_err(|_| "選取已儲存，通知失敗，請重新載入生活窗".to_owned())?;
-    Ok(saved)
-}
-
-#[derive(Default)]
-pub(crate) struct StartupRestoreFailures(
-    std::sync::Mutex<std::collections::HashMap<String, StartupRestoreFailure>>,
-);
-
-impl StartupRestoreFailures {
-    fn record(&self, failure: StartupRestoreFailure) -> Result<(), String> {
-        self.0
-            .lock()
-            .map_err(|_| "啟動失敗紀錄無法使用".to_owned())?
-            .insert(failure.id.clone(), failure);
-        Ok(())
-    }
-
-    fn snapshot(&self) -> Result<Vec<StartupRestoreFailure>, String> {
-        let mut rows: Vec<_> = self
-            .0
-            .lock()
-            .map_err(|_| "啟動失敗紀錄無法使用".to_owned())?
-            .values()
-            .cloned()
-            .collect();
-        rows.sort_by(|a, b| a.id.cmp(&b.id));
-        Ok(rows)
-    }
-}
-
-/// 管理頁重開時可讀回先於 WebView 掛載發生的啟動錯誤。
-#[tauri::command]
-pub(crate) fn startup_restore_failures(
-    reports: State<'_, StartupRestoreFailures>,
-) -> Result<Vec<StartupRestoreFailure>, String> {
-    reports.snapshot()
-}
-
 pub fn application(db: sqlx::SqlitePool) {
+    #[cfg(target_os = "linux")]
+    super::realtime::guard_cpu_limit();
     tauri::Builder::default()
         .on_window_event(|window, event| {
             // 控制台關閉僅隱藏，讓既有 show/focus IPC 能恢復同一個 main。
@@ -473,7 +35,7 @@ pub fn application(db: sqlx::SqlitePool) {
             // 原生生活窗關閉與明確回籠指令使用相同交易。
             // 控制台視窗則維持關閉時隱藏的獨立行為。
             if let Some(id) =
-                crate::pwb::pwb2001::api_router::windows::pet_id_from_window_label(window.label())
+                 crate::common::window_label::pet_id_from_window_label(window.label())
             {
                 match event {
                     tauri::WindowEvent::CloseRequested { api, .. } => {
@@ -481,16 +43,12 @@ pub fn application(db: sqlx::SqlitePool) {
                         let window = window.clone();
                         let store = window
                             .app_handle()
-                            .state::<crate::pcm::pcm2001::api_router::store::PetStore>()
+                            .state::<crate::pml::pml2001::sql_service::store::ActivityStore>()
                             .inner()
                             .clone();
                         tauri::async_runtime::spawn(async move {
                             if let Err(error) =
-                                crate::pwb::pwb2001::api_router::windows::cage_with_store(
-                                    window.app_handle(),
-                                    &store,
-                                    &id,
-                                )
+                                roam::cage(window.app_handle(), &store, &id)
                                 .await
                             {
                                 // 資料庫寫入失敗時保留生活窗，不能誤報已回籠。
@@ -502,22 +60,45 @@ pub fn application(db: sqlx::SqlitePool) {
                 }
             }
         })
-        .manage(Mutex::new(crate::common::domain::PetMachine::default()))
-        .manage(crate::pwb::pwb2001::api_service::runtime::Runtime::default())
+        .manage(crate::pwb::pwb2001::api_service::runtime::Runtime::new(
+            crate::pml::pml2001::api_service::life_window::stop_tasks,
+        ))
         .manage(StartupRestoreFailures::default())
         .manage(crate::scm::scm2001::api_service::scan_jobs::ScanJobs::default())
-        .manage(crate::pcm::pcm2003::api_router::chat::AiState::new(
-            Arc::new(MockChatModel),
-        ))
-        .manage(crate::pcm::pcm2001::api_router::store::PetStore { pool: db })
+        .manage(ScanSources {
+            files: Arc::new(AuthorizedFileScan),
+            duplicates: Arc::new(AuthorizedDuplicateScan),
+        })
+        .manage(AiState {
+            model: Arc::new(MockChatModel),
+            profiles: crate::config::stores::pet_profiles(db.clone()),
+            replied: |app, id| {
+                crate::pml::pml2001::api_service::implementation::idle_sessions::response(
+                    &roam::Desktop(app),
+                    id,
+                )
+            },
+        })
+        .manage(LifeDesktops(|app| Box::new(roam::Desktop(app))))
+        .manage(DeletedPetCleanup(|app, id| {
+            app.state::<crate::pwb::pwb2001::api_service::runtime::Runtime>()
+                .remove(id)
+        }))
+        .manage(crate::common::window_label::OpenWindowLookup(|app, id| {
+            app.state::<crate::pwb::pwb2001::api_service::runtime::Runtime>()
+                .instance(id)
+        }))
+        .manage(crate::config::stores::pet_store(db.clone()))
+        .manage(crate::config::stores::activity_store(db.clone()))
+        .manage(db)
         .setup(|app| {
             let handle = app.handle().clone();
             let store = app
-                .state::<crate::pcm::pcm2001::api_router::store::PetStore>()
+                .state::<crate::pml::pml2001::sql_service::store::ActivityStore>()
                 .inner()
                 .clone();
             tauri::async_runtime::spawn(async move {
-                let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
+                 let _operation = crate::common::lifecycle::lifecycle_guard().await;
                 match store.prepare_idle_startup().await {
                     Ok(pets) => {
                         let restore_store = store.clone();
@@ -533,7 +114,7 @@ pub fn application(db: sqlx::SqlitePool) {
                                      crate::pml::pml2001::api_service::life_window::restore_life_window(
                                         &store,
                                         &pet.id,
-                                        || crate::pwb::pwb2001::api_router::windows::open(&handle, &pet),
+                                         || roam::Desktop(handle.clone()).open(&pet),
                                     )
                                     .await
                                 }
@@ -579,8 +160,8 @@ pub fn application(db: sqlx::SqlitePool) {
                         .inner()
                         .clone();
                     tauri::async_runtime::spawn(async move {
-                        let _operation = crate::pml::pml2001::api_service::life_window::lifecycle_guard().await;
-                        match store.select_for_window(&id).await {
+                        let _operation = crate::common::lifecycle::lifecycle_guard().await;
+                        match store.select(&id).await {
                             Ok(saved) => {
                                 // 控制窗原有 Leptos 監聽此事件，選取成功才通知。
                                 if let Err(error) = handle.emit("pet-profile-changed", &saved) {
@@ -609,14 +190,12 @@ pub fn application(db: sqlx::SqlitePool) {
                             let id = id.to_owned();
                             let action = action.to_owned();
                             let store = handle
-                                .state::<crate::pcm::pcm2001::api_router::store::PetStore>()
+                                .state::<crate::pml::pml2001::sql_service::store::ActivityStore>()
                                 .inner()
                                 .clone();
                             tauri::async_runtime::spawn(async move {
                                 let result = if action == "cage" {
-                                    crate::pwb::pwb2001::api_router::windows::cage_with_store(
-                                        &handle, &store, &id,
-                                    )
+                                    roam::cage(&handle, &store, &id)
                                     .await
                                 } else {
                                     crate::pml::pml2001::api_service::life_window::change_walk_choice(
@@ -648,44 +227,12 @@ pub fn application(db: sqlx::SqlitePool) {
                     }
                     return;
                 }
-
-                let command = match event.id().0.as_str() {
-                    "interact" => Some(crate::common::domain::PetCommand::Interact),
-                    "sleep" => Some(crate::common::domain::PetCommand::Sleep),
-                    "wake" => Some(crate::common::domain::PetCommand::Wake),
-                    _ => None,
-                };
-
-                let Some(command) = command else {
-                    return;
-                };
-
-                let pet = app_handle.state::<Mutex<PetMachine>>();
-
-                if let Err(error) = dispatch_pet_command(app_handle, pet.inner(), command) {
-                    eprintln!("pet context menu command failed: {error}");
-                }
             });
             Ok(())
         })
         .invoke_handler(crate::invoke_handler())
         .run(tauri::generate_context!())
         .expect("failed to run Rust AI Desktop Pet");
-}
-
-#[cfg(test)]
-mod pet_creation_tests {
-    use crate::pcm::common::name::normalize_new_pet_name;
-
-    #[test]
-    fn accepts_trimmed_chinese_name() {
-        assert_eq!(normalize_new_pet_name("  小橘  "), Ok("小橘".into()));
-    }
-    #[test]
-    fn rejects_blank_and_long_names() {
-        assert!(normalize_new_pet_name("  ").is_err());
-        assert!(normalize_new_pet_name(&"寵".repeat(33)).is_err());
-    }
 }
 
 #[cfg(test)]
@@ -707,93 +254,10 @@ mod capability_tests {
     }
 }
 
-#[cfg(test)]
-mod control_selection_tests {
-    use crate::scm::scm2001::api_service::menu_scope::control_menu_pet_id;
-
-    #[test]
-    fn open_control_menu_is_scoped_to_one_valid_pet() {
-        let id = "123e4567-e89b-42d3-a456-426614174000";
-        assert_eq!(
-            control_menu_pet_id(&format!("pet:{id}:open_control")),
-            Some(id.to_string())
-        );
-        for invalid in [
-            "open_control",
-            "pet:other:open_control",
-            "pet:123e4567-e89b-42d3-a456-426614174000:sleep",
-            "pet:123e4567-e89b-42d3-a456-426614174000:open_control:extra",
-        ] {
-            assert_eq!(control_menu_pet_id(invalid), None);
-        }
-    }
-}
-
-#[cfg(test)]
-mod restore_reports_tests {
-    use crate::config::native::*;
-    use std::sync::Arc;
-    use std::sync::Mutex;
-
-    fn failure(
-        id: &str,
-        reason: &str,
-    ) -> crate::pml::pml2001::api_service::implementation::StartupRestoreFailure {
-        crate::pml::pml2001::api_service::implementation::StartupRestoreFailure {
-            id: id.to_owned(),
-            name: format!("寵物{id}"),
-            reason: reason.to_owned(),
-        }
-    }
-
-    #[test]
-    fn report_snapshot_is_per_uuid_sorted_and_same_uuid_replaces_older_error() {
-        let reports = StartupRestoreFailures::default();
-        reports.record(failure("b", "開窗失敗")).unwrap();
-        reports.record(failure("a", "讀取失敗")).unwrap();
-        reports.record(failure("b", "補償失敗")).unwrap();
-        let rows = reports.snapshot().unwrap();
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].id, "a");
-        assert_eq!(rows[1].id, "b");
-        assert_eq!(rows[1].reason, "補償失敗");
-    }
-
-    #[tokio::test]
-    async fn failed_uuid_is_reported_and_next_uuid_is_still_attempted() {
-        let reports = Arc::new(StartupRestoreFailures::default());
-        let attempts = Arc::new(Mutex::new(Vec::<String>::new()));
-        let for_attempt = attempts.clone();
-        let for_report = reports.clone();
-        crate::pml::pml2001::api_service::implementation::restore_each(
-            vec!["a".to_string(), "b".to_string(), "c".to_string()],
-            move |id| {
-                let attempts = for_attempt.clone();
-                async move {
-                    attempts.lock().unwrap().push(id.clone());
-                    if id == "b" {
-                        Err("原生視窗失敗，活動已回滾".into())
-                    } else {
-                        Ok(())
-                    }
-                }
-            },
-            move |id, reason| {
-                for_report.record(failure(&id, &reason)).unwrap();
-            },
-        )
-        .await;
-        assert_eq!(*attempts.lock().unwrap(), vec!["a", "b", "c"]);
-        let rows = reports.snapshot().unwrap();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].id, "b");
-        assert!(rows[0].reason.contains("已回滾"));
-    }
-}
-
 pub(crate) mod roam {
     use crate::common::domain::PetState;
     use crate::pml::pml2001::api_service::implementation::roam::{self, RoamDesktop, RoamWindow};
+    use crate::pml::pml2001::api_service::life_window::LifeDesktop;
     use crate::pwb::pwb2001::api_router::windows;
     use tauri::Manager;
     use tauri::PhysicalPosition;
@@ -803,9 +267,56 @@ pub(crate) mod roam {
 
     pub(crate) struct Desktop(pub(crate) tauri::AppHandle);
 
+    /// 將 PML2001 生活窗用例接到 PWB2001 原生視窗與背景活動。
+    impl LifeDesktop for Desktop {
+        /// 僅真正建立新生活窗後啟動背景活動；既有視窗只聚焦。
+        fn open(&self, pet: &crate::common::pet::SavedPet) -> Result<(), String> {
+            if windows::open(&self.0, pet)? {
+                let label = crate::common::window_label::life_window_label(&pet.id)?;
+                start_idle(self.0.clone(), &pet.id);
+                spawn_for_pet(self.0.clone(), label);
+            }
+            Ok(())
+        }
+
+        fn close(&self, id: &str) -> Result<(), String> {
+            windows::close_window(&self.0, id)
+        }
+
+        /// 找回期間暫停散步，完成後無論成敗都重新開始。
+        fn focus(&self, id: &str) -> Result<(), String> {
+            let window = windows::visible_life_window(&self.0, id)?;
+            roam::stop_for_pet(window.label());
+            let result = windows::recover_life_window(&window);
+            spawn_for_pet(self.0.clone(), window.label().to_owned());
+            result
+        }
+
+        fn require_recovery(&self, id: &str, instance: uuid::Uuid) -> Result<(), String> {
+            self.0
+                .state::<crate::pwb::pwb2001::api_service::runtime::Runtime>()
+                .require_recovery(id, instance)
+        }
+    }
+
+    /// 原生關窗與選單回籠共用的生活窗關閉流程。
+    pub(crate) async fn cage(
+        app: &tauri::AppHandle,
+        store: &crate::pml::pml2001::sql_service::store::ActivityStore,
+        id: &str,
+    ) -> Result<(), String> {
+        crate::pml::pml2001::api_service::life_window::close_life_window(store, id, || {
+            Desktop(app.clone()).close(id)
+        })
+        .await
+    }
+
     impl IdleWindow for Desktop {
         fn is_open(&self, id: &str) -> Result<bool, String> {
-            Ok(self.0.get_webview_window(&windows::label(id)?).is_some())
+            Ok(self
+                .0
+                .get_webview_window(&crate::common::window_label::life_window_label(id)?)
+                .is_some())
         }
 
         fn state(&self, id: &str) -> Result<PetState, String> {
@@ -835,7 +346,7 @@ pub(crate) mod roam {
         };
         let store = desktop
             .0
-            .state::<crate::pcm::pcm2001::api_router::store::PetStore>()
+            .state::<crate::pml::pml2001::sql_service::store::ActivityStore>()
             .inner()
             .clone();
         let id = id.to_owned();
@@ -905,110 +416,41 @@ pub(crate) mod roam {
     }
 
     pub(crate) fn spawn_for_pet(app: tauri::AppHandle, label: String) {
-        let Some(id) = windows::pet_id_from_window_label(&label) else {
+        let Some(id) = crate::common::window_label::pet_id_from_window_label(&label) else {
             return;
         };
         let Some(active) = roam::register_task(&label) else {
             return;
         };
         let store = app
-            .state::<crate::pcm::pcm2001::api_router::store::PetStore>()
+            .state::<crate::pml::pml2001::sql_service::store::ActivityStore>()
             .inner()
             .clone();
         tauri::async_runtime::spawn(async move {
             roam::run(&store, &Desktop(app), &id, &label, active).await;
         });
     }
-}
 
-#[tauri::command]
-pub(crate) async fn run_cancellable_file_scan(
-    window: tauri::WebviewWindow,
-    jobs: tauri::State<'_, crate::scm::scm2001::api_service::scan_jobs::ScanJobs>,
-    request_id: String,
-) -> Result<Option<crate::fil::fil2001::api_router::organizer::ScanPreview>, String> {
-    if window.label() != "main"
-        || request_id.is_empty()
-        || request_id.len() > 20
-        || !request_id.bytes().all(|b| b.is_ascii_digit())
-    {
-        return Err("無法辨識一般掃描要求".into());
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::sync::atomic::Ordering;
+
+        #[test]
+        fn runtime_cleanup_cancels_only_the_removed_pet() {
+            let a = uuid::Uuid::new_v4().to_string();
+            let b = uuid::Uuid::new_v4().to_string();
+            let la = crate::common::window_label::life_window_label(&a).unwrap();
+            let lb = crate::common::window_label::life_window_label(&b).unwrap();
+            let aa = roam::register_task(&la).unwrap();
+            let bb = roam::register_task(&lb).unwrap();
+            let runtime = crate::pwb::pwb2001::api_service::runtime::Runtime::new(
+                crate::pml::pml2001::api_service::life_window::stop_tasks,
+            );
+            runtime.remove(&a);
+            assert!(!aa.load(Ordering::Acquire));
+            assert!(bb.load(Ordering::Acquire));
+            roam::stop_for_pet(&lb);
+        }
     }
-    let job = jobs.start(request_id)?;
-    tauri::async_runtime::spawn_blocking(move || job.run(&NativeFileScan))
-        .await
-        .map_err(|_| "掃描工作中斷")?
-}
-
-#[tauri::command]
-pub(crate) async fn run_cancellable_duplicate_scan(
-    window: tauri::WebviewWindow,
-    jobs: tauri::State<'_, crate::scm::scm2001::api_service::scan_jobs::ScanJobs>,
-    request_id: String,
-) -> Result<Option<crate::fil::fil2001::api_router::organizer::DuplicatePreview>, String> {
-    if window.label() != "main"
-        || request_id.is_empty()
-        || request_id.len() > 20
-        || !request_id.bytes().all(|b| b.is_ascii_digit())
-    {
-        return Err("無法辨識重複檔案掃描要求".into());
-    }
-    let job = jobs.start(request_id)?;
-    tauri::async_runtime::spawn_blocking(move || job.run(&NativeDuplicateScan))
-        .await
-        .map_err(|_| "重複檔案掃描工作中斷")?
-}
-
-struct NativeDuplicateScan;
-
-impl crate::scm::scm2001::api_service::scan_jobs::ScanPort for NativeDuplicateScan {
-    type Preview = crate::fil::fil2001::api_router::organizer::DuplicatePreview;
-
-    fn scan(
-        &self,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<Self::Preview, crate::scm::scm2001::api_service::scan_jobs::ScanFailure> {
-        use crate::fil::fil2001::api_router::organizer::{self, FileOrganizerError};
-        use crate::scm::scm2001::api_service::scan_jobs::ScanFailure;
-        let root = authorized_root().map_err(ScanFailure::Failed)?;
-        let scan = organizer::scan_cancellable(&root, cancelled).map_err(|error| match error {
-            FileOrganizerError::Cancelled => ScanFailure::Cancelled,
-            _ => ScanFailure::Failed("無法掃描授權目錄".into()),
-        })?;
-        organizer::duplicate_preview_cancellable(&scan, cancelled).map_err(|error| match error {
-            FileOrganizerError::Cancelled => ScanFailure::Cancelled,
-            _ => ScanFailure::Failed("無法掃描重複檔案".into()),
-        })
-    }
-}
-
-struct NativeFileScan;
-
-impl crate::scm::scm2001::api_service::scan_jobs::ScanPort for NativeFileScan {
-    type Preview = crate::fil::fil2001::api_router::organizer::ScanPreview;
-
-    fn scan(
-        &self,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<Self::Preview, crate::scm::scm2001::api_service::scan_jobs::ScanFailure> {
-        use crate::fil::fil2001::api_router::organizer::{self, FileOrganizerError};
-        use crate::scm::scm2001::api_service::scan_jobs::ScanFailure;
-        let root = authorized_root().map_err(ScanFailure::Failed)?;
-        organizer::scan_preview_cancellable(&root, cancelled).map_err(|error| match error {
-            FileOrganizerError::Cancelled => ScanFailure::Cancelled,
-            _ => ScanFailure::Failed("無法掃描授權目錄".into()),
-        })
-    }
-}
-
-#[tauri::command]
-pub(crate) fn cancel_file_scan(
-    window: tauri::WebviewWindow,
-    jobs: tauri::State<'_, crate::scm::scm2001::api_service::scan_jobs::ScanJobs>,
-    request_id: String,
-) -> Result<bool, String> {
-    if window.label() != "main" {
-        return Err("請從控制台取消掃描".into());
-    }
-    Ok(jobs.cancel(&request_id))
 }

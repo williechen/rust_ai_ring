@@ -1,2 +1,9 @@
 pub mod domain;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod lifecycle;
+pub mod pet;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod scan;
 pub mod web;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod window_label;

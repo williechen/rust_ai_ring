@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use crate::common::pet::SavedPet;
 use std::future::Future;
 
 pub trait PetDeletion {
@@ -17,22 +17,15 @@ pub async fn delete(store: &impl PetDeletion, id: &str, name: &str) -> Result<()
     store.delete(id, name).await
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct CreatedPet {
-    pub id: String,
-    pub name: String,
-    pub species: String,
-}
-
 /// 建立與讀回清單的邊界不提供出籠操作。
 pub trait PetCreation {
-    fn create(&self, name: String) -> impl Future<Output = Result<CreatedPet, String>>;
-    fn list(&self) -> impl Future<Output = Result<Vec<CreatedPet>, String>>;
+    fn create(&self, name: String) -> impl Future<Output = Result<SavedPet, String>>;
+    fn list(&self) -> impl Future<Output = Result<Vec<SavedPet>, String>>;
 }
 
 pub struct CreationResult {
-    pub pet: CreatedPet,
-    pub listing: Result<Vec<CreatedPet>, String>,
+    pub pet: SavedPet,
+    pub listing: Result<Vec<SavedPet>, String>,
 }
 
 /// 建立預設回籠的寵物，並將建立結果與清單讀回結果分開保留。
@@ -66,18 +59,18 @@ mod tests {
         fail_list: bool,
     }
     impl PetCreation for Store {
-        async fn create(&self, name: String) -> Result<CreatedPet, String> {
+        async fn create(&self, name: String) -> Result<SavedPet, String> {
             self.calls.borrow_mut().push(format!("create:{name}"));
             if self.fail_create {
                 return Err("無法建立".into());
             }
-            Ok(CreatedPet {
+            Ok(SavedPet {
                 id: "committed-id".into(),
                 name,
                 species: "tortoise".into(),
             })
         }
-        async fn list(&self) -> Result<Vec<CreatedPet>, String> {
+        async fn list(&self) -> Result<Vec<SavedPet>, String> {
             self.calls.borrow_mut().push("list".into());
             if self.fail_list {
                 Err("讀回失敗".into())
@@ -128,7 +121,7 @@ mod tests {
         assert_eq!(result.pet.species, "tortoise");
         assert!(result.listing.is_ok());
         assert_eq!(*s.calls.borrow(), ["create:龜", "list"]);
-        let decoded: CreatedPet =
+        let decoded: SavedPet =
             serde_json::from_str(r#"{"id":"id","name":"龜","species":"tortoise"}"#).unwrap();
         assert_eq!(decoded.id, "id");
     }

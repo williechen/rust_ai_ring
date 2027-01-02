@@ -1,2 +1,2 @@
 pub mod name;
-pub mod pet_names;
+pub mod profile;

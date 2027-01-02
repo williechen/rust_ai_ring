@@ -1,6 +1,6 @@
 use leptos::prelude::*;
 
-use crate::pcm::pcm2001::api_service::implementation::CreatedPet as SavedPet;
+use crate::common::pet::SavedPet;
 
 /// 控制窗的編輯對象是暫存UI選取，不能改動生活窗或活動持久狀態。
 pub fn choose_management_pet(

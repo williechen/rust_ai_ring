@@ -25,8 +25,6 @@
 
             window.getPetState = async (id) => invoke("get_saved_pet_state", { id: id ?? (await currentPetId()) });
 
-            window.sendPetCommand = async (command, id) => invoke("send_saved_pet_command", { id: id ?? (await currentPetId()), command });
-
             window.listenPetState = (callback) =>
                 listen("saved-pet-state", async (event) => {
                     try {
@@ -39,8 +37,6 @@
             window.cageSavedPet = async () => invoke("cage_saved_pet", { id: await currentPetId() });
 
             window.cageSavedPetById = (id) => invoke("cage_saved_pet", { id });
-
-            window.petCageStatusById = (id) => invoke("pet_cage_status_by_id", { id });
 
             window.petActivityStatus = (id) => invoke("pet_activity_status", { id });
 
@@ -271,18 +267,12 @@
                 await menu.popup(new LogicalPosition(x, y), appWindow);
             };
 
-            window.scanFilePreview = async () => {
-                return invoke("scan_file_preview");
-            };
-
             window.runCancellableFileScan = (requestId) => invoke("run_cancellable_file_scan", { requestId });
             window.cancelFileScan = (requestId) => invoke("cancel_file_scan", { requestId });
 
             window.runCancellableDuplicateScan = (requestId) => invoke("run_cancellable_duplicate_scan", { requestId });
 
             window.activePet = () => (windowPetId ? invoke("saved_pet_profile", { id: windowPetId }) : invoke("active_pet"));
-
-            window.selectPet = (id) => invoke("select_pet", { id });
 
             window.listenPetProfile = (callback) =>
                 window.__TAURI__.event.listen("pet-profile-changed", (event) => {
@@ -316,17 +306,11 @@
             window.saveIdleAppearance = (change) => invoke("save_idle_appearance", { change });
             window.getIdleAppearance = () => invoke("get_idle_appearance", { instance: windowQuery.get("instance") });
 
-            window.loadPetSettings = (id) => invoke("load_pet_settings", { id });
-
             window.resyncPetSettings = (id) => invoke("resync_pet_settings", { id });
 
             window.savePetSettingsChecked = (id, profile, expected) => invoke("save_pet_settings_checked", { id, profile, expected });
 
-            window.savePetSettings = (id, profile) => invoke("save_pet_settings", { id, profile });
-
             window.deletePet = (id, expectedName) => invoke("delete_pet", { id, expectedName });
-
-            window.renamePet = (id, name) => invoke("rename_pet", { id, name });
 
             window.createPet = (name) => {
                 return invoke("create_pet", { name });

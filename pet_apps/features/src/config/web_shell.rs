@@ -1,3 +1,4 @@
+use crate::pcm::pcm2003::web_ui::implementation::ChatBubble;
 use crate::pwb::pwb2001::web_ui::component::*;
 
 use crate::common::domain::PetSnapshot;
@@ -6,7 +7,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::collections::HashMap;
 
-use crate::pcm::pcm2001::api_service::implementation::CreatedPet as SavedPet;
+use crate::common::pet::SavedPet;
 use crate::pml::pml2001::api_service::implementation::StartupRestoreFailure;
 use crate::scm::scm2001::web_service::navigation::ControlNavigation;
 use crate::scm::scm2001::web_service::navigation::ControlPage;
@@ -111,7 +112,7 @@ fn App() -> impl IntoView {
             set_error.set(None);
 
             spawn_local(async move {
-                let result = crate::common::web::bridge::get_pet_state_for(Some(id.clone())).await;
+                let result = crate::common::web::bridge::get_pet_state(Some(id.clone())).await;
 
                 if profile_events.get_untracked() != generation
                     || !active_pet
@@ -130,7 +131,7 @@ fn App() -> impl IntoView {
             set_error.set(Some(message));
         }
         let generation = profile_events.get_untracked();
-        match crate::common::web::bridge::active_pet().await {
+        match crate::pcm::pcm2001::web_service::bridge::active_pet().await {
             Ok(pet) if profile_events.get_untracked() == generation => set_active_pet.set(pet),
             Ok(_) => (), // 載入期間已收到較新的選取事件，不覆寫。
             Err(message) => set_error.set(Some(message)),
@@ -141,16 +142,18 @@ fn App() -> impl IntoView {
         // 先訂閱再讀取快照，以免事件早於管理頁初始化而遺失。
         spawn_local(async move {
             if let Err(message) =
-                crate::common::web::bridge::listen_startup_restore_failures(move |failure| {
-                    startup_failures.update(|rows| {
-                        rows.insert(failure.id.clone(), failure);
-                    });
-                })
+                crate::pml::pml2001::web_service::bridge::listen_startup_restore_failures(
+                    move |failure| {
+                        startup_failures.update(|rows| {
+                            rows.insert(failure.id.clone(), failure);
+                        });
+                    },
+                )
                 .await
             {
                 set_new_pet_feedback.set(format!("無法監聽啟動恢復失敗：{message}"));
             }
-            match crate::common::web::bridge::startup_restore_failures().await {
+            match crate::pml::pml2001::web_service::bridge::startup_restore_failures().await {
                 Ok(rows) => startup_failures.update(|current| {
                     for failure in rows {
                         current.entry(failure.id.clone()).or_insert(failure);
@@ -163,7 +166,7 @@ fn App() -> impl IntoView {
         });
         set_pets_busy.set(true);
         spawn_local(async move {
-            match crate::common::web::bridge::list_pets().await {
+            match crate::pcm::pcm2001::web_service::bridge::list_pets().await {
                 Ok(rows) => {
                     set_saved_pets.set(rows);
                     set_new_pet_feedback.set("已載入儲存清單".into());
@@ -192,7 +195,7 @@ fn App() -> impl IntoView {
 
         let generation = profile_events.get_untracked();
         spawn_local(async move {
-            let result = crate::common::web::bridge::get_pet_state().await;
+            let result = crate::common::web::bridge::get_pet_state(None).await;
             if profile_events.get_untracked() != generation {
                 return;
             }
@@ -222,12 +225,13 @@ fn App() -> impl IntoView {
                     {move || active_pet.get().map(|p|p.name).unwrap_or_else(|| "請在控制台選擇生活窗寵物".into())}
                 </p>
                 <Show when=move || active_pet.get().is_some() fallback=|| ()>
-                    <PetStatus snapshot blinking animation_phase />
+                    <PetStatus snapshot blinking animation_phase
+                        idle_image=crate::pcm::pcm2002::web_service::idle_image::watch() />
                     <crate::pml::pml2001::web_ui::implementation::NaturalActivity id=active_pet.get_untracked().map(|p|p.id).unwrap_or_default()/>
                 </Show>
                 <button type="button"
                     on:click=move |_| spawn_local(async move {
-                        if let Err(e)=crate::common::web::bridge::cage_saved_pet().await {
+                        if let Err(e)=crate::pml::pml2001::web_service::bridge::cage_saved_pet().await {
                             set_error.set(Some(e));
                         }
                     })
@@ -370,7 +374,11 @@ fn App() -> impl IntoView {
                 <For each=move || {crate::pml::pml2001::web_service::target::activity_target(&saved_pets.get(),management_pet_id.get().as_deref()).into_iter().collect::<Vec<_>>()}
                     key=String::clone
                     children=move |id| view! {{
-                        view! { <crate::pml::pml2001::web_ui::implementation::ActivityWorkspace id busy=pets_busy set_busy=set_pets_busy page /> }
+                        view! { <crate::pml::pml2001::web_ui::implementation::ActivityWorkspace id busy=pets_busy set_busy=set_pets_busy
+                            on_open_settings=Callback::new(move |()| {
+                                page.set(ControlPage::Settings);
+                                ControlPage::Settings.focus_tab();
+                            }) /> }
                     }} />
                 <Show when=move || management_pet_id.with(Option::is_none)>
                     <Show when=move || saved_pets.with(Vec::is_empty)
@@ -476,7 +484,7 @@ fn App() -> impl IntoView {
                         save_request=settings_save
                         discard_request=settings_discard
                         navigation_pending=Signal::derive(move || pending.get().is_some())
-                        on_saved=Callback::new(move |(id,p):(String,crate::pcm::pcm2001::api_service::profile::PetProfile)|{
+                        on_saved=Callback::new(move |(id,p):(String,crate::pcm::common::profile::PetProfile)|{
                             set_saved_pets.update(|rows|{
                                 if let Some(row)=rows.iter_mut().find(|r|r.id==id){
                                     row.name=p.name.clone();row.species=p.species.clone();
@@ -548,7 +556,7 @@ fn App() -> impl IntoView {
                         let proposed = new_pet_name.get_untracked();
                         let edit = new_pet_edit.get_untracked();
                         spawn_local(async move {
-                             match crate::pcm::pcm2001::api_service::implementation::create_caged(&crate::common::web::bridge::CreationBridge, proposed).await {
+                                match crate::pcm::pcm2001::api_service::implementation::create_caged(&crate::pcm::pcm2001::web_service::bridge::CreationBridge, proposed).await {
                                 Ok(result) => {
                                     let created = result.pet;
                                     let (rows, refreshed) = match result.listing {
@@ -620,7 +628,7 @@ fn App() -> impl IntoView {
                                     set_pets_busy.set(true);
                                     set_new_pet_feedback.set("正在重新載入清單…".into());
                                     spawn_local(async move {
-                                        match crate::common::web::bridge::list_pets().await {
+                                         match crate::pcm::pcm2001::web_service::bridge::list_pets().await {
                                             Ok(rows) => {
                                                 // 只在已提交的新清單中確認管理對象是否仍存在。
                                                 let removed = crate::pcm::pcm2001::web_service::selection::reconcile_management_pet(&rows, management_pet_id, set_management_pet_id);
@@ -689,7 +697,7 @@ fn App() -> impl IntoView {
                                     let Some(pet)=deleting.get_untracked() else{return;};
                                     set_pets_busy.set(true);
                                     spawn_local(async move {
-                                        match crate::common::web::bridge::delete_pet(&pet.id,&pet.name).await {
+                                         match crate::pcm::pcm2001::web_service::bridge::delete_pet(&pet.id,&pet.name).await {
                                             Ok(())=>{
                                                 set_saved_pets.update(|rows|rows.retain(|row|row.id!=pet.id));
                                                 let rows=saved_pets.get_untracked();

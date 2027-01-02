@@ -1,4 +1,4 @@
-pub use crate::pcm::pcm2001::api_service::profile::PetProfile as SettingsProfile;
+pub use crate::pcm::common::profile::PetProfile as SettingsProfile;
 
 pub trait PetSettings {
     fn save_checked(
@@ -6,18 +6,10 @@ pub trait PetSettings {
         id: &str,
         p: &SettingsProfile,
         expected: &SettingsProfile,
-    ) -> impl std::future::Future<Output = Result<SettingsProfile, String>> + Send {
-        let _ = (id, p, expected);
-        async { Err("設定快照比對未接通".into()) }
-    }
+    ) -> impl std::future::Future<Output = Result<SettingsProfile, String>> + Send;
     fn load(
         &self,
         id: &str,
-    ) -> impl std::future::Future<Output = Result<SettingsProfile, String>> + Send;
-    fn save(
-        &self,
-        id: &str,
-        profile: &SettingsProfile,
     ) -> impl std::future::Future<Output = Result<SettingsProfile, String>> + Send;
 }
 
@@ -49,19 +41,6 @@ pub fn normalize(mut p: SettingsProfile) -> Result<SettingsProfile, String> {
     }
     p.validate().map_err(|e| e.to_string())?;
     Ok(p)
-}
-
-pub async fn load(store: &impl PetSettings, id: &str) -> Result<SettingsProfile, String> {
-    store.load(id).await
-}
-
-pub async fn save(
-    store: &impl PetSettings,
-    id: &str,
-    p: SettingsProfile,
-) -> Result<SettingsProfile, String> {
-    let p = normalize(p)?;
-    store.save(id, &p).await
 }
 
 #[cfg(test)]
@@ -105,30 +84,18 @@ pub struct SettingsSaved {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sync_warning: Option<String>,
 }
+
 pub trait ProfileNotification {
     fn notify(&self, id: &str, profile: &SettingsProfile) -> Result<(), String>;
 }
-/// 持久化成功後，通知失敗只能回報待同步，不得偽裝儲存失敗。
-pub async fn save_and_notify(
-    store: &impl PetSettings,
-    notification: &impl ProfileNotification,
-    id: &str,
-    profile: SettingsProfile,
-) -> Result<SettingsSaved, String> {
-    let profile = save(store, id, profile).await?;
-    let sync_warning = notification.notify(id, &profile).err();
-    Ok(SettingsSaved {
-        profile,
-        sync_warning,
-    })
-}
+
 /// 重試只讀取已儲存設定並通知，不重新保存或建立生活窗。
 pub async fn resynchronize(
     store: &impl PetSettings,
     notification: &impl ProfileNotification,
     id: &str,
 ) -> Result<SettingsSaved, String> {
-    let profile = load(store, id).await?;
+    let profile = store.load(id).await?;
     let sync_warning = notification.notify(id, &profile).err();
     Ok(SettingsSaved {
         profile,
@@ -136,6 +103,7 @@ pub async fn resynchronize(
     })
 }
 
+/// 持久化成功後，通知失敗只能回報待同步，不得偽裝儲存失敗。
 pub async fn save_checked_and_notify(
     store: &impl PetSettings,
     notification: &impl ProfileNotification,

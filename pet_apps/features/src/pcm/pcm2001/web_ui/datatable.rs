@@ -1,4 +1,4 @@
-use crate::pcm::pcm2001::api_service::implementation::CreatedPet as SavedPet;
+use crate::common::pet::SavedPet;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Column {
