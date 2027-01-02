@@ -113,20 +113,6 @@ pub(crate) async fn change_password(
         .change(&token, &id, &current, &encoded, &email)
         .await
         .map_err(OperationError::http_status)?;
-    if !permit {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    state
-        .sessions
-        .revoke_all_in(&mut tx, &id)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    crate::common::audit::record(&mut *tx, &id, &id, "change_own_password", "changed")
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    tx.commit()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok((
         StatusCode::SEE_OTHER,
         [
